@@ -26,9 +26,10 @@ def _items(brief: list[dict], L: dict, src: dict) -> list[dict]:
             quotes, views, estimated = [], [], False
             for u in cs:
                 for a in [*u.get("anchors", []), *(a for x in u.get("depends", []) if x in units for a in units[x].get("anchors", []))]:
-                    # In a set, a sentence can say which document states it, so the checker must see that.
-                    if doc_of.get(a.get("s") or a.get("fig")) in names:
-                        origin[a.get("quote", "")] = names[doc_of[a.get("s") or a.get("fig")]]
+                    # A sentence can say which document or figure states it, so the checker must see that.
+                    parts = [names.get(doc_of.get(a.get("s") or a.get("fig")) or "", ""), f"text in figure {a['fig']}" if a.get("fig") else ""]
+                    if any(parts):
+                        origin[a.get("quote", "")] = ", ".join(x for x in parts if x)
                 for a in u.get("anchors", []):
                     if a.get("layer") == "vision":
                         views.append(figs[a["fig"]].get("view", ""))
