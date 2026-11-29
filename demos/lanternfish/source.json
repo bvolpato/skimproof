@@ -1,0 +1,656 @@
+{
+ "meta": {
+  "title": "Lanternfish: routing harbor sensor data by tide",
+  "url": "",
+  "path": "index.html",
+  "lang": "en",
+  "kind": "web",
+  "extractor": "copy-as-markdown: generic",
+  "skipped_visuals": {
+   "small": 0,
+   "hidden": 0,
+   "duplicate": 0
+  },
+  "schema": 1,
+  "captured": "2026-11-29T00:38:47+00:00",
+  "words": 306,
+  "duplicate_blocks_dropped": 0,
+  "ocr": [
+   "rapidocr",
+   "apple-vision"
+  ]
+ },
+ "sentences": [
+  {
+   "id": "s0001",
+   "kind": "heading",
+   "block": 0,
+   "level": 1,
+   "text": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0002",
+   "kind": "para",
+   "block": 2,
+   "text": "Lanternfish cut median message delay from 48 minutes to 9 minutes across a 12-week trial in one harbor.",
+   "under": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0003",
+   "kind": "para",
+   "block": 2,
+   "text": "It does this by choosing a relay buoy from the predicted tide, not from the last known signal strength.",
+   "under": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0004",
+   "kind": "para",
+   "block": 2,
+   "text": "This article is fiction, written to test skimproof.",
+   "under": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0005",
+   "kind": "para",
+   "block": 3,
+   "text": "Buoys talk over short-range radio, and water level decides who can hear whom.",
+   "under": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0006",
+   "kind": "para",
+   "block": 3,
+   "text": "At low tide a breakwater blocks two thirds of the direct paths.",
+   "under": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0007",
+   "kind": "para",
+   "block": 3,
+   "text": "A buoy that waits for signal strength to recover can wait for most of a tide.",
+   "under": "Lanternfish: routing harbor sensor data by tide"
+  },
+  {
+   "id": "s0008",
+   "kind": "heading",
+   "block": 4,
+   "level": 2,
+   "text": "How routing works"
+  },
+  {
+   "id": "s0009",
+   "kind": "para",
+   "block": 5,
+   "text": "Each buoy stores a tide table and a small map of line-of-sight windows.",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0010",
+   "kind": "para",
+   "block": 5,
+   "text": "When it has a message, it looks up the next window to each neighbor.",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0011",
+   "kind": "para",
+   "block": 5,
+   "text": "It sends to the neighbor with the earliest expected delivery, which can be later than the earliest window.",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0012",
+   "kind": "para",
+   "block": 5,
+   "text": "The table is computed on shore and refreshed once a day.",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0013",
+   "kind": "caption",
+   "block": 7,
+   "text": "Figure 1. Messages move from the outer buoys to shore over one tide.",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0014",
+   "kind": "para",
+   "block": 8,
+   "text": "The lookup is a few lines of code:",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0015",
+   "kind": "code",
+   "block": 9,
+   "text": "def next_hop(buoy, now):\n    best = None\n    for n in buoy.neighbors:\n        eta = window(buoy, n, now) + n.backlog * 2\n        if best is None or eta < best[0]:\n            best = (eta, n)\n    return best[1]",
+   "under": "How routing works"
+  },
+  {
+   "id": "s0016",
+   "kind": "heading",
+   "block": 10,
+   "level": 2,
+   "text": "Results"
+  },
+  {
+   "id": "s0017",
+   "kind": "para",
+   "block": 11,
+   "text": "We ran Lanternfish on 36 buoys for 12 weeks and compared it with signal-strength routing on the same buoys in alternate weeks.",
+   "under": "Results"
+  },
+  {
+   "id": "s0018",
+   "kind": "para",
+   "block": 11,
+   "text": "Median delay fell from 48 to 9 minutes.",
+   "under": "Results"
+  },
+  {
+   "id": "s0019",
+   "kind": "para",
+   "block": 11,
+   "text": "Delivery within one hour rose from 61% to at least 93% in every week.",
+   "under": "Results"
+  },
+  {
+   "id": "s0020",
+   "kind": "para",
+   "block": 11,
+   "text": "Battery use rose by about 4%.",
+   "under": "Results"
+  },
+  {
+   "id": "s0021",
+   "kind": "caption",
+   "block": 13,
+   "text": "Figure 2. Median delay by zone, before and after.",
+   "under": "Results"
+  },
+  {
+   "id": "s0022",
+   "kind": "para",
+   "block": 14,
+   "text": "The chart shows that the gain is uneven.",
+   "under": "Results"
+  },
+  {
+   "id": "s0023",
+   "kind": "para",
+   "block": 14,
+   "text": "The outer zone improved most, because it depends on relays.",
+   "under": "Results"
+  },
+  {
+   "id": "s0024",
+   "kind": "row",
+   "block": 15,
+   "text": "Routing: Signal strength | Delivered in 1 h: 61% | Battery per day: 5.0%",
+   "under": "Results"
+  },
+  {
+   "id": "s0025",
+   "kind": "row",
+   "block": 16,
+   "text": "Routing: Lanternfish | Delivered in 1 h: 93% | Battery per day: 5.2%",
+   "under": "Results"
+  },
+  {
+   "id": "s0026",
+   "kind": "heading",
+   "block": 17,
+   "level": 2,
+   "text": "What we do not know yet"
+  },
+  {
+   "id": "s0027",
+   "kind": "para",
+   "block": 18,
+   "text": "The trial covers a single harbor with a 3-meter tidal range.",
+   "under": "What we do not know yet"
+  },
+  {
+   "id": "s0028",
+   "kind": "para",
+   "block": 18,
+   "text": "We have not tested storm surge, when the tide table is wrong.",
+   "under": "What we do not know yet"
+  },
+  {
+   "id": "s0029",
+   "kind": "para",
+   "block": 18,
+   "text": "In week 7 a table refresh failed, and delay rose to 70 minutes until we noticed.",
+   "under": "What we do not know yet"
+  },
+  {
+   "id": "s0030",
+   "kind": "para",
+   "block": 18,
+   "text": "The design should work with any radio that has a stable range, but we tried only one.",
+   "under": "What we do not know yet"
+  },
+  {
+   "id": "s0031",
+   "kind": "para",
+   "block": 18,
+   "text": "We do not recommend it for safety alerts.",
+   "under": "What we do not know yet"
+  },
+  {
+   "id": "s0032",
+   "kind": "para",
+   "block": 19,
+   "text": "The field kit and the simulator are open source.",
+   "under": "What we do not know yet"
+  },
+  {
+   "id": "s0033",
+   "kind": "para",
+   "block": 19,
+   "text": "To try it, load the simulator with your own tide table before you buy hardware.",
+   "under": "What we do not know yet"
+  }
+ ],
+ "figures": [
+  {
+   "id": "f01",
+   "tag": "img",
+   "src": "hero.png",
+   "rendered": [
+    720,
+    200
+   ],
+   "ariaHidden": false,
+   "layers": {
+    "alt": "",
+    "label": "",
+    "title": "",
+    "caption": "",
+    "ocr": {
+     "rapidocr": [],
+     "apple-vision": []
+    }
+   },
+   "kind": "image",
+   "native": {
+    "path": "figures/f01/original.png",
+    "mime": "image/png",
+    "sha256": "b98869d3a0146d13a71cdc2ea40232ff285b64a44794a79cb37952b361e1f10b",
+    "bytes": 2849,
+    "url": "hero.png"
+   },
+   "size": [
+    1440,
+    400
+   ],
+   "view": "figures/f01/view.png",
+   "state": "static",
+   "after": "s0001",
+   "flags": [
+    "maybe decorative: empty alt text"
+   ],
+   "links": [],
+   "figure_only_numbers": []
+  },
+  {
+   "id": "f02",
+   "tag": "img",
+   "src": "relay.svg",
+   "rendered": [
+    720,
+    260
+   ],
+   "ariaHidden": false,
+   "layers": {
+    "alt": "Animated relay of 40 messages",
+    "label": "",
+    "title": "",
+    "caption": "Figure 1. Messages move from the outer buoys to shore over one tide.",
+    "svg": [
+     "Relay over one tide",
+     "38 of 40 delivered",
+     "high tide",
+     "2 messages expired at the breakwater"
+    ]
+   },
+   "kind": "svg",
+   "native": {
+    "path": "figures/f02/original.svg",
+    "mime": "image/svg+xml",
+    "sha256": "e8613125b635db49960e5e4b94f6c0719ee61fe6d38e28f60f264ca6b917d06d",
+    "bytes": 1786,
+    "url": "relay.svg"
+   },
+   "frames": [
+    "figures/f02/frame-1.png",
+    "figures/f02/frame-2.png"
+   ],
+   "view": "figures/f02/frame-2.png",
+   "state": "animated: frames at 50, 75, 90, and 97% of the loop; view is frame 2 of 2",
+   "flags": [
+    "animated: check that the view is the end state"
+   ],
+   "after": "s0012",
+   "links": [
+    {
+     "s": "s0013",
+     "score": 0.681,
+     "why": {
+      "mention": 1.0,
+      "caption": 0.92,
+      "content": 0.36,
+      "near": 0.78
+     }
+    },
+    {
+     "s": "s0012",
+     "score": 0.429,
+     "why": {
+      "mention": 1.0,
+      "caption": 0.12,
+      "near": 1.0
+     }
+    },
+    {
+     "s": "s0009",
+     "score": 0.206,
+     "why": {
+      "mention": 0.47,
+      "content": 0.09,
+      "near": 0.47
+     }
+    }
+   ],
+   "figure_only_numbers": [
+    "38",
+    "40"
+   ]
+  },
+  {
+   "id": "f03",
+   "tag": "img",
+   "src": "delay.png",
+   "rendered": [
+    720,
+    380
+   ],
+   "ariaHidden": false,
+   "layers": {
+    "alt": "Median delay by zone",
+    "label": "",
+    "title": "",
+    "caption": "Figure 2. Median delay by zone, before and after.",
+    "ocr": {
+     "rapidocr": [
+      {
+       "text": "Median delay by zone (minutes)",
+       "conf": 0.991,
+       "box": [
+        0.0389,
+        0.0408,
+        0.4007,
+        0.0645
+       ]
+      },
+      {
+       "text": "22 signal",
+       "conf": 0.998,
+       "box": [
+        0.4313,
+        0.2013,
+        0.1062,
+        0.0592
+       ]
+      },
+      {
+       "text": "Inner (14 buoys)",
+       "conf": 1.0,
+       "box": [
+        0.0389,
+        0.2487,
+        0.1646,
+        0.0526
+       ]
+      },
+      {
+       "text": "6 tide",
+       "conf": 0.999,
+       "box": [
+        0.3299,
+        0.2763,
+        0.0771,
+        0.0711
+       ]
+      },
+      {
+       "text": "47 signal",
+       "conf": 0.997,
+       "box": [
+        0.5889,
+        0.4539,
+        0.1056,
+        0.0592
+       ]
+      },
+      {
+       "text": "Middle (11 buoys)",
+       "conf": 0.97,
+       "box": [
+        0.0382,
+        0.4947,
+        0.1833,
+        0.0566
+       ]
+      },
+      {
+       "text": "9 tide",
+       "conf": 0.999,
+       "box": [
+        0.3472,
+        0.5289,
+        0.0785,
+        0.0658
+       ]
+      },
+      {
+       "text": "96 signal",
+       "conf": 0.999,
+       "box": [
+        0.8944,
+        0.7013,
+        0.1049,
+        0.0592
+       ]
+      },
+      {
+       "text": "Outer (11 buoys)",
+       "conf": 0.999,
+       "box": [
+        0.0382,
+        0.7461,
+        0.1688,
+        0.0553
+       ]
+      },
+      {
+       "text": "15 tide",
+       "conf": 0.995,
+       "box": [
+        0.3882,
+        0.7776,
+        0.0875,
+        0.0684
+       ]
+      }
+     ],
+     "apple-vision": [
+      {
+       "text": "Median delay by zone (minutes)",
+       "conf": 1.0,
+       "box": [
+        0.0451,
+        0.0496,
+        0.3953,
+        0.0557
+       ]
+      },
+      {
+       "text": "22 signal",
+       "conf": 1.0,
+       "box": [
+        0.4403,
+        0.2136,
+        0.0962,
+        0.0439
+       ]
+      },
+      {
+       "text": "Inner (14 buoys)",
+       "conf": 1.0,
+       "box": [
+        0.0392,
+        0.2534,
+        0.1657,
+        0.0441
+       ]
+      },
+      {
+       "text": "•6 tide",
+       "conf": 1.0,
+       "box": [
+        0.2907,
+        0.275,
+        0.1134,
+        0.075
+       ]
+      },
+      {
+       "text": "47 signal",
+       "conf": 1.0,
+       "box": [
+        0.5958,
+        0.462,
+        0.0976,
+        0.0457
+       ]
+      },
+      {
+       "text": "Middle (11 buoys)",
+       "conf": 1.0,
+       "box": [
+        0.0422,
+        0.5039,
+        0.1817,
+        0.0474
+       ]
+      },
+      {
+       "text": "9 tide",
+       "conf": 1.0,
+       "box": [
+        0.3212,
+        0.5342,
+        0.1003,
+        0.0581
+       ]
+      },
+      {
+       "text": "96 signal",
+       "conf": 1.0,
+       "box": [
+        0.9026,
+        0.7184,
+        0.0959,
+        0.0395
+       ]
+      },
+      {
+       "text": "Outer (11 buoys)",
+       "conf": 1.0,
+       "box": [
+        0.0422,
+        0.7548,
+        0.1672,
+        0.0441
+       ]
+      },
+      {
+       "text": "15 tide",
+       "conf": 1.0,
+       "box": [
+        0.3953,
+        0.7958,
+        0.0771,
+        0.0393
+       ]
+      }
+     ]
+    }
+   },
+   "kind": "image",
+   "native": {
+    "path": "figures/f03/original.png",
+    "mime": "image/png",
+    "sha256": "c5caabaef00ba292fa3a91579c214c11c4226cc71b09559bbab1807245469bf1",
+    "bytes": 42421,
+    "url": "delay.png"
+   },
+   "size": [
+    1440,
+    760
+   ],
+   "view": "figures/f03/view.png",
+   "state": "static",
+   "after": "s0020",
+   "links": [
+    {
+     "s": "s0021",
+     "score": 0.706,
+     "why": {
+      "mention": 1.0,
+      "caption": 1.0,
+      "content": 0.39,
+      "near": 0.78
+     }
+    },
+    {
+     "s": "s0022",
+     "score": 0.243,
+     "why": {
+      "mention": 0.61,
+      "near": 0.61
+     }
+    },
+    {
+     "s": "s0018",
+     "score": 0.201,
+     "why": {
+      "caption": 0.33,
+      "content": 0.29,
+      "near": 0.61
+     }
+    },
+    {
+     "s": "s0023",
+     "score": 0.141,
+     "why": {
+      "caption": 0.16,
+      "content": 0.27,
+      "near": 0.47
+     }
+    }
+   ],
+   "figure_only_numbers": [
+    "6",
+    "11",
+    "14",
+    "15",
+    "22",
+    "47",
+    "96"
+   ]
+  }
+ ]
+}

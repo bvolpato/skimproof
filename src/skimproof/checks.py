@@ -1,0 +1,494 @@
+"""Deterministic checks. They prove form, not meaning; verify.py covers meaning."""
+
+from __future__ import annotations
+
+import ast
+import json
+import operator
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from .bundle import figure_text, load
+from .ocr import numbers
+from .text import norm
+
+TIERS = ("must", "should", "could")
+TYPES = ("claim", "evidence", "mechanism", "definition", "caveat", "action", "example", "context", "derived")
+ROLES = ("evidence", "interpretational", "organizational", "representational", "decorative")
+USES = ("inline", "fold", "drop")
+REASONS = ("boilerplate", "duplicate", "restates", "known", "detail", "navigation", "example", "transition", "caption")
+PROSE = ("para", "item", "quote", "row", "code", "caption")
+
+HEDGES: dict[str, tuple[str, ...]] = {
+    "lower bound": ("at least", "or more", "more than", "over ", "minimum of", "no less than"),
+    "upper bound": ("up to", "at most", "or less", "less than", "fewer than", "under ", "maximum of", "no more than"),
+    "approximate": ("about", "around", "approximately", "roughly", "nearly", "almost", "some ", "~", "close to"),
+    "partial": ("so far", "to date", "not yet", "as of", "still", "currently", "until"),
+    "modality": ("may ", "might", "could", "can ", "should", "likely", "possibl", "probabl", "appear", "suggest", "expect", "plan", "aim", "envision", "hope"),
+    "scope": ("experimental", "synthetic", "simulated", "preliminary", "in our", "in this", "only", "prototype", "pilot", "for example"),
+    "frequency": ("typically", "often", "usually", "most ", "generally", "sometimes", "average", "median", "in some", "many "),
+}
+NUMERIC_HEDGES = ("lower bound", "upper bound", "approximate", "partial")
+NEGATION = re.compile(r"\b(?:not|no|never|cannot|can't|doesn't|don't|isn't|aren't|won't|without|neither|nor|none|unless|except|however|but|limitation|caveat|unfortunately|fails?|failed)\b", re.IGNORECASE)
+PRESCRIBE = re.compile(r"\b(?:should|must|need to|needs to|recommend\w*|have to|has to|ought to|required?)\b", re.IGNORECASE)
+UNIVERSAL = re.compile(r"\b(?:all|every|always|never|any|none|each|entirely|completely|guarantees?|proves?|ensures?)\b", re.IGNORECASE)
+PAST = re.compile(r"\b(?:was|were|had|did|found|showed|reached|grew|rose|fell|took|came|went|got|gave|beat|held|kept|sent|saw|won|lost|tested|measured|observed|used|ran|reported|improved|reduced|increased)\b", re.IGNORECASE)
+
+
+@dataclass
+class Issue:
+    level: str
+    code: str
+    where: str
+    text: str
+
+    def __str__(self) -> str:
+        return f"{self.level.upper():7} {self.code:18} {self.where}: {self.text}"
+
+
+def expand(ids: list[str] | str) -> list[str]:
+    out: list[str] = []
+    for part in [ids] if isinstance(ids, str) else ids:
+        m = re.fullmatch(r"(s)(\d+)-s?(\d+)", part)
+        out += [f"s{n:0{len(m[2])}d}" for n in range(int(m[2]), int(m[3]) + 1)] if m else [part]
+    return out
+
+
+# ---------------------------------------------------------------- brief parsing
+
+_CITE = re.compile(r"\[((?:u\d+[a-z]?)(?:[ ,]+u\d+[a-z]?)*)\]\s*$")
+_FIG = re.compile(r"^!\[[^\]]*\]\((f\d+)\)(?:\s*(.*))?$")
+
+
+def parse_brief(text: str) -> list[dict]:
+    """One sentence per line, with citations at the end. Figures are ![reading](f03) on their own line."""
+    out: list[dict] = []
+    section = ""
+    code: dict | None = None
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith("```"):
+            if code is None:
+                c = _CITE.search(line)
+                code = {"kind": "code", "text": "", "lang": _CITE.sub("", line).strip("` "), "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "line": n}
+            else:
+                out.append(code)
+                code = None
+            continue
+        if code is not None:
+            code["text"] += ("\n" if code["text"] else "") + raw
+            continue
+        if not line or line.startswith("<!--"):
+            continue
+        if re.match(r"#\s", line) and not section:
+            continue  # the title; the page shows it
+        if line.startswith("#"):
+            section = line.lstrip("# ").strip()
+            out.append({"kind": "heading", "text": section, "line": n})
+            continue
+        f = _FIG.match(line)
+        if f:
+            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "section": section, "line": n})
+            continue
+        c = _CITE.search(line)
+        body = _CITE.sub("", line).strip() if c else line
+        bullet = bool(re.match(r"[-*] |\d+[.)] ", body))
+        body = re.sub(r"^(?:[-*]|\d+[.)]) ", "", body)
+        low = section.lower()
+        kind = "recall" if low.startswith(("check yourself", "recall")) else "pointer" if low.startswith("read the source") else "sentence"
+        out.append({"kind": kind,
+                    "text": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "line": n, "bullet": bullet})
+    return out
+
+
+# ---------------------------------------------------------------- evidence
+
+def evidence(u: dict, src: dict) -> str:
+    return " ".join(a.get("quote", "") for a in u.get("anchors", []))
+
+
+def context(units: dict | list[dict], src: dict, width: int = 2) -> str:
+    """The sentences around the anchors, each one time, in source order."""
+    order = [s["id"] for s in src["sentences"]]
+    by = {s["id"]: s for s in src["sentences"]}
+    keep: set[str] = set()
+    for u in [units] if isinstance(units, dict) else units:
+        for a in u.get("anchors", []):
+            if a.get("s") in by:
+                i = order.index(a["s"])
+                keep.update(order[max(0, i - width) : i + width + 1])
+    return " ".join(by[k]["text"] for k in order if k in keep)
+
+
+def _has(group: str, s: str) -> str:
+    """The first qualifier of the group in s, or an empty string."""
+    s = f" {s.lower()} "
+    for w in HEDGES[group]:
+        lead = r"(?<![a-z])" if w[0].isalpha() else ""
+        if re.search(lead + re.escape(w), s):
+            return w.strip()
+    if group == "lower bound" and re.search(r"\d%?\+", s):
+        return "+"
+    return ""
+
+
+def _hedged_number(group: str, quote: str, sentence: str) -> bool:
+    """True when the quote bounds a number that the sentence uses."""
+    q = re.sub(r"(\d[\d,.]*%?)\+", r"at least \1", quote.lower())
+    for w in HEDGES[group]:
+        for m in re.finditer(re.escape(w.strip()) + r"\s+(?:\w+\s+){0,2}?([\d][\d,.]*\d|\d)", q):
+            if _nums(m[1]) & _nums(sentence):
+                return True
+    return False
+
+
+WORDNUM = dict(zip(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"], map(str, range(13)), strict=False))
+
+
+def _nums(s: str, words: bool = False) -> set[str]:
+    """Digits in s. With words, also number words: use that for evidence, so that "three" allows "3"."""
+    out = {re.sub(r"[A-Za-z%]+$", "", n) for n in numbers(s)}
+    if words:
+        out |= {WORDNUM[w] for w in re.findall(r"[a-z]+", s.lower()) if w in WORDNUM}
+    return {n for n in out if n}
+
+
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.USub: operator.neg}
+
+
+def calc(expr: str) -> float:
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)):
+            return n.value
+        if isinstance(n, ast.BinOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.left), ev(n.right))
+        if isinstance(n, ast.UnaryOp) and type(n.op) in _OPS:
+            return _OPS[type(n.op)](ev(n.operand))
+        raise ValueError("only numbers and + - * / are allowed")
+
+    return float(ev(ast.parse(expr, mode="eval")))
+
+
+# ---------------------------------------------------------------- ledger
+
+def check_ledger(L: dict, src: dict, blind: dict | None = None) -> list[Issue]:
+    E: list[Issue] = []
+    def err(c, w, t):
+        return E.append(Issue("error", c, w, t))
+    def warn(c, w, t):
+        return E.append(Issue("warning", c, w, t))
+    sents = {s["id"]: s for s in src["sentences"]}
+    figs = {f["id"]: f for f in src["figures"]}
+    units = {u.get("id", "?"): u for u in L.get("units", [])}
+    if len(units) != len(L.get("units", [])):
+        err("duplicate-id", "units", "two units have the same id")
+    used: set[str] = set()
+    for uid, u in units.items():
+        if u.get("tier") not in TIERS:
+            err("tier", uid, f"tier must be one of {', '.join(TIERS)}")
+        if u.get("type") not in TYPES:
+            err("type", uid, f"type must be one of {', '.join(TYPES)}")
+        if not u.get("text"):
+            err("text", uid, "a unit needs a standalone restatement in text")
+        if not u.get("anchors"):
+            err("anchor", uid, "a unit needs at least one anchor")
+        for a in u.get("anchors", []):
+            q = norm(a.get("quote", ""))
+            if a.get("s"):
+                if a["s"] not in sents:
+                    err("anchor", uid, f"no sentence {a['s']}")
+                    continue
+                used.add(a["s"])
+                whole = norm(sents[a["s"]]["text"])
+                if not q or q not in whole:
+                    err("anchor", uid, f"quote is not verbatim in {a['s']}: {q[:60]!r}")
+                elif len(q.split()) < 4 and q != whole:
+                    warn("thin-quote", uid, f"quote in {a['s']} is under 4 words. Quote the whole sentence.")
+                elif sents[a["s"]]["kind"] != "code" and len(q) < 0.5 * len(whole) and NEGATION.search(whole.replace(q, "")) and not NEGATION.search(q):
+                    warn("clipped-quote", uid, f"the part of {a['s']} outside the quote contains a limit or negation")
+            elif a.get("fig"):
+                f = figs.get(a["fig"])
+                if not f:
+                    err("anchor", uid, f"no figure {a['fig']}")
+                    continue
+                layer = a.get("layer", "")
+                texts = figure_text(f)
+                if layer == "vision":
+                    if a.get("reading") not in ("printed", "estimated", "structure"):
+                        err("vision-reading", uid, "a vision anchor needs reading: printed, estimated, or structure")
+                    if a.get("reading") == "printed":
+                        loose = " ".join(norm(t) for t in texts.values())
+                        lost = {n for n in _nums(q)} - _nums(loose)
+                        if lost and any(k.startswith(("ocr", "svg")) for k in texts):
+                            warn("unconfirmed-print", uid, f"no text layer of {a['fig']} contains {', '.join(sorted(lost))}. Look at the image again.")
+                    if a.get("reading") == "estimated" and not re.search(r"about|approx|roughly|around|~", u.get("text", ""), re.IGNORECASE):
+                        err("estimated-value", uid, "a value read off an axis must be stated as approximate")
+                elif layer not in texts:
+                    err("anchor", uid, f"{a['fig']} has no layer {layer!r}. Layers: {', '.join(texts) or 'none'}, or vision")
+                elif not q or q not in norm(texts[layer]):
+                    err("anchor", uid, f"quote is not verbatim in {a['fig']} {layer}")
+                elif layer.startswith("ocr"):
+                    bad = {re.sub(r"\D+$", "", x) for x in f.get("ocr_disagreement", [])} & _nums(q)
+                    if bad:
+                        warn("ocr-disagreement", uid, f"OCR engines disagree on {', '.join(sorted(bad))} in {a['fig']}. Look at the image.")
+        if u.get("type") == "derived":
+            try:
+                got = calc(u["derived"]["expr"])
+                want = float(re.sub(r"[^\d.+-]", "", str(u["derived"]["value"])) or "nan")
+                if not any(abs(got * k - want) <= max(0.51, 0.01 * abs(want)) for k in (1, 100)):
+                    err("derived", uid, f"{u['derived']['expr']} = {got:g}, not {u['derived']['value']}")
+                inputs = _nums(" ".join([evidence(u, src)] + [evidence(units[x], src) for x in u.get("depends", []) if x in units]))
+                lost = _nums(u["derived"]["expr"]) - inputs - {"100", "1000", "60", "3600", "24", "7", "12", "365"}
+                if lost:
+                    err("derived", uid, f"inputs {', '.join(sorted(lost))} are not in its anchors or in depends")
+            except (KeyError, ValueError, SyntaxError, ZeroDivisionError) as e:
+                err("derived", uid, f"bad derived field: {e}")
+        for rel in ("supports", "limits", "depends", "contradicts"):
+            for t in u.get(rel, []):
+                if t not in units:
+                    err("link", uid, f"{rel} points to a missing unit {t}")
+        for t in u.get("shows", []):
+            if t not in figs:
+                err("link", uid, f"shows points to a missing figure {t}")
+        if u.get("type") == "caveat" and not u.get("limits"):
+            err("caveat-target", uid, "a caveat needs limits: the units that it limits")
+        if u.get("type") == "evidence" and not u.get("supports"):
+            warn("evidence-target", uid, "evidence should name what it supports")
+        ev, t = norm(evidence(u, src)), norm(u.get("text", ""))
+        if u.get("type") != "derived" and not any(a.get("layer") == "vision" for a in u.get("anchors", [])):
+            extra = _nums(t) - _nums(ev, words=True) - _nums(norm(context(u, src)), words=True)
+            if extra:
+                err("unit-number", uid, f"text has {', '.join(sorted(extra))}, which is not in the quote or next to it")
+    offs: dict[str, dict] = {}
+    for i, w in enumerate(L.get("writeoffs", [])):
+        where = f"writeoff {i + 1}"
+        reason = w.get("reason", "")
+        kind, _, target = reason.partition(":")
+        if kind not in REASONS:
+            err("writeoff-reason", where, f"reason must start with one of {', '.join(REASONS)}")
+        if kind in ("restates", "duplicate") and target and target.strip() not in units and not (kind == "duplicate" and target.strip() in sents):
+            err("writeoff-reason", where, f"{target.strip()} is not a unit")
+        if kind == "restates" and not target:
+            err("writeoff-reason", where, "restates needs a unit, for example restates:u03")
+        for s in expand(w.get("ids", [])):
+            if s not in sents:
+                err("writeoff-id", where, f"no sentence {s}")
+                continue
+            offs[s] = w
+            text = sents[s]["text"]
+            if kind not in ("restates", "duplicate", "boilerplate", "navigation", "caption") and sents[s]["kind"] != "code" and (NEGATION.search(text) or any(_has(g, text) for g in ("scope", "partial"))) and not w.get("checked"):
+                warn("risky-writeoff", s, f"a limit or negation is written off as {kind}: {text[:80]!r}. Keep it, or set checked: true.")
+    for sid, s in sents.items():
+        if s["kind"] in PROSE and sid not in used and sid not in offs:
+            err("unaccounted", sid, s["text"][:90])
+    F = {f.get("id"): f for f in L.get("figures", [])}
+    for fid, f in figs.items():
+        e = F.get(fid)
+        if not e:
+            err("unaccounted-figure", fid, "every figure needs an entry, even a decorative one")
+            continue
+        if e.get("role") not in ROLES:
+            err("figure-role", fid, f"role must be one of {', '.join(ROLES)}")
+        if e.get("use") not in USES:
+            err("figure-use", fid, f"use must be one of {', '.join(USES)}")
+        if not e.get("reason"):
+            err("figure-reason", fid, "say why the figure is used this way")
+        if not (blind or {}).get(fid):
+            err("figure-reading", fid, "blind.json has no reading of it. Look at the view before you read source.md.")
+        if e.get("use") in ("inline", "fold") and not e.get("links"):
+            err("figure-links", fid, "a kept figure needs links to units")
+        for t in e.get("links", []):
+            if t not in units:
+                err("link", fid, f"links to a missing unit {t}")
+        left = set(f.get("figure_only_numbers", []))
+        if e.get("use") == "drop" and e.get("role") == "evidence" and left and not any(a.get("fig") == fid for u in units.values() for a in u.get("anchors", [])):
+            warn("dropped-data", fid, f"it has numbers that no sentence contains: {', '.join(sorted(left)[:10])}")
+    for fid in F:
+        if fid not in figs:
+            err("figure-id", str(fid), "no such figure in the source")
+    return E
+
+
+# ---------------------------------------------------------------- brief
+
+def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
+    E: list[Issue] = []
+    def err(c, w, t):
+        return E.append(Issue("error", c, w, t))
+    def warn(c, w, t):
+        return E.append(Issue("warning", c, w, t))
+    units = {u["id"]: u for u in L["units"]}
+    figs = {f["id"]: f for f in L.get("figures", [])}
+    cited: dict[str, int] = {}
+    body = [b for b in brief if b["kind"] in ("sentence", "pointer")]
+    homes: dict[str, set[str]] = {}
+    for b in brief:
+        for c in b.get("cites", []) if b["kind"] != "recall" else []:
+            homes.setdefault(c, set()).add(b["section"])
+    sents = {s["id"]: s for s in src["sentences"]}
+    for i, b in enumerate(brief):
+        if b["kind"] == "code":
+            # An example is useful only if it is exact.
+            origin = {norm(x) for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents for x in sents[a["s"]]["text"].splitlines()}
+            for c in b["cites"]:
+                cited.setdefault(c, i)
+            lost = [x for x in b["text"].splitlines() if x.strip() and norm(x) not in origin and not any(norm(x) in o for o in origin)]
+            if not b["cites"]:
+                err("uncited", f"line {b['line']}", "a code block needs its unit on the fence, for example ```sh [u07]")
+            elif lost:
+                err("code", f"line {b['line']}", f"not verbatim in the source: {lost[0].strip()[:70]!r}")
+            continue
+        if b["kind"] not in ("sentence", "recall", "pointer"):
+            continue
+        w, t = f"line {b['line']}", norm(b["text"].replace("=>", " "))
+        if not b["cites"]:
+            err("uncited", w, t[:80])
+            continue
+        missing = [c for c in b["cites"] if c not in units]
+        if missing:
+            err("unknown-unit", w, ", ".join(missing))
+            continue
+        cs = [units[c] for c in b["cites"]]
+        if b["kind"] != "recall":
+            for c in b["cites"]:
+                cited.setdefault(c, i)
+        ev = norm(" ".join(evidence(u, src) for u in cs))
+        own = norm(" ".join(u["text"] for u in cs))
+        allowed = _nums(ev, words=True) | {n for u in cs if u.get("type") == "derived" for n in _nums(str(u["derived"].get("value", "")))}
+        for u in cs:
+            if any(a.get("layer") == "vision" for a in u.get("anchors", [])):
+                allowed |= _nums(u["text"])
+        extra = _nums(t) - allowed
+        near = _nums(norm(context(cs, src)), words=True)
+        if extra - near:
+            err("number", w, f"{', '.join(sorted(extra - near))} is not in the cited quotes")
+        elif extra:
+            err("number", w, f"{', '.join(sorted(extra))} is next to the cited quote, not in it. Widen the quote.")
+        lost = []
+        for g in HEDGES:
+            if g in NUMERIC_HEDGES and _hedged_number(g, ev, t) and not _has(g, t):
+                err("hedge", w, f"the source bounds a number with {_has(g, ev)!r} and the sentence does not")
+            elif g in ("scope", "partial", "modality", "frequency") and not _has(g, t):
+                lost += [f"{_has(g, norm(evidence(u, src)))!r} ({u['id']})" for u in cs if u["tier"] != "could" and u.get("type") != "derived" and _has(g, norm(evidence(u, src)))]
+        if lost:
+            warn("hedge", w, f"qualifiers in the quotes and not in the sentence: {', '.join(lost[:4])}. Keep the ones that change the meaning.")
+        if any(u["type"] == "caveat" for u in cs) and NEGATION.search(ev) and not NEGATION.search(t) and not re.search(r"\bun\w+|\bin(?:complete|conclusive)|\black\w*|only\b", t, re.IGNORECASE):
+            warn("negation", w, "the cited caveat is negative and the sentence is not")
+        if PRESCRIBE.search(t) and not PRESCRIBE.search(ev):
+            warn("scope-drift", w, "the sentence recommends or requires, and the quote only describes")
+        if UNIVERSAL.search(t) and not UNIVERSAL.search(ev) and not UNIVERSAL.search(own):
+            warn("scope-drift", w, f"universal word {UNIVERSAL.search(t)[0]!r} is not in the quote")
+        if PAST.search(ev) and not PAST.search(t) and any(u["type"] == "evidence" for u in cs) and not re.search(r"\w+ed\b", t):
+            warn("scope-drift", w, "the quote reports a past result and the sentence states a general fact")
+        if b["kind"] == "sentence" and (len(t.split()) > 45 or len(b["cites"]) > 6):
+            warn("dense", w, f"{len(t.split())} words, {len(b['cites'])} units. Split it.")
+    for uid, u in units.items():
+        if u["tier"] == "must" and uid not in cited:
+            err("dropped-must", uid, u["text"][:90])
+    # A limit that applies to a cited unit has to be near it, not only in a late section.
+    for uid, u in units.items():
+        if u["type"] != "caveat" or uid not in cited:
+            continue
+        for target in u.get("limits", []):
+            if target in cited and u["tier"] == "must":
+                first = brief[cited[target]]["section"]
+                if first not in homes[uid] and abs(cited[uid] - cited[target]) > 6:
+                    warn("far-caveat", uid, f"it limits {target} in section {first!r} but appears only in {', '.join(sorted(homes[uid]))!r}")
+    placed = {b["fig"]: i for i, b in enumerate(brief) if b["kind"] == "figure"}
+    for fid, i in placed.items():
+        e = figs.get(fid)
+        if not e:
+            err("figure", fid, "the brief shows a figure that is not in the ledger")
+            continue
+        if e.get("use") != "inline":
+            err("figure", fid, f"the brief shows it, but the ledger says {e.get('use')}")
+        near = {c for j in range(max(0, i - 3), min(len(brief), i + 3)) for c in brief[j].get("cites", [])}
+        if not near & set(e.get("links", [])):
+            err("figure-far", fid, "place it next to a sentence that cites one of its linked units")
+        if not brief[i]["text"]:
+            warn("figure-text", fid, "say what to see in the figure, in the brackets")
+    for fid, e in figs.items():
+        if e.get("use") == "inline" and fid not in placed:
+            err("figure", fid, "the ledger says inline, but the brief does not show it")
+    budget = L.get("budget_words")
+    n = brief_words(brief)
+    if budget and n > budget:
+        err("budget", "brief", f"{n} words of prose and code, budget {budget}")
+    if body and body[0]["section"].lower() not in ("answer", "bottom line"):
+        warn("answer-first", "brief", "start with a section named Answer")
+    return E
+
+
+def todo(d: Path) -> list[tuple[float, str, str, str]]:
+    """Source sentences that no unit and no write-off covers, the riskiest first."""
+    src = load(d)
+    L = json.loads((d / "ledger.json").read_text(encoding="utf-8")) if (d / "ledger.json").exists() else {"units": []}
+    used = {a["s"] for u in L.get("units", []) for a in u.get("anchors", []) if a.get("s")}
+    used |= {s for w in L.get("writeoffs", []) for s in expand(w.get("ids", []))}
+    order = [s for s in src["sentences"] if s["kind"] in PROSE]
+    out = []
+    for i, s in enumerate(order):
+        if s["id"] in used:
+            continue
+        t = s["text"]
+        limit = bool(NEGATION.search(t))
+        qual = any(_has(g, t) for g in ("scope", "partial"))
+        num = bool(_nums(t))
+        score = 2.0 * limit + 1.0 * qual + 1.0 * num + (0.5 if i > len(order) * 2 / 3 else 0) + (0.5 if s["kind"] == "row" else 0)
+        why = ", ".join(x for x, y in (("limit", limit), ("qualifier", qual), ("number", num), ("last third", i > len(order) * 2 / 3)) if y)
+        out.append((score, s["id"], why, t))
+    return sorted(out, key=lambda x: (-x[0], x[1]))
+
+
+def brief_words(brief: list[dict]) -> int:
+    """Prose, pointers, and code. Figures, headings, and recall questions do not count."""
+    return sum(len(b["text"].split()) for b in brief if b["kind"] in ("sentence", "pointer", "code"))
+
+
+def run(d: Path, stage: str = "final") -> list[Issue]:
+    src = load(d)
+    if not (d / "ledger.json").exists():
+        return [Issue("error", "missing", "ledger.json", "write the ledger first")]
+    try:
+        L = json.loads((d / "ledger.json").read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        return [Issue("error", "json", "ledger.json", str(e))]
+    bp = d / "blind.json"
+    E = check_ledger(L, src, json.loads(bp.read_text(encoding="utf-8")) if bp.exists() else {})
+    if stage == "ledger":
+        return E
+    if not (d / "brief.md").exists():
+        return E + [Issue("error", "missing", "brief.md", "write the brief first")]
+    brief = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
+    E += check_brief(brief, L, src)
+    if stage == "brief":
+        return E
+    from .verify import check_verdicts
+
+    return E + check_verdicts(d, brief, L, src)
+
+
+def stats(d: Path) -> dict:
+    src = load(d)
+    out: dict = {"source_words": src["meta"]["words"], "sentences": len(src["sentences"]), "figures": len(src["figures"])}
+    if (d / "ledger.json").exists():
+        L = json.loads((d / "ledger.json").read_text(encoding="utf-8"))
+        order = [s["id"] for s in src["sentences"] if s["kind"] in PROSE]
+        anch = {a["s"] for u in L["units"] for a in u.get("anchors", []) if a.get("s")}
+        third = max(1, len(order) // 3)
+        out["units"] = {t: sum(u.get("tier") == t for u in L["units"]) for t in TIERS}
+        out["kept_sentence_share_by_third"] = [round(sum(s in anch for s in part) / max(1, len(part)), 2) for part in (order[:third], order[third : 2 * third], order[2 * third :])]
+        out["writeoffs"] = {}
+        for w in L.get("writeoffs", []):
+            k = w.get("reason", "").split(":")[0]
+            out["writeoffs"][k] = out["writeoffs"].get(k, 0) + len(expand(w.get("ids", [])))
+        out["figure_use"] = {u: sum(f.get("use") == u for f in L.get("figures", [])) for u in USES}
+    if (d / "brief.md").exists():
+        b = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
+        n = brief_words(b)
+        out["brief_words"] = n
+        out["ratio"] = round(n / max(1, src["meta"]["words"]), 3)
+    return out

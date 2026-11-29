@@ -1,0 +1,14 @@
+{
+  "name": "skimproof",
+  "owner": { "name": "Bruno Volpato" },
+  "metadata": { "description": "Briefs that keep their proof" },
+  "plugins": [
+    {
+      "name": "skimproof",
+      "source": "./",
+      "description": "Condense long technical reading into a brief with anchored sentences, key figures, and listed omissions",
+      "category": "Productivity",
+      "tags": ["summarization", "reading", "grounding", "figures", "research"]
+    }
+  ]
+}

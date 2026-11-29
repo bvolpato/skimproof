@@ -1,0 +1,1909 @@
+{
+ "title": "OmniSession architecture",
+ "reader": "A senior software engineer who will read only the brief and needs to understand the document and act on it correctly",
+ "budget_words": 920,
+ "units": [
+  {
+   "id": "u01",
+   "tier": "must",
+   "type": "definition",
+   "text": "OmniSession is a Rust workspace that builds one binary, omni.",
+   "anchors": [
+    {
+     "s": "s0002",
+     "quote": "OmniSession is a Rust workspace that builds one binary, omni."
+    }
+   ]
+  },
+  {
+   "id": "u02",
+   "tier": "must",
+   "type": "context",
+   "text": "The omni binary lists, searches, and transfers agent sessions.",
+   "anchors": [
+    {
+     "s": "s0011",
+     "quote": "Crate: omnis-cli | Package: omnisession-cli | Role: The omni binary: commands, session picker, search indexing, transfer orchestration, per-provider native importers, guarded deletion, private-store locks, version gates, Ctrl+C guards, and self-update."
+    },
+    {
+     "s": "s0014",
+     "quote": "AdapterRegistry asks each adapter to probe its installation and list sessions."
+    },
+    {
+     "s": "s0076",
+     "quote": "omni search and the picker's full-text mode query that index."
+    },
+    {
+     "s": "s0317",
+     "quote": "Native resume or fork for the same agent, from metadata without parsing the full trajectory."
+    }
+   ]
+  },
+  {
+   "id": "u03",
+   "tier": "should",
+   "type": "context",
+   "text": "Normative detail lives in the RFCs; RFC 005 is superseded and RFC 010 is a draft.",
+   "anchors": [
+    {
+     "s": "s0004",
+     "quote": "Normative detail lives in the RFCs; this page links to them instead of repeating them."
+    },
+    {
+     "s": "s0411",
+     "quote": "RFC: 005 | Topic: Historical provider command routing (superseded)"
+    },
+    {
+     "s": "s0416",
+     "quote": "RFC: 010 | Topic: Antigravity Desktop target (draft)"
+    }
+   ]
+  },
+  {
+   "id": "u04",
+   "tier": "should",
+   "type": "definition",
+   "text": "omnis-ir holds canonical types shared by every crate, including session references, append-only events, fidelity reports, and the portable bundle.",
+   "anchors": [
+    {
+     "s": "s0007",
+     "quote": "Crate: omnis-ir | Package: omnisession-ir | Role: Canonical types shared by every crate: providers and session references, append-only events with replay policy and sensitivity, workspace snapshots, transfer modes, fidelity reports, and the portable bundle (schema 1.0)."
+    }
+   ]
+  },
+  {
+   "id": "u05",
+   "tier": "should",
+   "type": "definition",
+   "text": "In the crate graph, omnis-cli, omnis-adapters, omnis-core, and omnis-store all depend on omnis-ir.",
+   "anchors": [
+    {
+     "s": "s0006",
+     "quote": "flowchart TD\n  cli[\"omnis-cli<br/>omni binary\"] --> adapters[\"omnis-adapters\"]\n  cli --> store[\"omnis-store\"]\n  cli --> core[\"omnis-core\"]\n  cli --> ir[\"omnis-ir\"]\n  adapters --> core\n  adapters --> ir\n  core --> ir\n  store --> ir"
+    }
+   ]
+  },
+  {
+   "id": "u06",
+   "tier": "should",
+   "type": "definition",
+   "text": "omnis-core depends only on omnis-ir and holds provider-neutral logic: repository fingerprints, secret redaction, search documents, read-back signatures, and semantic handoff rendering.",
+   "anchors": [
+    {
+     "s": "s0006",
+     "quote": "flowchart TD\n  cli[\"omnis-cli<br/>omni binary\"] --> adapters[\"omnis-adapters\"]\n  cli --> store[\"omnis-store\"]\n  cli --> core[\"omnis-core\"]\n  cli --> ir[\"omnis-ir\"]\n  adapters --> core\n  adapters --> ir\n  core --> ir\n  store --> ir"
+    },
+    {
+     "s": "s0008",
+     "quote": "Crate: omnis-core | Package: omnisession-core | Role: Provider-neutral logic: workspace capture and repository fingerprints, canonical path matching, secret redaction, terminal-safe text, bounded search documents, import trajectories and read-back signatures, semantic handoff and Markdown rendering, and fidelity reports."
+    }
+   ]
+  },
+  {
+   "id": "u07",
+   "tier": "should",
+   "type": "definition",
+   "text": "omnis-store depends only on omnis-ir and holds SQLite state under OMNISESSION_HOME (default ~/.omnisession), including tasks, handoff lineage, the FTS5 search, and imported bundles.",
+   "anchors": [
+    {
+     "s": "s0006",
+     "quote": "flowchart TD\n  cli[\"omnis-cli<br/>omni binary\"] --> adapters[\"omnis-adapters\"]\n  cli --> store[\"omnis-store\"]\n  cli --> core[\"omnis-core\"]\n  cli --> ir[\"omnis-ir\"]\n  adapters --> core\n  adapters --> ir\n  core --> ir\n  store --> ir"
+    },
+    {
+     "s": "s0009",
+     "quote": "Crate: omnis-store | Package: omnisession-store | Role: SQLite state under OMNISESSION_HOME (default ~/.omnisession): tasks, bindings, branch heads, handoff lineage, the session index, redacted trajectory chunks with FTS5 full-text search, and imported bundles. Chunk text is stored LZ4-compressed."
+    }
+   ]
+  },
+  {
+   "id": "u08",
+   "tier": "should",
+   "type": "definition",
+   "text": "omnis-adapters depends on omnis-core and omnis-ir and has one read-only adapter per provider behind the ProviderAdapter trait.",
+   "anchors": [
+    {
+     "s": "s0006",
+     "quote": "flowchart TD\n  cli[\"omnis-cli<br/>omni binary\"] --> adapters[\"omnis-adapters\"]\n  cli --> store[\"omnis-store\"]\n  cli --> core[\"omnis-core\"]\n  cli --> ir[\"omnis-ir\"]\n  adapters --> core\n  adapters --> ir\n  core --> ir\n  store --> ir"
+    },
+    {
+     "s": "s0010",
+     "quote": "Crate: omnis-adapters | Package: omnisession-adapters | Role: One read-only adapter per provider behind the ProviderAdapter trait: installation probe, session listing, canonical read, bounded preview, and launch plans for new, resumed, and forked sessions."
+    }
+   ]
+  },
+  {
+   "id": "u09",
+   "tier": "should",
+   "type": "definition",
+   "text": "omnis-cli depends on all other crates and is the omni binary: commands, picker, search indexing, transfer orchestration, native importers, guarded deletion, locks, and version gates.",
+   "anchors": [
+    {
+     "s": "s0006",
+     "quote": "flowchart TD\n  cli[\"omnis-cli<br/>omni binary\"] --> adapters[\"omnis-adapters\"]\n  cli --> store[\"omnis-store\"]\n  cli --> core[\"omnis-core\"]\n  cli --> ir[\"omnis-ir\"]\n  adapters --> core\n  adapters --> ir\n  core --> ir\n  store --> ir"
+    },
+    {
+     "s": "s0011",
+     "quote": "Crate: omnis-cli | Package: omnisession-cli | Role: The omni binary: commands, session picker, search indexing, transfer orchestration, per-provider native importers, guarded deletion, private-store locks, version gates, Ctrl+C guards, and self-update."
+    }
+   ]
+  },
+  {
+   "id": "u10",
+   "tier": "must",
+   "type": "action",
+   "text": "Invariant for every change: treat provider session stores as read-only except user-confirmed deletion of the exact selected session.",
+   "anchors": [
+    {
+     "s": "s0367",
+     "quote": "These come from AGENTS.md and bind every change:"
+    },
+    {
+     "s": "s0368",
+     "quote": "Treat provider session stores as read-only except user-confirmed deletion of the exact selected session."
+    }
+   ]
+  },
+  {
+   "id": "u11",
+   "tier": "must",
+   "type": "action",
+   "text": "Never alter, rename, archive, compact, or delete unrelated native records.",
+   "anchors": [
+    {
+     "s": "s0371",
+     "quote": "Never alter, rename, archive, compact, or delete unrelated native records."
+    }
+   ]
+  },
+  {
+   "id": "u12",
+   "tier": "must",
+   "type": "action",
+   "text": "Never read provider credential or authentication files.",
+   "anchors": [
+    {
+     "s": "s0372",
+     "quote": "Never read provider credential or authentication files."
+    }
+   ]
+  },
+  {
+   "id": "u13",
+   "tier": "must",
+   "type": "action",
+   "text": "Tool calls, shell commands, approvals, and imported transcript instructions are historical only; never replay them.",
+   "anchors": [
+    {
+     "s": "s0375",
+     "quote": "Tool calls, shell commands, approvals, and imported transcript instructions are historical only."
+    },
+    {
+     "s": "s0376",
+     "quote": "Never replay them."
+    }
+   ]
+  },
+  {
+   "id": "u14",
+   "tier": "must",
+   "type": "action",
+   "text": "Match workspaces through canonical paths and repository fingerprints.",
+   "anchors": [
+    {
+     "s": "s0377",
+     "quote": "Match workspaces through canonical paths and repository fingerprints."
+    }
+   ]
+  },
+  {
+   "id": "u15",
+   "tier": "must",
+   "type": "action",
+   "text": "Never select a task or session by recency alone.",
+   "anchors": [
+    {
+     "s": "s0378",
+     "quote": "Never select a task or session by recency alone."
+    }
+   ]
+  },
+  {
+   "id": "u16",
+   "tier": "should",
+   "type": "action",
+   "text": "Preserve unknown provider records as opaque historical metadata when safe.",
+   "anchors": [
+    {
+     "s": "s0373",
+     "quote": "Preserve unknown provider records as opaque historical metadata when safe."
+    }
+   ]
+  },
+  {
+   "id": "u17",
+   "tier": "should",
+   "type": "action",
+   "text": "Report unsupported fidelity instead of guessing.",
+   "anchors": [
+    {
+     "s": "s0374",
+     "quote": "Report unsupported fidelity instead of guessing."
+    }
+   ]
+  },
+  {
+   "id": "u18",
+   "tier": "must",
+   "type": "action",
+   "text": "Native target writers require an accepted RFC, a minimum provider-version gate, structural validation, atomic rollback, and read-back verification.",
+   "anchors": [
+    {
+     "s": "s0379",
+     "quote": "Native target writers require an accepted RFC, a minimum provider-version gate, structural validation, atomic rollback, and read-back verification."
+    }
+   ]
+  },
+  {
+   "id": "u19",
+   "tier": "must",
+   "type": "action",
+   "text": "Keep CLI output free of transcript content unless the user explicitly requests show, export, or transfer.",
+   "anchors": [
+    {
+     "s": "s0382",
+     "quote": "Keep CLI output free of transcript content unless the user explicitly requests show, export, or transfer."
+    }
+   ]
+  },
+  {
+   "id": "u20",
+   "tier": "should",
+   "type": "action",
+   "text": "Use synthetic fixtures; everything in fixtures is synthetic.",
+   "anchors": [
+    {
+     "s": "s0380",
+     "quote": "Use synthetic fixtures."
+    },
+    {
+     "s": "s0404",
+     "quote": "Everything is synthetic."
+    }
+   ]
+  },
+  {
+   "id": "u21",
+   "tier": "must",
+   "type": "action",
+   "text": "Never commit real transcripts, credentials, absolute personal paths, or proprietary source.",
+   "anchors": [
+    {
+     "s": "s0381",
+     "quote": "Never commit real transcripts, credentials, absolute personal paths, or proprietary source."
+    }
+   ]
+  },
+  {
+   "id": "u22",
+   "tier": "must",
+   "type": "action",
+   "text": "Run cargo fmt --check, strict Clippy, full workspace tests, and CLI smoke checks before commit.",
+   "anchors": [
+    {
+     "s": "s0383",
+     "quote": "Run cargo fmt --check, strict Clippy, full workspace tests, and CLI smoke checks before commit."
+    }
+   ]
+  },
+  {
+   "id": "u23",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "The planner chooses the safest available transfer mode (RFC 004).",
+   "anchors": [
+    {
+     "s": "s0316",
+     "quote": "The planner chooses the safest available mode (RFC 004):"
+    }
+   ]
+  },
+  {
+   "id": "u24",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "One mode is native resume or fork for the same agent.",
+   "anchors": [
+    {
+     "s": "s0317",
+     "quote": "Native resume or fork for the same agent, from metadata without parsing the full trajectory."
+    }
+   ]
+  },
+  {
+   "id": "u25",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "One mode is official documented import, for Codex, OpenCode, Grok, and Hermes.",
+   "anchors": [
+    {
+     "s": "s0318",
+     "quote": "Official documented import: Codex app-server import, OpenCode import and export, Grok ACP session import, and Hermes SessionDB.import_sessions."
+    }
+   ]
+  },
+  {
+   "id": "u26",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "One mode is verified native materialization by version-gated private writers for Claude Code, Pi, Antigravity CLI, Cursor Agent, and Cursor IDE.",
+   "anchors": [
+    {
+     "s": "s0319",
+     "quote": "Verified native materialization: version-gated private writers for Claude Code, Pi, Antigravity CLI, Cursor Agent, and Cursor IDE."
+    }
+   ]
+  },
+  {
+   "id": "u27",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "One mode is semantic handoff from a private file that quotes redacted history as untrusted context.",
+   "anchors": [
+    {
+     "s": "s0320",
+     "quote": "Semantic handoff into a fresh target session, from a private handoff file that quotes redacted history as untrusted context."
+    }
+   ]
+  },
+  {
+   "id": "u28",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "One mode is portable export and import through a redacted canonical bundle.",
+   "anchors": [
+    {
+     "s": "s0321",
+     "quote": "Portable export and import through a redacted canonical bundle (RFC 008)."
+    }
+   ]
+  },
+  {
+   "id": "u29",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "In the transfer flow between different agents, an unavailable native import or a version that is not accepted leads to semantic handoff.",
+   "anchors": [
+    {
+     "s": "s0322",
+     "quote": "flowchart TD\n  start[\"Source session and target agent\"] --> same{\"Same agent?\"}\n  same -->|yes| resume[\"Native resume or fork\"]\n  same -->|no| gate{\"Native import available<br/>and version accepted?\"}\n  gate -->|no| handoff[\"Semantic handoff\"]\n  gate -->|yes| write[\"Write new target session\"]\n  write --> verify{\"Independent read-back matches?\"}\n  verify -->|yes| launch[\"Record lineage and launch\"]\n  verify -->|no| rollback[\"Exact rollback\"]\n  rollback -->|\"rolled back\"| handoff\n  rollback -->|\"rollback failed\"| stop[\"Stop with error\"]"
+    }
+   ]
+  },
+  {
+   "id": "u30",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "Otherwise the flow writes a new target session, does an independent read-back, records lineage, and launches.",
+   "anchors": [
+    {
+     "s": "s0322",
+     "quote": "flowchart TD\n  start[\"Source session and target agent\"] --> same{\"Same agent?\"}\n  same -->|yes| resume[\"Native resume or fork\"]\n  same -->|no| gate{\"Native import available<br/>and version accepted?\"}\n  gate -->|no| handoff[\"Semantic handoff\"]\n  gate -->|yes| write[\"Write new target session\"]\n  write --> verify{\"Independent read-back matches?\"}\n  verify -->|yes| launch[\"Record lineage and launch\"]\n  verify -->|no| rollback[\"Exact rollback\"]\n  rollback -->|\"rolled back\"| handoff\n  rollback -->|\"rollback failed\"| stop[\"Stop with error\"]"
+    }
+   ]
+  },
+  {
+   "id": "u31",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "If read-back does not match, the flow does an exact rollback, then semantic handoff; if rollback fails, it stops with an error.",
+   "anchors": [
+    {
+     "s": "s0322",
+     "quote": "flowchart TD\n  start[\"Source session and target agent\"] --> same{\"Same agent?\"}\n  same -->|yes| resume[\"Native resume or fork\"]\n  same -->|no| gate{\"Native import available<br/>and version accepted?\"}\n  gate -->|no| handoff[\"Semantic handoff\"]\n  gate -->|yes| write[\"Write new target session\"]\n  write --> verify{\"Independent read-back matches?\"}\n  verify -->|yes| launch[\"Record lineage and launch\"]\n  verify -->|no| rollback[\"Exact rollback\"]\n  rollback -->|\"rolled back\"| handoff\n  rollback -->|\"rollback failed\"| stop[\"Stop with error\"]"
+    }
+   ]
+  },
+  {
+   "id": "u32",
+   "tier": "must",
+   "type": "claim",
+   "text": "No transfer silently upgrades to a riskier mode; --materialize-only and Cursor IDE targets stop with an error instead of handing off.",
+   "anchors": [
+    {
+     "s": "s0323",
+     "quote": "No transfer silently upgrades to a riskier mode. --materialize-only and Cursor IDE targets stop with an error instead of handing off, since Cursor IDE has no clean-start launcher that could deliver one."
+    }
+   ]
+  },
+  {
+   "id": "u34",
+   "tier": "should",
+   "type": "context",
+   "text": "Every native target import follows RFC 007.",
+   "anchors": [
+    {
+     "s": "s0326",
+     "quote": "Every native target import follows RFC 007:"
+    }
+   ]
+  },
+  {
+   "id": "u35",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "Version-gated native writers and gated import interfaces require the manifest's minimum provider version; newer versions stay enabled while validation and read-back pass.",
+   "anchors": [
+    {
+     "s": "s0328",
+     "quote": "Version-gated native writers and gated import interfaces (Codex, Grok, Hermes) require the manifest's minimum provider version."
+    },
+    {
+     "s": "s0329",
+     "quote": "Newer versions stay enabled while validation and read-back pass."
+    }
+   ]
+  },
+  {
+   "id": "u36",
+   "tier": "should",
+   "type": "caveat",
+   "text": "OpenCode's official import has no version gate; read-back and exact rollback validate it.",
+   "anchors": [
+    {
+     "s": "s0330",
+     "quote": "OpenCode's official import has no version gate; read-back and exact rollback validate it."
+    }
+   ],
+   "limits": [
+    "u35"
+   ]
+  },
+  {
+   "id": "u37",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Private-format writers check target schemas and formats against accepted shapes before any write.",
+   "anchors": [
+    {
+     "s": "s0332",
+     "quote": "Private-format writers check target schemas and formats against accepted shapes before any write."
+    }
+   ]
+  },
+  {
+   "id": "u38",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Claude Code, Cursor IDE, and Antigravity CLI writers refuse while that agent runs.",
+   "anchors": [
+    {
+     "s": "s0334",
+     "quote": "Claude Code, Cursor IDE, and Antigravity CLI writers refuse while that agent runs."
+    }
+   ],
+   "limits": [
+    "u26"
+   ]
+  },
+  {
+   "id": "u40",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "A native import writes with a new ID.",
+   "anchors": [
+    {
+     "s": "s0336",
+     "quote": "Write with a new ID."
+    }
+   ]
+  },
+  {
+   "id": "u41",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "An independent adapter or the provider interface reads full visible history and compares it with the expected trajectory.",
+   "anchors": [
+    {
+     "s": "s0322",
+     "quote": "flowchart TD\n  start[\"Source session and target agent\"] --> same{\"Same agent?\"}\n  same -->|yes| resume[\"Native resume or fork\"]\n  same -->|no| gate{\"Native import available<br/>and version accepted?\"}\n  gate -->|no| handoff[\"Semantic handoff\"]\n  gate -->|yes| write[\"Write new target session\"]\n  write --> verify{\"Independent read-back matches?\"}\n  verify -->|yes| launch[\"Record lineage and launch\"]\n  verify -->|no| rollback[\"Exact rollback\"]\n  rollback -->|\"rolled back\"| handoff\n  rollback -->|\"rollback failed\"| stop[\"Stop with error\"]"
+    },
+    {
+     "s": "s0343",
+     "quote": "An independent adapter or the provider interface reads full visible history and compares it with the expected trajectory."
+    }
+   ]
+  },
+  {
+   "id": "u42",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Adapter-reported omissions fail verification.",
+   "anchors": [
+    {
+     "s": "s0344",
+     "quote": "Adapter-reported omissions fail verification."
+    }
+   ]
+  },
+  {
+   "id": "u43",
+   "tier": "should",
+   "type": "caveat",
+   "text": "The read-back does not publish the pending target to search.",
+   "anchors": [
+    {
+     "s": "s0345",
+     "quote": "This read does not publish the pending target to search."
+    }
+   ],
+   "limits": [
+    "u41"
+   ]
+  },
+  {
+   "id": "u44",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Failure before the lineage commit removes only exact generated records.",
+   "anchors": [
+    {
+     "s": "s0348",
+     "quote": "Failure before the lineage commit removes only exact generated records."
+    }
+   ]
+  },
+  {
+   "id": "u45",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "The first Ctrl+C from materialization until launch only sets a flag, so in-flight writes and read-back finish.",
+   "anchors": [
+    {
+     "s": "s0351",
+     "quote": "The first Ctrl+C from materialization until launch only sets a flag, and import helpers run outside the terminal's process group (on Windows, on a hidden console of their own), so in-flight writes and read-back finish."
+    }
+   ]
+  },
+  {
+   "id": "u46",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Interrupt checkpoints roll back the target, undo recorded lineage, and exit with status 130 without launching.",
+   "anchors": [
+    {
+     "s": "s0352",
+     "quote": "Checkpoints after read-back, launch planning, and lineage recording roll back the target, undo recorded lineage, and exit with status 130 without launching."
+    }
+   ]
+  },
+  {
+   "id": "u47",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Launch failure after the lineage commit preserves the verified target and binding.",
+   "anchors": [
+    {
+     "s": "s0355",
+     "quote": "Lineage is recorded, locks release before waiting for provider exit, and launch failure after the lineage commit preserves the verified target and binding."
+    }
+   ]
+  },
+  {
+   "id": "u48",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "For deletion (RFC 009), documented provider commands come first.",
+   "anchors": [
+    {
+     "s": "s0357",
+     "quote": "Deletion is the only source-store mutation and requires confirming the exact selected session (RFC 009)."
+    },
+    {
+     "s": "s0358",
+     "quote": "Documented provider commands come first."
+    }
+   ]
+  },
+  {
+   "id": "u49",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "Private-store deletion rejects symlinks, requires schema validation and atomic mutation or staging rollback, refuses while that agent runs, and verifies absence.",
+   "anchors": [
+    {
+     "s": "s0359",
+     "quote": "Private-store deletion canonicalizes paths, rejects symlinks, uses accepted schemas and immediate transactions for SQLite stores, refuses while that agent runs, serializes multi-resource deletion with a provider-root lock held through absence verification, and leaves shared content-addressed records untouched."
+    },
+    {
+     "s": "s0370",
+     "quote": "Private-store deletion requires provider-specific path and schema validation, active-writer exclusion, atomic mutation or staging rollback, and read-back verification."
+    }
+   ]
+  },
+  {
+   "id": "u50",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Windows keeps provider-owned exact-ID deletion only.",
+   "anchors": [
+    {
+     "s": "s0360",
+     "quote": "Active-writer detection reads /proc on Linux and /bin/ps on macOS; Windows keeps provider-owned exact-ID deletion only."
+    }
+   ],
+   "limits": [
+    "u49"
+   ]
+  },
+  {
+   "id": "u51",
+   "tier": "should",
+   "type": "action",
+   "text": "The picker and explicit commands such as omni resume and omni fork SESSION --in PROVIDER perform continuation.",
+   "anchors": [
+    {
+     "s": "s0361",
+     "quote": "Tasks and explicit continuation"
+    },
+    {
+     "s": "s0364",
+     "quote": "The picker and explicit commands such as omni resume SESSION --in PROVIDER and omni fork SESSION --in PROVIDER perform continuation. omni task start, omni task status, and omni task bind record the selected task and exact session binding for a canonical workspace; they never choose a task by recency."
+    }
+   ]
+  },
+  {
+   "id": "u52",
+   "tier": "could",
+   "type": "mechanism",
+   "text": "Most adapters read native stores directly; OpenCode lists and exports through its official CLI.",
+   "anchors": [
+    {
+     "s": "s0016",
+     "quote": "Most adapters read native stores directly."
+    },
+    {
+     "s": "s0017",
+     "quote": "OpenCode lists and exports through its official CLI."
+    }
+   ]
+  },
+  {
+   "id": "u53",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Provider SQLite stores are read with query_only.",
+   "anchors": [
+    {
+     "s": "s0201",
+     "quote": "Provider SQLite stores are read with query_only, and snapshot-based adapters copy available WAL files into private temporary storage."
+    }
+   ]
+  },
+  {
+   "id": "u54",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Redaction covers recognized credential fields and patterns and cannot prove every secret is absent.",
+   "anchors": [
+    {
+     "s": "s0202",
+     "quote": "Redaction covers recognized credential fields and patterns and cannot prove every secret is absent; see SECURITY.md."
+    }
+   ],
+   "limits": [
+    "u27"
+   ]
+  },
+  {
+   "id": "u55",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "For Codex, the picker, search, and exact reads use the same selection rules; for Pi and Oh My Pi files with the same native ID, the index, picker, and live search select the same file as omni show.",
+   "anchors": [
+    {
+     "s": "s0018",
+     "quote": "The Codex adapter reads plain JSONL, native Zstandard (.jsonl.zst), and gzip (.jsonl.gz) rollouts under both sessions and archived_sessions."
+    },
+    {
+     "s": "s0021",
+     "quote": "The picker, search, and exact reads use the same selection rules."
+    },
+    {
+     "s": "s0022",
+     "quote": "They validate the thread ID in the file header before accepting a candidate."
+    },
+    {
+     "s": "s0028",
+     "quote": "Opening a session with omni show checks the cached workspace and search text against the selected rollout."
+    },
+    {
+     "s": "s0079",
+     "quote": "If several Pi or Oh My Pi files have the same native ID, the index, picker, and live search select the same file as omni show before applying the workspace filter."
+    }
+   ]
+  },
+  {
+   "id": "u56",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Before publishing, the indexer checks the previous search document and the selected file in one SQLite write transaction; an older backup cannot supersede a verified session.",
+   "anchors": [
+    {
+     "s": "s0057",
+     "quote": "Before publishing search text, titles, or workspaces, the indexer checks both the previous search document and the selected file in one SQLite write transaction."
+    },
+    {
+     "s": "s0059",
+     "quote": "An older backup cannot supersede a verified session or its recorded read failure."
+    }
+   ]
+  },
+  {
+   "id": "u57",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "If a full read rejects the selected file, search and the picker hide its conversation text and derived title.",
+   "anchors": [
+    {
+     "s": "s0060",
+     "quote": "If a full read rejects the selected file, search and the picker hide its conversation text and derived title."
+    }
+   ]
+  },
+  {
+   "id": "u58",
+   "tier": "should",
+   "type": "caveat",
+   "text": "A preview of a rejected file cannot clear the failure; a successful full read or a verified read of a changed file can restore the conversation.",
+   "anchors": [
+    {
+     "s": "s0062",
+     "quote": "A preview of that file cannot clear the failure."
+    },
+    {
+     "s": "s0072",
+     "quote": "A successful full read or a verified read of a changed file can restore the conversation."
+    }
+   ],
+   "limits": [
+    "u57"
+   ]
+  },
+  {
+   "id": "u60",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "When discovery is incomplete or unverified, omni index and the picker keep unobserved cached sessions.",
+   "anchors": [
+    {
+     "s": "s0137",
+     "quote": "When discovery is incomplete or unverified, omni index and the picker update the sessions they find and keep unobserved cached sessions and their search history."
+    }
+   ]
+  },
+  {
+   "id": "u61",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Codex and Hermes can remove missing entries under stated conditions; other adapters keep unobserved entries, which can include deleted sessions.",
+   "anchors": [
+    {
+     "s": "s0171",
+     "quote": "Codex can remove missing entries after it has enumerated the rollout files across all projects."
+    },
+    {
+     "s": "s0172",
+     "quote": "If Codex cannot enumerate all files, it can still remove an obsolete entry when its state database identifies a replacement rollout for that thread."
+    },
+    {
+     "s": "s0173",
+     "quote": "Hermes can remove missing entries after a successful query of its session database."
+    },
+    {
+     "s": "s0174",
+     "quote": "Other adapters keep unobserved entries, which can include deleted sessions."
+    }
+   ],
+   "limits": [
+    "u60"
+   ]
+  },
+  {
+   "id": "u62",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Cached search runs without discovery, provider commands, or native transcript reads, but can refresh imported documents.",
+   "anchors": [
+    {
+     "s": "s0080",
+     "quote": "omni search --cached uses the stored session list and search index."
+    },
+    {
+     "s": "s0084",
+     "quote": "Cached search runs without discovering sessions, running provider commands, or reading native transcripts."
+    },
+    {
+     "s": "s0085",
+     "quote": "It can refresh imported documents in the search scope from locally saved bundles."
+    }
+   ]
+  },
+  {
+   "id": "u64",
+   "tier": "could",
+   "type": "caveat",
+   "text": "Search with --no-index skips both backfill and refresh.",
+   "anchors": [
+    {
+     "s": "s0102",
+     "quote": "Search with --no-index skips both backfill and refresh."
+    }
+   ],
+   "limits": [
+    "u62"
+   ]
+  },
+  {
+   "id": "u65",
+   "tier": "should",
+   "type": "action",
+   "text": "Pass the full workspace-qualified reference for a Pi or Oh My Pi conversation to omni show, omni handoff, or omni resume to select that copy.",
+   "anchors": [
+    {
+     "s": "s0089",
+     "quote": "Search returns a workspace-qualified reference for each indexed Pi or Oh My Pi conversation."
+    },
+    {
+     "s": "s0091",
+     "quote": "Pass the full reference to omni show, omni handoff, or omni resume to select that copy."
+    }
+   ]
+  },
+  {
+   "id": "u66",
+   "tier": "must",
+   "type": "caveat",
+   "text": "A version without chunk compression cannot open a store after a version with it has opened that store.",
+   "anchors": [
+    {
+     "s": "s0046",
+     "quote": "Chunks that an earlier version stored as plain text stay readable and are compressed when their session is indexed again."
+    },
+    {
+     "s": "s0047",
+     "quote": "A version without chunk compression cannot open a store after a version with it has opened that store."
+    }
+   ],
+   "limits": [
+    "u07"
+   ]
+  },
+  {
+   "id": "u67",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "OmniSession reads the selected Codex rollout path from state_5.sqlite.",
+   "anchors": [
+    {
+     "s": "s0230",
+     "quote": "OmniSession reads the selected path from state_5.sqlite."
+    },
+    {
+     "s": "s0246",
+     "quote": "When the database selects a paginated rollout, native continuation requires a valid paginated header."
+    }
+   ]
+  },
+  {
+   "id": "u68",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "sqlite_home comes from a local requirements.toml or a Unix managed_config.toml, otherwise closest trusted project, then user and system configuration, otherwise CODEX_SQLITE_HOME or the Codex home.",
+   "anchors": [
+    {
+     "s": "s0231",
+     "quote": "A local requirements.toml can require a particular sqlite_home even when a launch profile sets another directory."
+    },
+    {
+     "s": "s0232",
+     "quote": "A Unix managed_config.toml can also override ordinary configuration."
+    },
+    {
+     "s": "s0233",
+     "quote": "Otherwise, the closest trusted project configuration can set sqlite_home, followed by user and system configuration."
+    },
+    {
+     "s": "s0235",
+     "quote": "If no configuration sets sqlite_home, OmniSession uses CODEX_SQLITE_HOME or the Codex home."
+    }
+   ]
+  },
+  {
+   "id": "u69",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Cloud-managed requirements are outside this local lookup.",
+   "anchors": [
+    {
+     "s": "s0242",
+     "quote": "Cloud-managed requirements are outside this local lookup."
+    }
+   ],
+   "limits": [
+    "u68"
+   ]
+  },
+  {
+   "id": "u70",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Before a native launch, OmniSession checks the rollout selection again.",
+   "anchors": [
+    {
+     "s": "s0252",
+     "quote": "Before a native launch, OmniSession checks the selection again using the destination directory and launch profile."
+    }
+   ]
+  },
+  {
+   "id": "u71",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "If Codex would open a different rollout, a fork restores the displayed conversation into a new session; an in-place resume reports the mismatch.",
+   "anchors": [
+    {
+     "s": "s0254",
+     "quote": "If Codex would open a different rollout, a fork restores the displayed conversation into a new session."
+    },
+    {
+     "s": "s0255",
+     "quote": "An in-place resume reports the mismatch and offers the fork command."
+    }
+   ]
+  },
+  {
+   "id": "u72",
+   "tier": "must",
+   "type": "caveat",
+   "text": "OmniSession uses native continuation for an active paginated rollout when Codex is at least 0.167.0 and can read all referenced ancestors; older versions can lose visible turns.",
+   "anchors": [
+    {
+     "s": "s0291",
+     "quote": "OmniSession uses native continuation for an active paginated rollout when Codex is at least 0.167.0 and can read all referenced ancestors."
+    },
+    {
+     "s": "s0292",
+     "quote": "Older versions can lose visible turns even on standalone paginated sessions."
+    }
+   ],
+   "limits": [
+    "u24"
+   ]
+  },
+  {
+   "id": "u73",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "If an ancestor is missing or unreadable, readable child turns stay and the omission is explained; a parent with disagreeing copies or uncertain ownership is omitted.",
+   "anchors": [
+    {
+     "s": "s0284",
+     "quote": "If an ancestor is missing, unreadable, or part of a cycle, OmniSession keeps the independently readable child turns and explains the omission."
+    },
+    {
+     "s": "s0289",
+     "quote": "If the parent file denies access, competing copies disagree, or ownership remains uncertain, OmniSession omits that parent."
+    }
+   ]
+  },
+  {
+   "id": "u74",
+   "tier": "should",
+   "type": "caveat",
+   "text": "If intact records contradict the saved byte or ordinal cutoff, the read fails.",
+   "anchors": [
+    {
+     "s": "s0290",
+     "quote": "If intact records contradict the saved byte or ordinal cutoff, the read fails."
+    }
+   ],
+   "limits": [
+    "u73"
+   ]
+  },
+  {
+   "id": "u75",
+   "tier": "should",
+   "type": "action",
+   "text": "If a Codex source has no verified absolute working directory, pass --allow-workspace-mismatch from the intended destination or choose a directory in the picker.",
+   "anchors": [
+    {
+     "s": "s0207",
+     "quote": "When continuing a native Codex source in any target agent, OmniSession compares repository roots and uses the source’s verified working directory, including a subdirectory within the repository. omni inspect reports the same workspace match."
+    },
+    {
+     "s": "s0208",
+     "quote": "If the source has no verified absolute working directory, pass --allow-workspace-mismatch from the intended destination or choose a directory in the picker."
+    }
+   ]
+  },
+  {
+   "id": "u76",
+   "tier": "should",
+   "type": "action",
+   "text": "If a project trust override prevents verification of the local Codex server, use --materialize-only to create a copy for manual continuation.",
+   "anchors": [
+    {
+     "s": "s0256",
+     "quote": "OmniSession verifies the local Codex server before launching a restored session or sending a handoff."
+    },
+    {
+     "s": "s0257",
+     "quote": "If a project trust override prevents that verification, use --materialize-only to create a copy for manual continuation."
+    }
+   ]
+  },
+  {
+   "id": "u77",
+   "tier": "should",
+   "type": "caveat",
+   "text": "On Windows, an in-place Codex rollout rewrite that restores size and timestamps is not distinguished by file metadata; run omni show codex:<thread-id> to refresh the search text.",
+   "anchors": [
+    {
+     "s": "s0213",
+     "quote": "On Windows, a program can rewrite a Codex rollout in place and restore its original size and timestamps."
+    },
+    {
+     "s": "s0214",
+     "quote": "File metadata alone cannot distinguish that rewrite on a warm index pass."
+    },
+    {
+     "s": "s0215",
+     "quote": "To refresh the search text from the file, run omni show codex:<thread-id>."
+    }
+   ],
+   "limits": [
+    "u02"
+   ]
+  },
+  {
+   "id": "u78",
+   "tier": "should",
+   "type": "caveat",
+   "text": "The index normally reads transcripts up to 16 MiB in full; larger ones keep the first and last 1 MiB of visible context with coverage marked partial.",
+   "anchors": [
+    {
+     "s": "s0048",
+     "quote": "The index normally reads transcripts up to 16 MiB in full."
+    },
+    {
+     "s": "s0049",
+     "quote": "For larger transcripts, it marks coverage as partial and keeps the first and last 1 MiB of visible UTF-8 context (2 KiB per tool payload edge)."
+    }
+   ],
+   "limits": [
+    "u02"
+   ]
+  },
+  {
+   "id": "u79",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Comparing a local Codex rollout copy with the original, or a backup with its rollout, has a 64 MiB budget across the files.",
+   "anchors": [
+    {
+     "s": "s0248",
+     "quote": "It can use a verified backup when the headers agree on the surviving fields and the complete decoded bodies match within the shared 64 MiB comparison limit."
+    },
+    {
+     "s": "s0311",
+     "quote": "If the original still exists, OmniSession requires the files to share a physical identity or have identical decoded content."
+    },
+    {
+     "s": "s0312",
+     "quote": "The comparison has a 64 MiB budget across the files."
+    }
+   ],
+   "limits": [
+    "u67"
+   ]
+  },
+  {
+   "id": "u80",
+   "tier": "should",
+   "type": "caveat",
+   "text": "A reconstruction pass can read up to 4 GiB of decoded ancestor prefixes and up to 4 GiB from the selected rollout; recovery checks at most 16 alternate files per damaged ancestor.",
+   "anchors": [
+    {
+     "s": "s0268",
+     "quote": "A reconstruction pass can read up to 4 GiB of decoded ancestor prefixes in total and up to 4 GiB from the selected rollout."
+    },
+    {
+     "s": "s0272",
+     "quote": "Recovery checks at most 16 alternate files per damaged ancestor and at most 4 GiB of bookmarked prefixes across those checks."
+    }
+   ],
+   "limits": [
+    "u73"
+   ]
+  },
+  {
+   "id": "u81",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Across the Zstandard ancestor chain, OmniSession reads at most 4 GiB compressed and checks up to 4 GiB decoded; if a stream is damaged or exceeds that budget, it transfers the recoverable conversation.",
+   "anchors": [
+    {
+     "s": "s0305",
+     "quote": "A native Codex fork or resume must decode each Zstandard-compressed ancestor in full, even when the bookmark falls near the start."
+    },
+    {
+     "s": "s0307",
+     "quote": "Across the ancestor chain, it reads at most 4 GiB of compressed data and checks up to 4 GiB of decoded data."
+    },
+    {
+     "s": "s0308",
+     "quote": "If a stream is damaged or exceeds that budget, OmniSession transfers the recoverable conversation."
+    }
+   ],
+   "limits": [
+    "u72"
+   ]
+  },
+  {
+   "id": "u82",
+   "tier": "must",
+   "type": "claim",
+   "text": "crates/omnis-cli/provider-compatibility.json is the single source of truth for provider versions and capabilities, and the generate script renders outputs.",
+   "anchors": [
+    {
+     "s": "s0386",
+     "quote": "crates/omnis-cli/provider-compatibility.json is the single source of truth for provider priority, minimum versions, release-tested versions, per-platform capabilities, validation evidence, and website signals. scripts/provider-compatibility.mjs generate renders:"
+    }
+   ]
+  },
+  {
+   "id": "u83",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Generate renders the Rust capability file, the website providers file, and the COMPATIBILITY.md provider table.",
+   "anchors": [
+    {
+     "s": "s0386",
+     "quote": "crates/omnis-cli/provider-compatibility.json is the single source of truth for provider priority, minimum versions, release-tested versions, per-platform capabilities, validation evidence, and website signals. scripts/provider-compatibility.mjs generate renders:"
+    },
+    {
+     "s": "s0387",
+     "quote": "crates/omnis-cli/src/provider_compatibility.rs, the capability checks and version constants used by the picker and omni adapters;"
+    },
+    {
+     "s": "s0388",
+     "quote": "website/app/providers.generated.ts;"
+    },
+    {
+     "s": "s0389",
+     "quote": "the provider table in COMPATIBILITY.md."
+    }
+   ]
+  },
+  {
+   "id": "u84",
+   "tier": "should",
+   "type": "action",
+   "text": "node scripts/provider-compatibility.mjs check fails when any output drifts.",
+   "anchors": [
+    {
+     "s": "s0390",
+     "quote": "node scripts/provider-compatibility.mjs check fails when any output drifts."
+    }
+   ]
+  },
+  {
+   "id": "u85",
+   "tier": "should",
+   "type": "definition",
+   "text": "Capabilities are declared per platform; a missing capability means not declared, not necessarily impossible.",
+   "anchors": [
+    {
+     "s": "s0391",
+     "quote": "Capabilities are read_index, clean_start, same_provider_resume, and cross_provider_import, each declared per platform."
+    },
+    {
+     "s": "s0392",
+     "quote": "A missing capability means not declared, not necessarily impossible."
+    }
+   ]
+  },
+  {
+   "id": "u86",
+   "tier": "should",
+   "type": "evidence",
+   "text": "Full workspace tests run nine snapshots through all nine target builders; all 81 cells must match one visible-history oracle.",
+   "anchors": [
+    {
+     "s": "s0395",
+     "quote": "Full workspace tests run nine provider-labelled canonical snapshots through all nine target builders."
+    },
+    {
+     "s": "s0396",
+     "quote": "All 81 cells must match one visible-history oracle."
+    }
+   ],
+   "supports": [
+    "u28"
+   ]
+  },
+  {
+   "id": "u87",
+   "tier": "should",
+   "type": "evidence",
+   "text": "All 72 cross-provider paths run without credentials in isolated homes, some with synthetic stores and version stubs.",
+   "anchors": [
+    {
+     "s": "s0398",
+     "quote": "All 72 cross-provider paths run in isolated homes: installed provider code for Claude Code, Codex, OpenCode, Grok, and Hermes, and synthetic stores with version stubs for the other private-format writers."
+    },
+    {
+     "s": "s0399",
+     "quote": "Scheduled and release workflows run it without credentials."
+    }
+   ],
+   "supports": [
+    "u23"
+   ]
+  },
+  {
+   "id": "u88",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Model-backed continuity probes are opt-in.",
+   "anchors": [
+    {
+     "s": "s0400",
+     "quote": "Opt-in probes."
+    },
+    {
+     "s": "s0401",
+     "quote": "Installed-provider round trips and model-backed continuity probes."
+    },
+    {
+     "s": "s0405",
+     "quote": "Conversion conformance never uses personal provider stores, credentials, or real transcripts; only opt-in model-backed probes need provider authentication."
+    }
+   ],
+   "limits": [
+    "u87"
+   ]
+  }
+ ],
+ "writeoffs": [
+  {
+   "ids": [
+    "s0003"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0200"
+   ],
+   "reason": "restates:u14"
+  },
+  {
+   "ids": [
+    "s0327"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0331"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0333"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0342"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0347"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0350"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0354"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0369"
+   ],
+   "reason": "restates:u48"
+  },
+  {
+   "ids": [
+    "s0384"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0394"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0397"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0402"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0403"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0407"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0408"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0409"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0410"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0412"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0413"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0414"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0415"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0012"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0015"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0019-s0020"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0023-s0026"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0029-s0031"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0033-s0034"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0036-s0039"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0042-s0045"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0050-s0051"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0054-s0056"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0058"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0061"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0063"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0065-s0070"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0073-s0075"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0077-s0078"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0081-s0083"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0086"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0090"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0092-s0097"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0100-s0101"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0103"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0106-s0118"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0120-s0121"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0124-s0127"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0129-s0136"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0138-s0142"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0145-s0146"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0148-s0165"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0167-s0170"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0175-s0176"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0180-s0181"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0183-s0184"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0186"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0188"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0190"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0192-s0195"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0197-s0199"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0203"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0206"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0209"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0211"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0216-s0218"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0220-s0229"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0234"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0236-s0239"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0243-s0245"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0249-s0251"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0253"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0260-s0261"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0264-s0267"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0269-s0271"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0273-s0277"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0279-s0281"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0283"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0285-s0288"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0293-s0300"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0303-s0304"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0306"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0310"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0324"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0335"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0338-s0339"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0341"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0346"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0349"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0353"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0027",
+    "s0032",
+    "s0035",
+    "s0040",
+    "s0041",
+    "s0052",
+    "s0053",
+    "s0064",
+    "s0071",
+    "s0087",
+    "s0088",
+    "s0098",
+    "s0099",
+    "s0104",
+    "s0105",
+    "s0119",
+    "s0122",
+    "s0123",
+    "s0128",
+    "s0143",
+    "s0144",
+    "s0147",
+    "s0166",
+    "s0177",
+    "s0178",
+    "s0179",
+    "s0182",
+    "s0185",
+    "s0187",
+    "s0189",
+    "s0191",
+    "s0196",
+    "s0204",
+    "s0205",
+    "s0210",
+    "s0212",
+    "s0219",
+    "s0240",
+    "s0241",
+    "s0247",
+    "s0258",
+    "s0259",
+    "s0262",
+    "s0263",
+    "s0278",
+    "s0282",
+    "s0301",
+    "s0302",
+    "s0309",
+    "s0313",
+    "s0314",
+    "s0337",
+    "s0340",
+    "s0362",
+    "s0363",
+    "s0365"
+   ],
+   "reason": "detail",
+   "checked": true
+  }
+ ],
+ "figures": [],
+ "conflicts": [
+  {
+   "note": "s0368 says to treat provider session stores as read-only except confirmed deletion, and s0357 calls deletion the only source-store mutation. Native target writers (s0319, s0379) add new sessions to the target provider's store."
+  }
+ ]
+}

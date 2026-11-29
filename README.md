@@ -1,0 +1,78 @@
+# skimproof
+
+*Skim the text. Keep the proof.*
+
+`skimproof` turns a long technical document into a short brief in which every sentence is anchored to the source, the figures that matter are kept, and every omission is listed. It is a command-line tool and a skill for coding agents: the agent reads, and the tool does the deterministic work.
+
+Site and live demo: <https://bvolpato.github.io/skimproof/>
+
+## Why
+
+A summary that reads well can still drop a limit, attach a number to the wrong noun, or turn "in our tests" into a general rule. A reader cannot see that. skimproof makes the checks explicit:
+
+- Each brief sentence cites units, and each unit quotes the source word for word.
+- Each source sentence is either in a unit or written off with a reason, so nothing goes missing silently.
+- Each figure is read before its caption, and facts that only the figure holds are listed. A frame from the middle of an animation is not a result.
+- An independent agent judges each sentence against its quotes and the sentences around them.
+
+## What we found by testing it
+
+The first design wrote the brief from a ledger of quotes. It had no errors that a blind audit found, but at equal length it answered only 55.6% of 90 questions, against 77.2% for a plain one-shot brief. The rule written before the test rejected it.
+
+The default is now **draft first, then prove**: write a dense draft, anchor it, check it, list what the draft left out, and repair. It kept the coverage of one-shot (76.7 against 76.7) and had no errors in a blind audit that found 26 in the one-shot drafts. Details, weaknesses, and the plan: [evals/RESULTS.md](evals/RESULTS.md).
+
+The test used model readers. Nothing here shows that people read faster or remember more. The [research page](docs/RESEARCH.md) says what is and is not known.
+
+## Install
+
+```bash
+uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.1.0" skimproof --help
+uvx playwright install chromium-headless-shell   # one time
+```
+
+Add the skill to your agent:
+
+```bash
+# Claude Code plugin marketplace
+claude plugin marketplace add bvolpato/skimproof && claude plugin install skimproof@skimproof
+
+# Other agents: copy the skill folder
+git clone https://github.com/bvolpato/skimproof && cp -R skimproof/skills/skimproof ~/.agents/skills/
+```
+
+Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown file, or a PDF.
+
+## How it works
+
+1. **Capture.** A headless browser renders the page. Duplicated text and sticky headers go away, code loses its line numbers, and moving drawings are captured at their end state. Figures stay in their native format, with alt text, caption, SVG text, and OCR as separate layers.
+2. **Figures.** The agent looks at each image before it reads any text about it.
+3. **Draft.** One dense brief, within a word budget.
+4. **Prove.** A ledger gives each sentence its quotes. Checks compare numbers, bounds, and scope.
+5. **Account.** `skimproof todo` lists the source sentences that nothing covers, with limits first.
+6. **Verify.** A fresh agent judges each sentence. The tool asks for a new verdict for each edited sentence.
+7. **Render.** One page with the brief, the source quotes, what was cut, conflicts, and recall questions for later.
+
+## Commands
+
+| Command | Use |
+|---|---|
+| `skimproof ingest <url or file> -o B` | Capture into a bundle |
+| `skimproof figures B` | List figure images, with no text |
+| `skimproof check B --stage ledger\|brief\|final` | Run the checks |
+| `skimproof todo B` | Uncovered source sentences, riskiest first |
+| `skimproof pairs B` | Worksheet for an independent checker |
+| `skimproof render B` | Write `brief.html` |
+| `skimproof stats B` | Counts |
+
+## Privacy
+
+The tool stores nothing outside the bundle directory. Capture uses a browser on your machine and downloads only the page and its images. Local file names are kept, but local paths are not. Your agent decides where the text goes, so use it with documents that your model provider may see.
+
+## Limits
+
+- Text and images only. A table drawn as an image is read by OCR, not as rows. Audio and video files are not read.
+- Capture runs page scripts, so do not point it at a page that you would not open.
+- The checks prove form. A verdict from a model is evidence, not proof.
+- Long sources cost a lot. The proof costs about 5 times a one-shot brief.
+
+MIT license. The bundled `copy-as-markdown` library is MIT, see `src/skimproof/vendor`.

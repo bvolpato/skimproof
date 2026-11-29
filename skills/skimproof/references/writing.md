@@ -1,0 +1,66 @@
+# Writing the brief
+
+## Format
+
+One sentence on each line, with its unit IDs at the end. Figures are on their own line. A code example is a fence with its unit on the fence.
+
+````markdown
+# Title
+## Answer
+Median delay fell from 48 to 9 minutes in a 12-week trial of one harbor. [u01 u04]
+## How it works
+...
+![The outer zone started slowest and gained most](f03)
+## Use it
+Load the simulator with your own tide table first. [u11]
+```sh [u12]
+lantern sim --tide mytable.csv
+```
+## Limits
+...
+## Read the source for
+The per-zone method and the failure in week 7 need the full text. [u14]
+## Check yourself
+- What was not tested? => Storm surge. [u09]
+````
+
+Leave out a section that has nothing in it.
+
+## Content
+
+- Start with `## Answer`: the result, its size, and the limit that most changes it.
+- Spend the budget on facts. In step 1, a dense one-pass brief covered 13 points more than a brief that followed more style rules at the same length. Bullets and short sentences are fine.
+- Put a limit in the same section as the claim that it limits.
+- Put a figure next to the sentence that uses it. In the brackets, say what to see.
+- For a procedure, command, API, or configuration, keep one exact example from the source, for experts also.
+- If the source does not answer an obvious question of the reader, say that the source does not say. Use a unit for what it does say.
+- Use `## Read the source for` to name the parts where this brief is not enough.
+- If you do not know that the reader knows the background, add a closed `## Background` section when the budget allows.
+- End with 3 to 5 recall questions for a later day, about main points and limits. Give each answer its unit.
+- Keep the source open while you prove the draft. Do not add facts without a unit.
+
+## Readable style
+
+Use this style when the reader will study the brief or is new to the topic. Connected prose with headings helps people remember, also experts, but it spends words that a dense brief uses for facts.
+
+- Write full, connected sentences. Keep because, so, unlike, only if, and then.
+- Name each entity before you use it. Use one name for one thing.
+- Use headings and topic sentences that carry content.
+- Do not use bold first letters.
+
+## Scope
+
+These four changes are the usual ways a correct sentence becomes a broader one. Check each sentence for them.
+
+| Keep | Example of drift |
+|---|---|
+| Tense | "reduced delay in the trial" becomes "reduces delay" |
+| Quantity | "in most weeks" becomes "in all weeks" |
+| Population | "36 buoys in one harbor" becomes "harbors" |
+| Force | "we envision" becomes "teams should" |
+
+Keep bounds on numbers: at least, up to, nearly, about, so far. Do not round a bounded number. Do not add a reason that the source does not give.
+
+## Length and density
+
+Default budget: 20% of the source words, from 150 to 900 words. Prose and code count. Figures, headings, and recall questions do not. Use most of the budget. If the `must` units do not fit, raise the budget and tell the user. Do not pack them into fewer sentences. Aim for one or two units in each sentence and under 30 words.

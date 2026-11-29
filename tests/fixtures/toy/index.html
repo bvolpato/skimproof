@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Lanternfish: routing harbor sensor data by tide</title>
+<style>body{font:17px/1.6 sans-serif;margin:0}header{position:sticky;top:0;background:#123;color:#fff;padding:14px;z-index:9}main{max-width:760px;margin:auto;padding:20px}figure{margin:24px 0}.ln{color:#999;user-select:none;padding-right:8px}.mobile-only{display:none}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 10px}</style>
+</head>
+<body>
+<header>Harbor Notes <nav><a href="#">Home</a> <a href="#">Subscribe</a></nav></header>
+<main><article>
+<h1>Lanternfish: routing harbor sensor data by tide</h1>
+<img src="hero.png" alt="" width="720" height="200">
+<p>Lanternfish cut median message delay from 48 minutes to 9 minutes across a 12-week trial in one harbor. It does this by choosing a relay buoy from the predicted tide, not from the last known signal strength. This article is fiction, written to test skimproof.</p>
+<p>Buoys talk over short-range radio, and water level decides who can hear whom. At low tide a breakwater blocks two thirds of the direct paths. A buoy that waits for signal strength to recover can wait for most of a tide.</p>
+<h2>How routing works</h2>
+<p>Each buoy stores a tide table and a small map of line-of-sight windows. When it has a message, it looks up the next window to each neighbor. It sends to the neighbor with the earliest expected delivery, which can be later than the earliest window. The table is computed on shore and refreshed once a day.</p>
+<figure>
+<img src="relay.svg" alt="Animated relay of 40 messages" width="720" height="260">
+<figcaption>Figure 1. Messages move from the outer buoys to shore over one tide.</figcaption>
+</figure>
+<p>The lookup is a few lines of code:</p>
+<pre><code><span class="line"><span class="ln">1</span>def next_hop(buoy, now):</span>
+<span class="line"><span class="ln">2</span>    best = None</span>
+<span class="line"><span class="ln">3</span>    for n in buoy.neighbors:</span>
+<span class="line"><span class="ln">4</span>        eta = window(buoy, n, now) + n.backlog * 2</span>
+<span class="line"><span class="ln">5</span>        if best is None or eta &lt; best[0]:</span>
+<span class="line"><span class="ln">6</span>            best = (eta, n)</span>
+<span class="line"><span class="ln">7</span>    return best[1]</span></code></pre>
+<h2>Results</h2>
+<p>We ran Lanternfish on 36 buoys for 12 weeks and compared it with signal-strength routing on the same buoys in alternate weeks. Median delay fell from 48 to 9 minutes. Delivery within one hour rose from 61% to at least 93% in every week. Battery use rose by about 4%.</p>
+<figure>
+<img src="delay.png" alt="Median delay by zone" width="720" height="380">
+<figcaption>Figure 2. Median delay by zone, before and after.</figcaption>
+</figure>
+<p>The chart shows that the gain is uneven. The outer zone improved most, because it depends on relays.</p>
+<table><thead><tr><th>Routing</th><th>Delivered in 1 h</th><th>Battery per day</th></tr></thead>
+<tbody><tr><td>Signal strength</td><td>61%</td><td>5.0%</td></tr><tr><td>Lanternfish</td><td>93%</td><td>5.2%</td></tr></tbody></table>
+<p class="mobile-only">We ran Lanternfish on 36 buoys for 12 weeks and compared it with signal-strength routing on the same buoys in alternate weeks.</p>
+<h2>What we do not know yet</h2>
+<p>The trial covers a single harbor with a 3-meter tidal range. We have not tested storm surge, when the tide table is wrong. In week 7 a table refresh failed, and delay rose to 70 minutes until we noticed. The design should work with any radio that has a stable range, but we tried only one. We do not recommend it for safety alerts.</p>
+<p>The field kit and the simulator are open source. To try it, load the simulator with your own tide table before you buy hardware.</p>
+</article>
+<section><h2>Subscribe</h2><p>Join our list for monthly harbor notes.</p></section>
+</main><footer>About. Contact.</footer>
+</body></html>

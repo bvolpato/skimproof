@@ -1,0 +1,87 @@
+[
+ {
+  "key": "b77fb2b870ca",
+  "verdict": "SUPPORTED",
+  "why": "Quote states the article is fiction."
+ },
+ {
+  "key": "e8eda435c62b",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give 48 to 9 minutes, 12 weeks, 36 buoys, one harbor."
+ },
+ {
+  "key": "f4aa6cb66902",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give one radio tried and a single harbor with a 3-meter range."
+ },
+ {
+  "key": "70cfb80fd746",
+  "verdict": "SUPPORTED",
+  "why": "Paraphrases the quote; 'its' for 'the' is awkward but keeps the meaning."
+ },
+ {
+  "key": "55469db6fcbd",
+  "verdict": "SUPPORTED",
+  "why": "Quote states it is not recommended for safety alerts."
+ },
+ {
+  "key": "b3f708fbbeea",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give tide-based choice, stored table, and earliest expected delivery."
+ },
+ {
+  "key": "2d83131edfe3",
+  "verdict": "SUPPORTED",
+  "why": "Image shows 38 of 40 delivered, high tide, 2 messages expired at the breakwater."
+ },
+ {
+  "key": "a3ebae7bee21",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give the comparison, 61% to at least 93% every week, and about 4% battery."
+ },
+ {
+  "key": "c4c52e6951db",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives week 7, failed refresh, and 70 minutes until noticed."
+ },
+ {
+  "key": "718387e5b8fb",
+  "verdict": "SUPPORTED",
+  "why": "Quote states the outer zone improved most."
+ },
+ {
+  "key": "3f1f454a1e25",
+  "verdict": "SUPPORTED",
+  "why": "Image shows outer zone median delay 96 (signal) and 15 (tide) minutes."
+ },
+ {
+  "key": "fe001e3d63b3",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives the same instruction; only the purpose 'to try it' is left out."
+ },
+ {
+  "key": "86a8b2744a93",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give 48 to 9 minutes, 12 weeks, 36 buoys, one harbor."
+ },
+ {
+  "key": "c0b4f07854a8",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give earliest expected delivery, stored tide table, and not last known signal strength."
+ },
+ {
+  "key": "ed740d32e35d",
+  "verdict": "SUPPORTED",
+  "why": "Quote states storm surge, when the tide table is wrong, is untested."
+ },
+ {
+  "key": "56865fc1ae54",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives failed refresh and 70 minutes until the authors noticed."
+ },
+ {
+  "key": "747ea774f2c5",
+  "verdict": "SUPPORTED",
+  "why": "Quote says storm surge, when the tide table is wrong, has not been tested; the sentence restates it."
+ }
+]

@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "skimproof"
+version = "0.1.0"
+description = "Condense long technical reading into a brief that keeps its proof: every sentence is anchored, every omission is listed."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Bruno Volpato" }]
+keywords = ["summarization", "reading", "agents", "skills", "grounding", "figures"]
+dependencies = [
+  "markdown-it-py>=3.0,<5",
+  "pillow>=11",
+  "playwright>=1.50",
+  "pypdfium2>=4.30",
+]
+
+[project.optional-dependencies]
+ocr = [
+  "onnxruntime>=1.20",
+  "rapidocr>=3.0",
+  "ocrmac>=1.0; sys_platform == 'darwin'",
+]
+
+[project.scripts]
+skimproof = "skimproof.cli:main"
+
+[project.urls]
+Homepage = "https://bvolpato.github.io/skimproof/"
+Repository = "https://github.com/bvolpato/skimproof"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.9"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/skimproof"]
+
+[tool.ruff]
+line-length = 110
+extend-exclude = ["src/skimproof/vendor"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["browser: needs a Playwright Chromium"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]

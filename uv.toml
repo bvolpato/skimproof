@@ -1,0 +1,4 @@
+# Lock with `uv lock --config-file uv.toml`. A plain `uv lock` can merge settings from
+# your own uv config, such as private package names, into this public lockfile.
+required-version = ">=0.13.4"
+exclude-newer = "7 days"

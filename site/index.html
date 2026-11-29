@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skimproof: skim the text, keep the proof</title>
+<meta name="description" content="Turn long technical reading into a short brief in which every sentence is anchored to the source and every omission is listed.">
+<meta name="theme-color" content="#0f6e56">
+<link rel="canonical" href="https://bvolpato.github.io/skimproof/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="skimproof: skim the text, keep the proof">
+<meta property="og:description" content="Briefs in which every sentence is anchored to the source and every omission is listed.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bvolpato.github.io/skimproof/">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="wrap top"><b>skimproof</b><a href="#how">How</a><a href="#tested">Tested</a><a href="#figures">Figures</a><a href="demos/lanternfish.html">Demos</a><a href="https://github.com/bvolpato/skimproof">GitHub</a></header>
+
+<main>
+<div class="wrap">
+  <div class="hero">
+    <h1>Skim the text. Keep the proof.</h1>
+    <p>Turn a long article, paper, or chapter into a short brief. Every sentence cites a word-for-word quote, and everything left out is listed.</p>
+    <pre class="cmd">uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.1.0" skimproof --help</pre>
+  </div>
+
+  <div class="galley" aria-label="Source and brief, linked">
+    <div class="col"><h3>Source: a toy article about harbor sensors</h3><div class="src"></div></div>
+    <div class="col brf"><h3>Brief</h3></div>
+    <svg aria-hidden="true"></svg>
+  </div>
+  <p class="key">Choose a sentence in the brief. It shows the source sentences it rests on. Green marks what the brief keeps. Faded text was written off, with a reason.</p>
+</div>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p>The agent reads, and the tool does what must not be left to judgment. A draft comes first, then the proof.</p>
+    <div class="scroll"><table>
+      <tr><th>Step</th><th>What happens</th></tr>
+      <tr><td>1. Capture</td><td>A headless browser renders the page. Duplicate text, sticky headers, and code line numbers go. Figures keep their native format.</td></tr>
+      <tr><td>2. Look</td><td>The agent reads each image alone, before any caption or label text. Text beside an image changes what a model reports.</td></tr>
+      <tr><td>3. Draft</td><td>One dense brief, inside a word budget.</td></tr>
+      <tr><td>4. Prove</td><td>Each sentence gets quotes. Numbers, bounds, negation, and scope are checked by script.</td></tr>
+      <tr><td>5. Account</td><td>Each source sentence is quoted or written off with a reason. Uncovered limits come first.</td></tr>
+      <tr><td>6. Verify</td><td>An independent agent judges each sentence against its quotes and the sentences around them.</td></tr>
+      <tr><td>7. Render</td><td>The brief, the sources, what was cut, conflicts, and recall questions for later.</td></tr>
+    </table></div>
+  </div>
+</section>
+
+<section id="tested">
+  <div class="wrap">
+    <h2>What we tested, and what we changed because of it</h2>
+    <p>90 questions on three documents, answered from each brief by fresh model readers and graded blind. Errors come from a blind audit of each sentence. The first design lost, so the default changed.</p>
+    <div class="scroll"><table>
+      <tr><th>Design</th><th>Answers, 0 to 100</th><th>Errors for 100 sentences</th></tr>
+      <tr><td>Plain one-shot brief</td><td class="n">77.2</td><td class="n">4.7</td></tr>
+      <tr><td>First design: write the brief from a ledger of quotes</td><td class="n">55.6</td><td class="n">0.0</td></tr>
+      <tr><td>Draft first, then prove</td><td class="n">76.7</td><td class="n">0.0</td></tr>
+      <tr><td>One-shot, read again in the same run as draft first</td><td class="n">76.7</td><td class="n">13.7</td></tr>
+    </table></div>
+    <p>The first two rows are from one run and the last two from another, with different auditors. Compare errors only inside one run. The one-shot drafts were written by the same model as the checker. Model readers are not people: this says nothing about reading speed or memory. Plan, deviations, and costs: <a href="https://github.com/bvolpato/skimproof/blob/main/evals/RESULTS.md">results</a> and <a href="https://github.com/bvolpato/skimproof/blob/main/evals/PREREGISTRATION.md">preregistration</a>.</p>
+  </div>
+</section>
+
+<section id="figures">
+  <div class="wrap">
+    <h2>A frame from the middle is not a result</h2>
+    <p>Many diagrams move. A screenshot at the wrong moment gives a false number. The capture looks at several points of the loop and keeps the frame with the most visible text.</p>
+    <div class="pair">
+      <figure><img src="demos/lanternfish/figures/f02/frame-1.png" alt="An earlier frame of the animation, with 27 of 40 delivered" loading="lazy"><figcaption><b>Not the result.</b> An earlier frame says 27 of 40.</figcaption></figure>
+      <figure><img src="demos/lanternfish/figures/f02/frame-2.png" alt="The last frame of the animation, with 38 of 40 delivered" loading="lazy"><figcaption><b>The end state.</b> The view the brief uses: 38 of 40. Those numbers are only in the drawing.</figcaption></figure>
+    </div>
+    <p>Each figure keeps its file and its text layers, with their source:</p>
+    <pre class="layers">figure f02 svg  animated: frames at 50, 75, 90, and 97% of the loop; view is frame 2 of 2
+  alt:     Animated relay of 40 messages
+  caption: Figure 1. Messages move from the outer buoys to shore over one tide.
+  svg:     Relay over one tide / 38 of 40 delivered / high tide / 2 messages expired at the breakwater
+  numbers that no sentence contains: 38, 40</pre>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Read a brief</h2>
+    <div class="gallery">
+      <a href="demos/lanternfish.html"><b>Lanternfish</b><span>A toy article about harbor sensors, with an animation and a chart</span></a>
+      <a href="demos/omnisession-architecture.html"><b>omnisession architecture</b><span>A public technical document of about 5,800 words, 920 words in the brief</span></a>
+    </div>
+    <p><a href="https://github.com/bvolpato/skimproof">Install it, read the research, and see the code</a>. The papers behind each rule, with what they do not show, are on the <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">MIT license. Built with the tool itself. The toy article is fiction.</footer>
+<script src="site.js"></script>
+</body>
+</html>

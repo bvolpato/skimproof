@@ -1,0 +1,387 @@
+[
+ {
+  "key": "e7fffcd28906",
+  "verdict": "SUPPORTED",
+  "why": "Verbatim match."
+ },
+ {
+  "key": "017f943d352d",
+  "verdict": "SUPPORTED",
+  "why": "Quotes show session listing, search queries, and transfer modes."
+ },
+ {
+  "key": "43dc8d5dee14",
+  "verdict": "SUPPORTED",
+  "why": "RFC role and both RFC statuses are quoted."
+ },
+ {
+  "key": "4aa8e71e815f",
+  "verdict": "SUPPORTED",
+  "why": "Graph shows core, store, adapters, and cli each pointing to ir."
+ },
+ {
+  "key": "0c6897af33d9",
+  "verdict": "SUPPORTED",
+  "why": "Graph has only core to ir; roles listed."
+ },
+ {
+  "key": "1073b009145c",
+  "verdict": "SUPPORTED",
+  "why": "Graph has only store to ir; roles listed."
+ },
+ {
+  "key": "8efdacc4348e",
+  "verdict": "SUPPORTED",
+  "why": "Graph and role text match."
+ },
+ {
+  "key": "9c4e6b1dc125",
+  "verdict": "SUPPORTED",
+  "why": "Graph shows cli to all four crates; roles listed."
+ },
+ {
+  "key": "587250ff32c6",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase of the invariant."
+ },
+ {
+  "key": "c9eca827e471",
+  "verdict": "SUPPORTED",
+  "why": "Verbatim match."
+ },
+ {
+  "key": "0b2909f29f10",
+  "verdict": "SUPPORTED",
+  "why": "Verbatim match."
+ },
+ {
+  "key": "e135e2f94f9e",
+  "verdict": "SUPPORTED",
+  "why": "Both quotes combine to the sentence."
+ },
+ {
+  "key": "b163ab6a72c9",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase."
+ },
+ {
+  "key": "d565deed7e4d",
+  "verdict": "SUPPORTED",
+  "why": "Verbatim match."
+ },
+ {
+  "key": "4c64c7a643d9",
+  "verdict": "SUPPORTED",
+  "why": "Keeps the when-safe condition."
+ },
+ {
+  "key": "531babee57d0",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase."
+ },
+ {
+  "key": "936a08686ddd",
+  "verdict": "SUPPORTED",
+  "why": "All five requirements match."
+ },
+ {
+  "key": "9fe166a71ef2",
+  "verdict": "SUPPORTED",
+  "why": "Keeps the explicit-request exception."
+ },
+ {
+  "key": "31b0c52b8d15",
+  "verdict": "SUPPORTED",
+  "why": "'Everything is synthetic' supports only; prohibition is verbatim."
+ },
+ {
+  "key": "02e6c37de560",
+  "verdict": "SUPPORTED",
+  "why": "Same checks and timing."
+ },
+ {
+  "key": "462d592090ae",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase."
+ },
+ {
+  "key": "96edff99c922",
+  "verdict": "SUPPORTED",
+  "why": "Quote states native resume or fork for the same agent."
+ },
+ {
+  "key": "91246f64de8b",
+  "verdict": "SUPPORTED",
+  "why": "Same four providers."
+ },
+ {
+  "key": "ed93590c5d02",
+  "verdict": "SUPPORTED",
+  "why": "Same five targets."
+ },
+ {
+  "key": "dbf8e20e8a75",
+  "verdict": "SUPPORTED",
+  "why": "Quote states redacted history quoted as untrusted context."
+ },
+ {
+  "key": "1cdf7b926b34",
+  "verdict": "SUPPORTED",
+  "why": "Quote states a redacted canonical portable bundle."
+ },
+ {
+  "key": "5a3c447d02a0",
+  "verdict": "SUPPORTED",
+  "why": "Flowchart gate 'no' branch leads to semantic handoff."
+ },
+ {
+  "key": "8127aad1897c",
+  "verdict": "SUPPORTED",
+  "why": "Flowchart success path matches."
+ },
+ {
+  "key": "56ce4c7e1e2b",
+  "verdict": "SUPPORTED",
+  "why": "Flowchart rollback branches match."
+ },
+ {
+  "key": "f3774fc3289b",
+  "verdict": "SUPPORTED",
+  "why": "Both statements are in the quote."
+ },
+ {
+  "key": "27f2677239c6",
+  "verdict": "SUPPORTED",
+  "why": "Quote ties native target import to RFC 007."
+ },
+ {
+  "key": "2740c938b42d",
+  "verdict": "SUPPORTED",
+  "why": "Minimum and newer-version condition match for gated writers."
+ },
+ {
+  "key": "00fc06b6effa",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase; gate means version gate."
+ },
+ {
+  "key": "9231b3298115",
+  "verdict": "SUPPORTED",
+  "why": "Private-format writers check schemas before any write."
+ },
+ {
+  "key": "84fb24f9547e",
+  "verdict": "SUPPORTED",
+  "why": "Verbatim match."
+ },
+ {
+  "key": "c69ab886bfe0",
+  "verdict": "SUPPORTED",
+  "why": "Same instruction."
+ },
+ {
+  "key": "659844226be4",
+  "verdict": "SUPPORTED",
+  "why": "Independence, full visible history, omissions, and non-publication are quoted."
+ },
+ {
+  "key": "defa536093cb",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase."
+ },
+ {
+  "key": "869578da1c31",
+  "verdict": "SUPPORTED",
+  "why": "Interval, flag, and finishing work match."
+ },
+ {
+  "key": "775cf28ac603",
+  "verdict": "SUPPORTED",
+  "why": "Checkpoint actions and status 130 match."
+ },
+ {
+  "key": "fc9d3a54639d",
+  "verdict": "SUPPORTED",
+  "why": "Launch failure after commit preserves target and binding."
+ },
+ {
+  "key": "24b8ca86a549",
+  "verdict": "SUPPORTED",
+  "why": "RFC number and command preference are quoted."
+ },
+ {
+  "key": "47fa661a5ab4",
+  "verdict": "SUPPORTED",
+  "why": "Symlinks, schemas, running agent, and read-back or absence verification are quoted."
+ },
+ {
+  "key": "e64c77c78b61",
+  "verdict": "SUPPORTED",
+  "why": "Quote states Windows keeps only this deletion."
+ },
+ {
+  "key": "e9bf21cdf1f9",
+  "verdict": "SUPPORTED",
+  "why": "Picker and both example commands are quoted."
+ },
+ {
+  "key": "46be29f7e6f0",
+  "verdict": "SUPPORTED",
+  "why": "Both quotes match."
+ },
+ {
+  "key": "d030dc825882",
+  "verdict": "SUPPORTED",
+  "why": "Quote states query_only reads."
+ },
+ {
+  "key": "d6878dfb2c9d",
+  "verdict": "SUPPORTED",
+  "why": "Quote states the limit."
+ },
+ {
+  "key": "e75eb929bd84",
+  "verdict": "SUPPORTED",
+  "why": "Codex shared rules and Pi same-file selection are quoted."
+ },
+ {
+  "key": "18662ff7d475",
+  "verdict": "SUPPORTED",
+  "why": "Single transaction check and older-backup rule are quoted."
+ },
+ {
+  "key": "6d3bec586d92",
+  "verdict": "SUPPORTED",
+  "why": "Fair paraphrase; hiding in search and picker."
+ },
+ {
+  "key": "cfe48ef49bd3",
+  "verdict": "SUPPORTED",
+  "why": "Restoring the conversation fairly matches clearing the failure."
+ },
+ {
+  "key": "33bfabc8b28f",
+  "verdict": "SUPPORTED",
+  "why": "Quote states unobserved cached sessions are kept."
+ },
+ {
+  "key": "e7e569a81de8",
+  "verdict": "SUPPORTED",
+  "why": "Codex, Hermes, and other-adapter rules are quoted."
+ },
+ {
+  "key": "685d83d423f3",
+  "verdict": "SUPPORTED",
+  "why": "Exclusions and imported refresh are quoted."
+ },
+ {
+  "key": "e87af29e7cdf",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase."
+ },
+ {
+  "key": "c94016811db9",
+  "verdict": "SUPPORTED",
+  "why": "Both quotes combine to the instruction."
+ },
+ {
+  "key": "4d9b54f8ea38",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase of the second quote."
+ },
+ {
+  "key": "d0001ad84d3e",
+  "verdict": "SCOPE",
+  "why": "'Managed settings' is general; the quote limits the override to a Unix managed_config.toml."
+ },
+ {
+  "key": "83a12917b6f9",
+  "verdict": "SUPPORTED",
+  "why": "Outside this local lookup means not checked by it."
+ },
+ {
+  "key": "52be40b68a77",
+  "verdict": "SUPPORTED",
+  "why": "Recheck, fork, and resume behavior are quoted."
+ },
+ {
+  "key": "1d95e8910130",
+  "verdict": "SUPPORTED",
+  "why": "Version, ancestor condition, and older-version loss are quoted."
+ },
+ {
+  "key": "2fdd57811230",
+  "verdict": "SUPPORTED",
+  "why": "Both omission rules are quoted."
+ },
+ {
+  "key": "f3f621e5ee2d",
+  "verdict": "SUPPORTED",
+  "why": "Close paraphrase."
+ },
+ {
+  "key": "3aa192a43ccb",
+  "verdict": "SUPPORTED",
+  "why": "Condition and both options are quoted."
+ },
+ {
+  "key": "3fd204c4b31b",
+  "verdict": "SUPPORTED",
+  "why": "Trust override condition and flag are quoted."
+ },
+ {
+  "key": "6227bb180b49",
+  "verdict": "SUPPORTED",
+  "why": "'Can' covers the restored-metadata case; command matches."
+ },
+ {
+  "key": "8336aabfc29f",
+  "verdict": "SUPPORTED",
+  "why": "Limits, 'normally', and partial marking match."
+ },
+ {
+  "key": "0ee117267d65",
+  "verdict": "SUPPORTED",
+  "why": "Quotes state a shared 64 MiB budget across files."
+ },
+ {
+  "key": "4872cdcc022d",
+  "verdict": "SCOPE",
+  "why": "Quote bounds one reconstruction pass; sentence bounds all reconstruction. AROUND allows a second pass."
+ },
+ {
+  "key": "f17eeaee80ec",
+  "verdict": "SUPPORTED",
+  "why": "Both limits and the fallback are quoted."
+ },
+ {
+  "key": "326934b23bd3",
+  "verdict": "SUPPORTED",
+  "why": "Outputs, source of truth, and drift check are quoted."
+ },
+ {
+  "key": "751c17bf307b",
+  "verdict": "SUPPORTED",
+  "why": "Both quotes match."
+ },
+ {
+  "key": "5d444a6e825d",
+  "verdict": "SUPPORTED",
+  "why": "81 cells, 72 paths, no credentials, and opt-in probes are quoted."
+ },
+ {
+  "key": "0254f76c8dfd",
+  "verdict": "SUPPORTED",
+  "why": "Quote states the same window, the flag-only first Ctrl+C, and that writes and read-back finish."
+ },
+ {
+  "key": "62234909eddb",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give path selection and sqlite_home precedence in the same order, ending at CODEX_SQLITE_HOME or Codex home."
+ },
+ {
+  "key": "4f364b74c071",
+  "verdict": "SUPPORTED",
+  "why": "Both 4 GiB per-pass limits and 16 alternates per damaged ancestor match; bookmarked-prefix limit is left-out detail."
+ }
+]

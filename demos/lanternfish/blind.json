@@ -1,0 +1,5 @@
+{
+ "f01": "A plain vertical color gradient from dark navy at the top to mid blue at the bottom. No text, no marks, no data. It looks like a decorative banner.",
+ "f02": "A text card titled 'Relay over one tide', captured as two frames. Frame 1 is an intermediate state: '27 of 40 delivered', 'rising'. Frame 2 looks like the end state: '38 of 40 delivered', 'high tide'. Both frames show '2 messages expired at the breakwater' at the bottom left. 38 delivered plus 2 expired is 40. A reader should see that almost all messages are delivered at high tide and two are not.",
+ "f03": "A horizontal bar chart titled 'Median delay by zone (minutes)'. Three pairs of bars, gray for signal and green for tide, with printed values. Inner (14 buoys): 22 signal, 6 tide. Middle (11 buoys): 47 signal, 9 tide. Outer (11 buoys): 96 signal, 15 tide. The buoys add up to 36. The tide bar is shorter in each zone, and the outer zone has the longest bars and the largest drop."
+}

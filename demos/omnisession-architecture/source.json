@@ -1,0 +1,2934 @@
+{
+ "meta": {
+  "title": "Architecture",
+  "path": "ARCHITECTURE.md",
+  "url": "",
+  "kind": "markdown",
+  "extractor": "markdown-it",
+  "schema": 1,
+  "captured": "2026-11-28T23:32:46+00:00",
+  "words": 5769,
+  "duplicate_blocks_dropped": 0,
+  "ocr": [
+   "rapidocr",
+   "apple-vision"
+  ]
+ },
+ "sentences": [
+  {
+   "id": "s0001",
+   "kind": "heading",
+   "block": 0,
+   "level": 1,
+   "text": "Architecture"
+  },
+  {
+   "id": "s0002",
+   "kind": "para",
+   "block": 1,
+   "text": "OmniSession is a Rust workspace that builds one binary, omni.",
+   "under": "Architecture"
+  },
+  {
+   "id": "s0003",
+   "kind": "para",
+   "block": 1,
+   "text": "This page maps the crates, how session data moves through them, how transfers choose a route, and the invariants every change must keep.",
+   "under": "Architecture"
+  },
+  {
+   "id": "s0004",
+   "kind": "para",
+   "block": 1,
+   "text": "Normative detail lives in the RFCs; this page links to them instead of repeating them.",
+   "under": "Architecture"
+  },
+  {
+   "id": "s0005",
+   "kind": "heading",
+   "block": 2,
+   "level": 2,
+   "text": "Crates"
+  },
+  {
+   "id": "s0006",
+   "kind": "code",
+   "block": 3,
+   "text": "flowchart TD\n  cli[\"omnis-cli<br/>omni binary\"] --> adapters[\"omnis-adapters\"]\n  cli --> store[\"omnis-store\"]\n  cli --> core[\"omnis-core\"]\n  cli --> ir[\"omnis-ir\"]\n  adapters --> core\n  adapters --> ir\n  core --> ir\n  store --> ir",
+   "under": "Crates",
+   "lang": "mermaid"
+  },
+  {
+   "id": "s0007",
+   "kind": "row",
+   "block": 4,
+   "text": "Crate: omnis-ir | Package: omnisession-ir | Role: Canonical types shared by every crate: providers and session references, append-only events with replay policy and sensitivity, workspace snapshots, transfer modes, fidelity reports, and the portable bundle (schema 1.0).",
+   "under": "Crates"
+  },
+  {
+   "id": "s0008",
+   "kind": "row",
+   "block": 5,
+   "text": "Crate: omnis-core | Package: omnisession-core | Role: Provider-neutral logic: workspace capture and repository fingerprints, canonical path matching, secret redaction, terminal-safe text, bounded search documents, import trajectories and read-back signatures, semantic handoff and Markdown rendering, and fidelity reports.",
+   "under": "Crates"
+  },
+  {
+   "id": "s0009",
+   "kind": "row",
+   "block": 6,
+   "text": "Crate: omnis-store | Package: omnisession-store | Role: SQLite state under OMNISESSION_HOME (default ~/.omnisession): tasks, bindings, branch heads, handoff lineage, the session index, redacted trajectory chunks with FTS5 full-text search, and imported bundles. Chunk text is stored LZ4-compressed.",
+   "under": "Crates"
+  },
+  {
+   "id": "s0010",
+   "kind": "row",
+   "block": 7,
+   "text": "Crate: omnis-adapters | Package: omnisession-adapters | Role: One read-only adapter per provider behind the ProviderAdapter trait: installation probe, session listing, canonical read, bounded preview, and launch plans for new, resumed, and forked sessions.",
+   "under": "Crates"
+  },
+  {
+   "id": "s0011",
+   "kind": "row",
+   "block": 8,
+   "text": "Crate: omnis-cli | Package: omnisession-cli | Role: The omni binary: commands, session picker, search indexing, transfer orchestration, per-provider native importers, guarded deletion, private-store locks, version gates, Ctrl+C guards, and self-update.",
+   "under": "Crates"
+  },
+  {
+   "id": "s0012",
+   "kind": "para",
+   "block": 9,
+   "text": "The workspace forbids unsafe code and builds with strict Clippy.",
+   "under": "Crates"
+  },
+  {
+   "id": "s0013",
+   "kind": "heading",
+   "block": 10,
+   "level": 2,
+   "text": "Discovery and search"
+  },
+  {
+   "id": "s0014",
+   "kind": "item",
+   "block": 11,
+   "text": "AdapterRegistry asks each adapter to probe its installation and list sessions.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0015",
+   "kind": "item",
+   "block": 11,
+   "text": "Listing returns metadata such as IDs, titles, workspaces, branches, and timestamps.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0016",
+   "kind": "item",
+   "block": 11,
+   "text": "Most adapters read native stores directly.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0017",
+   "kind": "item",
+   "block": 11,
+   "text": "OpenCode lists and exports through its official CLI.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0018",
+   "kind": "item",
+   "block": 11,
+   "text": "The Codex adapter reads plain JSONL, native Zstandard (.jsonl.zst), and gzip (.jsonl.gz) rollouts under both sessions and archived_sessions.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0019",
+   "kind": "item",
+   "block": 11,
+   "text": "Listing identifies each rollout from its header.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0020",
+   "kind": "item",
+   "block": 11,
+   "text": "Indexing applies the read budget to decoded bytes.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0021",
+   "kind": "item",
+   "block": 11,
+   "text": "The picker, search, and exact reads use the same selection rules.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0022",
+   "kind": "item",
+   "block": 11,
+   "text": "They validate the thread ID in the file header before accepting a candidate.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0023",
+   "kind": "item",
+   "block": 11,
+   "text": "For copies of the same rollout, they prefer the plain representation over its compressed siblings.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0024",
+   "kind": "item",
+   "block": 11,
+   "text": "The search index records the file's identity, size, and modification time.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0025",
+   "kind": "item",
+   "block": 11,
+   "text": "On Unix it also records inode change time.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0026",
+   "kind": "item",
+   "block": 11,
+   "text": "The index detects a replacement file even when an atomic restore preserves its modification time.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0027",
+   "kind": "item",
+   "block": 11,
+   "text": "If the selected copy cannot be read, search hides text and titles from a previous copy.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0028",
+   "kind": "item",
+   "block": 11,
+   "text": "Opening a session with omni show checks the cached workspace and search text against the selected rollout.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0029",
+   "kind": "item",
+   "block": 11,
+   "text": "OmniSession caches each rollout's metadata under OMNISESSION_HOME/cache.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0030",
+   "kind": "item",
+   "block": 11,
+   "text": "On Linux and macOS, it reuses a header while the file identity, size, timestamps, and parser version match.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0031",
+   "kind": "item",
+   "block": 11,
+   "text": "On Windows, it reads the header again and verifies a cached project assignment against the selected rollout because an in-place rewrite can preserve both file size and modification time.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0032",
+   "kind": "item",
+   "block": 12,
+   "text": "Adapter status (omni adapters, omni doctor) reads paths and bounded static metadata without launching agents or desktop apps.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0033",
+   "kind": "item",
+   "block": 13,
+   "text": "The picker renders before discovery finishes, adds results as each provider responds, and reuses cached listings from the store.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0034",
+   "kind": "item",
+   "block": 13,
+   "text": "It tracks the 15-second Codex refresh interval separately for each CODEX_HOME.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0035",
+   "kind": "item",
+   "block": 13,
+   "text": "Switching to a home without a current listing starts discovery immediately.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0036",
+   "kind": "item",
+   "block": 13,
+   "text": "For Pi and Oh My Pi, the picker and index record the catalog generation before discovery.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0037",
+   "kind": "item",
+   "block": 13,
+   "text": "The generation includes changes to the catalog and confirmed read failures.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0038",
+   "kind": "item",
+   "block": 13,
+   "text": "Before they publish a listing, they check the generation and each listed file in one transaction.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0039",
+   "kind": "item",
+   "block": 13,
+   "text": "If either changed, they list that provider again.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0040",
+   "kind": "item",
+   "block": 13,
+   "text": "If a file keeps changing, they publish the sessions they can still verify, report the partial listing, and leave the provider eligible for another refresh.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0041",
+   "kind": "item",
+   "block": 13,
+   "text": "If a previously failed session has changed, the picker confirms the selected native file and retries it in the background.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0042",
+   "kind": "item",
+   "block": 14,
+   "text": "Indexing reads sessions that changed since the last index, builds a bounded, redacted search document in omnis-core, and stores it as overlapping chunks in the store's FTS5 index.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0043",
+   "kind": "item",
+   "block": 14,
+   "text": "Several threads read and redact transcript-file sessions ahead of one thread that writes the index in candidate order.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0044",
+   "kind": "item",
+   "block": 14,
+   "text": "That thread also reads the sessions of database-backed providers, one at a time.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0045",
+   "kind": "item",
+   "block": 14,
+   "text": "Chunk text is compressed with LZ4 before it is stored.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0046",
+   "kind": "item",
+   "block": 14,
+   "text": "Chunks that an earlier version stored as plain text stay readable and are compressed when their session is indexed again.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0047",
+   "kind": "item",
+   "block": 14,
+   "text": "A version without chunk compression cannot open a store after a version with it has opened that store.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0048",
+   "kind": "item",
+   "block": 14,
+   "text": "The index normally reads transcripts up to 16 MiB in full.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0049",
+   "kind": "item",
+   "block": 14,
+   "text": "For larger transcripts, it marks coverage as partial and keeps the first and last 1 MiB of visible UTF-8 context (2 KiB per tool payload edge).",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0050",
+   "kind": "item",
+   "block": 14,
+   "text": "If an earlier index read a transcript in full, the format or timestamp upgrade reads it in full again to preserve searchable text from its middle.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0051",
+   "kind": "item",
+   "block": 14,
+   "text": "If the source has grown beyond the provider’s full-read limit, the index stores a preview of the current source and records that limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0052",
+   "kind": "item",
+   "block": 14,
+   "text": "A later pass reuses the preview until the source or format changes.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0053",
+   "kind": "item",
+   "block": 14,
+   "text": "Hermes measures the active message content of the selected session, so unrelated data in its shared database does not force a preview.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0054",
+   "kind": "item",
+   "block": 14,
+   "text": "The database snapshot limit applies separately.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0055",
+   "kind": "item",
+   "block": 14,
+   "text": "Pi and Oh My Pi discovery record the identity and metadata of the open transcript.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0056",
+   "kind": "item",
+   "block": 14,
+   "text": "When the indexer or picker stores a preview, it publishes the catalog from the same file and marks search coverage as partial.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0057",
+   "kind": "item",
+   "block": 14,
+   "text": "Before publishing search text, titles, or workspaces, the indexer checks both the previous search document and the selected file in one SQLite write transaction.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0058",
+   "kind": "item",
+   "block": 14,
+   "text": "If another reader published a restore or the path now points to a different file, the indexer checks the provider’s exact-ID selection again.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0059",
+   "kind": "item",
+   "block": 14,
+   "text": "An older backup cannot supersede a verified session or its recorded read failure.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0060",
+   "kind": "item",
+   "block": 14,
+   "text": "If a full read rejects the selected file, search and the picker hide its conversation text and derived title.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0061",
+   "kind": "item",
+   "block": 14,
+   "text": "This also applies when the picker reads a handoff target to find its first new user message.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0062",
+   "kind": "item",
+   "block": 14,
+   "text": "A preview of that file cannot clear the failure.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0063",
+   "kind": "item",
+   "block": 14,
+   "text": "If a rejected duplicate disappears, the index reads the newly selected transcript in full before restoring its searchable text.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0064",
+   "kind": "item",
+   "block": 14,
+   "text": "If the stored document, catalog, or failure identifies a competing file, the writer also checks which file the provider currently selects before it commits either a success or a failure.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0065",
+   "kind": "item",
+   "block": 14,
+   "text": "For Pi and Oh My Pi, each index operation shares one ordered file list across disputed session IDs.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0066",
+   "kind": "item",
+   "block": 14,
+   "text": "It scans directories and reads headers before it takes the SQLite write lock.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0067",
+   "kind": "item",
+   "block": 14,
+   "text": "Under the lock, it checks the known paths together.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0068",
+   "kind": "item",
+   "block": 14,
+   "text": "On Windows, directory and file write times can stay unchanged after an edit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0069",
+   "kind": "item",
+   "block": 14,
+   "text": "The writer repeats the bounded membership scan once per disputed batch and rechecks earlier headers before accepting the selected session.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0070",
+   "kind": "item",
+   "block": 14,
+   "text": "If another session is appending, it can compare that file’s bounded header with the header it already read to confirm which session ID it identifies.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0071",
+   "kind": "item",
+   "block": 14,
+   "text": "If a file denied read access, the writer checks that it is still unreadable before accepting a later file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0072",
+   "kind": "item",
+   "block": 14,
+   "text": "A successful full read or a verified read of a changed file can restore the conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0073",
+   "kind": "item",
+   "block": 14,
+   "text": "A bounded Oh My Pi read can use a rename when it verifies the selected branch from the rename through the leaf.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0074",
+   "kind": "item",
+   "block": 14,
+   "text": "If its prefix reader reaches EOF, earlier records can establish that rename even when it falls outside the last 4 MiB.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0075",
+   "kind": "item",
+   "block": 14,
+   "text": "Imported documents use their source provider’s search format.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0076",
+   "kind": "item",
+   "block": 15,
+   "text": "omni search and the picker's full-text mode query that index.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0077",
+   "kind": "item",
+   "block": 15,
+   "text": "Title, folder, branch, and ID matches rank before conversation matches.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0078",
+   "kind": "item",
+   "block": 15,
+   "text": "Both parse queries with omnis_store::search_query, so quoted phrases and punctuation-joined words match the same way in metadata and conversation text.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0079",
+   "kind": "item",
+   "block": 15,
+   "text": "If several Pi or Oh My Pi files have the same native ID, the index, picker, and live search select the same file as omni show before applying the workspace filter.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0080",
+   "kind": "item",
+   "block": 16,
+   "text": "omni search --cached uses the stored session list and search index.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0081",
+   "kind": "item",
+   "block": 16,
+   "text": "Indexing and the picker refresh the list.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0082",
+   "kind": "item",
+   "block": 16,
+   "text": "A live search also stores the Pi or Oh My Pi session metadata when it indexes that file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0083",
+   "kind": "item",
+   "block": 16,
+   "text": "If indexing or a complete omni show confirms that a replacement transcript has an invalid parent chain, cached search hides metadata and text from the superseded file. omni show preserves cached results if the file is absent or exceeds the full-read limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0084",
+   "kind": "item",
+   "block": 16,
+   "text": "Cached search runs without discovering sessions, running provider commands, or reading native transcripts.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0085",
+   "kind": "item",
+   "block": 16,
+   "text": "It can refresh imported documents in the search scope from locally saved bundles.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0086",
+   "kind": "item",
+   "block": 16,
+   "text": "JSON reports the number of documents rewritten in index.indexed and sets cached to true.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0087",
+   "kind": "item",
+   "block": 16,
+   "text": "With --provider imported, index.stale counts missing or outdated documents before the refresh, including when --no-index skips indexing.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0088",
+   "kind": "item",
+   "block": 16,
+   "text": "For searches that include native providers, index.stale is null because cached search does not check provider stores.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0089",
+   "kind": "item",
+   "block": 16,
+   "text": "Search returns a workspace-qualified reference for each indexed Pi or Oh My Pi conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0090",
+   "kind": "item",
+   "block": 16,
+   "text": "The reference identifies the selected copy even when files share a workspace and native session ID.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0091",
+   "kind": "item",
+   "block": 16,
+   "text": "Pass the full reference to omni show, omni handoff, or omni resume to select that copy.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0092",
+   "kind": "item",
+   "block": 16,
+   "text": "An offline copy remains searchable in the cache and must be available before these commands can read it.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0093",
+   "kind": "item",
+   "block": 16,
+   "text": "A legacy document with an unknown owner stays in the local index.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0094",
+   "kind": "item",
+   "block": 16,
+   "text": "Cached search reports the missing workspace evidence.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0095",
+   "kind": "item",
+   "block": 16,
+   "text": "A matching native file revision can establish ownership later.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0096",
+   "kind": "para",
+   "block": 17,
+   "text": "After a search document format change, a direct read such as omni show refreshes the indexed text for that native session.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0097",
+   "kind": "para",
+   "block": 17,
+   "text": "Opening an imported bundle restores its missing locator and, when needed, its search document in one transaction.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0098",
+   "kind": "para",
+   "block": 17,
+   "text": "Discovery can recover missing locators from saved bundles without indexing their text.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0099",
+   "kind": "para",
+   "block": 17,
+   "text": "A cached search reports a failed refresh if an eligible locator lacks both its source bundle and a current document.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0100",
+   "kind": "para",
+   "block": 17,
+   "text": "Live search and indexing refresh outdated documents for their selected providers.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0101",
+   "kind": "para",
+   "block": 17,
+   "text": "Cached search refreshes outdated imported documents that match the selected project and provider.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0102",
+   "kind": "para",
+   "block": 17,
+   "text": "Search with --no-index skips both backfill and refresh.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0103",
+   "kind": "para",
+   "block": 18,
+   "text": "Indexing reuses its open store to read saved bundles.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0104",
+   "kind": "para",
+   "block": 18,
+   "text": "Writes by older compatible clients still protect a native session referenced by a bundle.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0105",
+   "kind": "para",
+   "block": 18,
+   "text": "At startup, the store checks a partial index for legacy text that still needs to move into search chunks.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0106",
+   "kind": "para",
+   "block": 19,
+   "text": "Restoring a provider database can move a session's update time backwards.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0107",
+   "kind": "para",
+   "block": 19,
+   "text": "For Hermes, discovery and full or bounded reads use the latest timestamp among the session's active messages.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0108",
+   "kind": "para",
+   "block": 19,
+   "text": "If a database edit keeps the same time, opening the session checks the current text.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0109",
+   "kind": "para",
+   "block": 19,
+   "text": "A verified full read can replace the previous document even when the new search text exceeds the index’s size limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0110",
+   "kind": "para",
+   "block": 19,
+   "text": "Before replacing cached text, the writer checks the document it observed before reading the source.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0111",
+   "kind": "para",
+   "block": 19,
+   "text": "A concurrent replacement triggers one new read.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0112",
+   "kind": "para",
+   "block": 19,
+   "text": "If a Cursor session loses its creation and update times, the index refreshes it once with the same fallback time used by the reader.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0113",
+   "kind": "para",
+   "block": 20,
+   "text": "Antigravity can list a conversation whose catalog row reports zero steps and whose history files are absent.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0114",
+   "kind": "para",
+   "block": 20,
+   "text": "The index verifies both conditions before clearing its old search text.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0115",
+   "kind": "para",
+   "block": 20,
+   "text": "It records that the catalog supplied the empty result, so a history file that returns with the same session timestamp becomes searchable again.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0116",
+   "kind": "para",
+   "block": 20,
+   "text": "The private SQLite snapshot reads the rows that SQLite recovered through its last valid commit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0117",
+   "kind": "para",
+   "block": 20,
+   "text": "After a normal WAL reset, old frames can remain beyond the current generation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0118",
+   "kind": "para",
+   "block": 20,
+   "text": "A damaged current WAL can leave a readable prefix.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0119",
+   "kind": "para",
+   "block": 20,
+   "text": "If that prefix contains events, the reader returns them and reports that it could not verify the rest of the history.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0120",
+   "kind": "para",
+   "block": 20,
+   "text": "Before clearing search history from a CLI catalog entry, the reader verifies its zero-step declaration and checks for other history sources.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0121",
+   "kind": "para",
+   "block": 20,
+   "text": "An unreadable history or a missing catalog row also preserves the last verified text.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0122",
+   "kind": "para",
+   "block": 20,
+   "text": "If a JSONL restore has reached only part of the final record, both full reads and previews preserve the previous document.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0123",
+   "kind": "para",
+   "block": 21,
+   "text": "For Antigravity, OmniSession records the selected history file’s identity and contents revision with the search document or failed read.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0124",
+   "kind": "para",
+   "block": 21,
+   "text": "The revision covers the steps database’s WAL and any declared count used to interpret the history.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0125",
+   "kind": "para",
+   "block": 21,
+   "text": "The native title and workspace live in the session catalog.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0126",
+   "kind": "para",
+   "block": 21,
+   "text": "A rename or workspace move updates these fields while preserving an unchanged transcript’s search coverage.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0127",
+   "kind": "para",
+   "block": 21,
+   "text": "A direct read also refreshes the observed catalog entry.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0128",
+   "kind": "para",
+   "block": 21,
+   "text": "During a search format upgrade, opening the picker keeps the earlier full search text until the new reader finishes or confirms its read limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0129",
+   "kind": "para",
+   "block": 21,
+   "text": "When the selected JSONL file contains data, the read checks the paths that can outrank it.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0130",
+   "kind": "para",
+   "block": 21,
+   "text": "An empty result requires checking every possible history source.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0131",
+   "kind": "para",
+   "block": 22,
+   "text": "If a copy pauses after a complete JSONL record, later appends trigger another index pass even when the catalog timestamp stays the same.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0132",
+   "kind": "para",
+   "block": 22,
+   "text": "A steps database that arrives before its WAL becomes eligible again when the WAL arrives.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0133",
+   "kind": "para",
+   "block": 22,
+   "text": "Changes to other catalog rows leave that session’s stored revision current.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0134",
+   "kind": "para",
+   "block": 23,
+   "text": "Codex, Claude, Pi, and Oh My Pi use the transcript file’s modification time for previews and full reads.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0135",
+   "kind": "para",
+   "block": 23,
+   "text": "A change within a millisecond or a restored file with an older time triggers a refresh.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0136",
+   "kind": "para",
+   "block": 23,
+   "text": "On upgrade, the index refreshes eligible rows that lack this precision.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0137",
+   "kind": "para",
+   "block": 24,
+   "text": "When discovery is incomplete or unverified, omni index and the picker update the sessions they find and keep unobserved cached sessions and their search history.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0138",
+   "kind": "para",
+   "block": 24,
+   "text": "A workspace-scoped search updates the catalog rows it finds.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0139",
+   "kind": "para",
+   "block": 24,
+   "text": "After an Antigravity CLI or Desktop catalog check finishes, the picker reuses the result for 15 seconds in the same native home and reader version.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0140",
+   "kind": "para",
+   "block": 24,
+   "text": "If another process is checking that home, an open picker loads the catalog when the other process commits it.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0141",
+   "kind": "para",
+   "block": 24,
+   "text": "An abandoned check can be retried after the same interval.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0142",
+   "kind": "para",
+   "block": 25,
+   "text": "Desktop uses its most recent successful native listing to keep archived sessions out of the picker.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0143",
+   "kind": "para",
+   "block": 25,
+   "text": "If its conversation directory cannot be read, it keeps that listing.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0144",
+   "kind": "para",
+   "block": 25,
+   "text": "An unreadable archive annotation affects only its own session.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0145",
+   "kind": "para",
+   "block": 25,
+   "text": "Live commands return the independently verified rows and report the error.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0146",
+   "kind": "para",
+   "block": 25,
+   "text": "The picker can retain the affected session if it was previously visible in that home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0147",
+   "kind": "para",
+   "block": 25,
+   "text": "A database without an optional summary can still be listed.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0148",
+   "kind": "para",
+   "block": 25,
+   "text": "If the summary becomes unavailable, the picker keeps the recorded title and workspace while updating the revision of the database it actually found.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0149",
+   "kind": "para",
+   "block": 25,
+   "text": "A verified summary entry supplies the declared step count for that database file in its native home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0150",
+   "kind": "para",
+   "block": 25,
+   "text": "A direct read can update the declaration even when it keeps an older search document.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0151",
+   "kind": "para",
+   "block": 25,
+   "text": "If the summary file or its entry disappears, the reader can reuse the saved count.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0152",
+   "kind": "para",
+   "block": 25,
+   "text": "A replacement file needs its own declaration.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0153",
+   "kind": "para",
+   "block": 25,
+   "text": "An explicit smaller count, including zero, can confirm that an edit shortened the conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0154",
+   "kind": "para",
+   "block": 26,
+   "text": "If the Antigravity CLI returns a partial catalog, the picker keeps omitted sessions in their recorded workspace.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0155",
+   "kind": "para",
+   "block": 26,
+   "text": "A native steps database can also arrive before its WAL.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0156",
+   "kind": "para",
+   "block": 26,
+   "text": "If the catalog declares more steps than the database contains, a direct read reports the missing steps.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0157",
+   "kind": "para",
+   "block": 26,
+   "text": "Search indexes readable partial history as a preview.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0158",
+   "kind": "para",
+   "block": 26,
+   "text": "A later read can add committed rows from the middle of that history.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0159",
+   "kind": "para",
+   "block": 26,
+   "text": "When an incomplete read omits previously indexed content from the same file, the index retains the richer search document and records any verified change to its title or workspace.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0160",
+   "kind": "para",
+   "block": 27,
+   "text": "Switching native homes triggers a fresh catalog check.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0161",
+   "kind": "para",
+   "block": 27,
+   "text": "A symlink to the same home keeps its cache key while its target is temporarily offline.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0162",
+   "kind": "para",
+   "block": 27,
+   "text": "Live search checks where indexed titles and text came from before displaying them under a selected native session.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0163",
+   "kind": "para",
+   "block": 27,
+   "text": "Cached search reads native locators, document ownership, titles and matching text in one SQLite snapshot.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0164",
+   "kind": "para",
+   "block": 27,
+   "text": "Historical entries that lack ownership records remain available through their original cached locator.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0165",
+   "kind": "para",
+   "block": 27,
+   "text": "If two homes share a session ID, the index retains each verified search document with its native home and database file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0166",
+   "kind": "para",
+   "block": 27,
+   "text": "A later incomplete read can still use the richer document for that same file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0167",
+   "kind": "para",
+   "block": 27,
+   "text": "An unrelated replacement file needs its own read before its body becomes searchable.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0168",
+   "kind": "para",
+   "block": 27,
+   "text": "Cached search uses the file and home recorded in the current locator.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0169",
+   "kind": "para",
+   "block": 27,
+   "text": "Search ranks eligible chunks from the shared full-text index before applying the result limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0170",
+   "kind": "para",
+   "block": 27,
+   "text": "The selected document also supplies its derived title for fuzzy matching and display.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0171",
+   "kind": "para",
+   "block": 28,
+   "text": "Codex can remove missing entries after it has enumerated the rollout files across all projects.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0172",
+   "kind": "para",
+   "block": 28,
+   "text": "If Codex cannot enumerate all files, it can still remove an obsolete entry when its state database identifies a replacement rollout for that thread.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0173",
+   "kind": "para",
+   "block": 28,
+   "text": "Hermes can remove missing entries after a successful query of its session database.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0174",
+   "kind": "para",
+   "block": 28,
+   "text": "Other adapters keep unobserved entries, which can include deleted sessions.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0175",
+   "kind": "para",
+   "block": 29,
+   "text": "Codex search uses the provider's session name when available.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0176",
+   "kind": "para",
+   "block": 29,
+   "text": "If the name index contains a damaged entry, search reports a warning.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0177",
+   "kind": "para",
+   "block": 29,
+   "text": "OmniSession keeps a name it previously verified for that rollout in the same Codex home until a later readable entry establishes a new name or a complete index confirms removal.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0178",
+   "kind": "para",
+   "block": 29,
+   "text": "A warning about the name index does not affect whether Codex enumerated every rollout file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0179",
+   "kind": "para",
+   "block": 30,
+   "text": "Older indexes can contain sessions with no recorded Codex home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0180",
+   "kind": "para",
+   "block": 30,
+   "text": "On upgrade, OmniSession checks its saved rollout headers for a unique matching home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0181",
+   "kind": "para",
+   "block": 30,
+   "text": "The saved catalog and search document must identify the same physical file as the header cache.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0182",
+   "kind": "para",
+   "block": 30,
+   "text": "If two nested homes can discover that file, its identity cannot establish which home supplied the indexed title.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0183",
+   "kind": "para",
+   "block": 30,
+   "text": "The entry remains unassigned.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0184",
+   "kind": "para",
+   "block": 30,
+   "text": "A later listing can replace the header cache.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0185",
+   "kind": "para",
+   "block": 30,
+   "text": "If the old index has no file identifier, cached search keeps the entry unassigned even when one header matches its timestamp.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0186",
+   "kind": "para",
+   "block": 30,
+   "text": "This applies to indexes written by v0.10.1.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0187",
+   "kind": "para",
+   "block": 30,
+   "text": "The search document stays in the store until a live read can establish ownership.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0188",
+   "kind": "para",
+   "block": 30,
+   "text": "The first successful index of the selected rollout publishes its updated text and records its home together.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0189",
+   "kind": "para",
+   "block": 30,
+   "text": "Cached search and the picker show the session only in its verified home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0190",
+   "kind": "para",
+   "block": 30,
+   "text": "Indexing an empty second home preserves the first home's entry.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0191",
+   "kind": "para",
+   "block": 31,
+   "text": "If an interrupted index saved only a catalog entry, the CLI can recover its name from an earlier readable assignment in the only home that could have selected that file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0192",
+   "kind": "para",
+   "block": 31,
+   "text": "It applies the same redaction to the native assignment that it applied to the saved name.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0193",
+   "kind": "para",
+   "block": 32,
+   "text": "For an unnamed session, the first visible message supplies the title if the reader verified the start of the conversation and the user wrote that message.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0194",
+   "kind": "para",
+   "block": 32,
+   "text": "If a read skips records before the first message it finds, search keeps an established title for the same rollout.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0195",
+   "kind": "para",
+   "block": 32,
+   "text": "The sampled messages remain searchable.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0196",
+   "kind": "para",
+   "block": 32,
+   "text": "If a later gap could contain messages, the picker can show the verified opener but reports only the number of messages in the preview.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0197",
+   "kind": "para",
+   "block": 33,
+   "text": "An imported bundle has its own search entry.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0198",
+   "kind": "para",
+   "block": 33,
+   "text": "Opening it in the picker uses the original provider's message roles and history coverage.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0199",
+   "kind": "para",
+   "block": 33,
+   "text": "A native session with the same original ID keeps its own search history.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0200",
+   "kind": "para",
+   "block": 34,
+   "text": "Workspace matching uses canonical paths and repository fingerprints (RFC 002).",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0201",
+   "kind": "para",
+   "block": 34,
+   "text": "Provider SQLite stores are read with query_only, and snapshot-based adapters copy available WAL files into private temporary storage.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0202",
+   "kind": "para",
+   "block": 34,
+   "text": "Redaction covers recognized credential fields and patterns and cannot prove every secret is absent; see SECURITY.md.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0203",
+   "kind": "para",
+   "block": 35,
+   "text": "Codex discovery and search use the workspace verified for the selected file revision.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0204",
+   "kind": "para",
+   "block": 35,
+   "text": "Indexing tracks each turn’s working directory and changes recorded in the thread’s own settings, even when it keeps only part of the conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0205",
+   "kind": "para",
+   "block": 35,
+   "text": "If a damaged record could have changed the directory, the workspace stays unknown until a surviving turn records it again.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0206",
+   "kind": "para",
+   "block": 35,
+   "text": "A rollback restores the directory of the last surviving turn that established one.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0207",
+   "kind": "para",
+   "block": 36,
+   "text": "When continuing a native Codex source in any target agent, OmniSession compares repository roots and uses the source’s verified working directory, including a subdirectory within the repository. omni inspect reports the same workspace match.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0208",
+   "kind": "para",
+   "block": 36,
+   "text": "If the source has no verified absolute working directory, pass --allow-workspace-mismatch from the intended destination or choose a directory in the picker.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0209",
+   "kind": "para",
+   "block": 36,
+   "text": "A picker transfer stops if the selected file changes before OmniSession reads it for the handoff.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0210",
+   "kind": "para",
+   "block": 37,
+   "text": "After a rollback, indexing checks whether the opening request that supplied the search title still survives.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0211",
+   "kind": "para",
+   "block": 37,
+   "text": "It can replace a title derived from a discarded local request and preserve a name assigned by the provider.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0212",
+   "kind": "para",
+   "block": 37,
+   "text": "If a fork's parent history is unavailable, a surviving local request cannot establish the inherited title.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0213",
+   "kind": "para",
+   "block": 38,
+   "text": "On Windows, a program can rewrite a Codex rollout in place and restore its original size and timestamps.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0214",
+   "kind": "para",
+   "block": 38,
+   "text": "File metadata alone cannot distinguish that rewrite on a warm index pass.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0215",
+   "kind": "para",
+   "block": 38,
+   "text": "To refresh the search text from the file, run omni show codex:<thread-id>.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0216",
+   "kind": "para",
+   "block": 39,
+   "text": "Version 4 search documents saved a digest of their redacted text and a source timestamp.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0217",
+   "kind": "para",
+   "block": 39,
+   "text": "Early version 5 databases used the same schema.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0218",
+   "kind": "para",
+   "block": 39,
+   "text": "On first upgrade, OmniSession records which complete version 5 documents predate rollout identities.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0219",
+   "kind": "para",
+   "block": 39,
+   "text": "Some version 6 documents also lack a rollout identity but retain a precise timestamp.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0220",
+   "kind": "para",
+   "block": 39,
+   "text": "For these older documents, the indexer can verify the previous text against a bounded reconstruction of the current rollout at the saved timestamp.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0221",
+   "kind": "para",
+   "block": 39,
+   "text": "Each verification pass reads at most 64 MiB of decoded data and 100,000 records.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0222",
+   "kind": "para",
+   "block": 39,
+   "text": "If the text differs or the reader reaches a limit before it can verify the digest, indexing uses the ordinary head and tail.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0223",
+   "kind": "para",
+   "block": 40,
+   "text": "On Linux and macOS, Hermes reuses one validated private SQLite snapshot within an adapter instance.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0224",
+   "kind": "para",
+   "block": 40,
+   "text": "Each read checks the database and WAL sizes, timestamps, and file identities, including Unix change time.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0225",
+   "kind": "para",
+   "block": 40,
+   "text": "A changed, replaced, or missing source invalidates the cached snapshot.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0226",
+   "kind": "para",
+   "block": 40,
+   "text": "The snapshot size limit applies to cached reads too.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0227",
+   "kind": "para",
+   "block": 40,
+   "text": "Cloned adapters share the snapshot and serialize access to it.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0228",
+   "kind": "para",
+   "block": 40,
+   "text": "Other platforms make a fresh snapshot for each read.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0229",
+   "kind": "para",
+   "block": 41,
+   "text": "Codex can keep several rollout files for one thread after a revert.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0230",
+   "kind": "para",
+   "block": 41,
+   "text": "OmniSession reads the selected path from state_5.sqlite.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0231",
+   "kind": "para",
+   "block": 41,
+   "text": "A local requirements.toml can require a particular sqlite_home even when a launch profile sets another directory.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0232",
+   "kind": "para",
+   "block": 41,
+   "text": "A Unix managed_config.toml can also override ordinary configuration.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0233",
+   "kind": "para",
+   "block": 41,
+   "text": "Otherwise, the closest trusted project configuration can set sqlite_home, followed by user and system configuration.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0234",
+   "kind": "para",
+   "block": 41,
+   "text": "Codex uses /etc/codex/config.toml on Unix and OpenAI\\Codex\\config.toml under the system ProgramData folder on Windows.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0235",
+   "kind": "para",
+   "block": 41,
+   "text": "If no configuration sets sqlite_home, OmniSession uses CODEX_SQLITE_HOME or the Codex home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0236",
+   "kind": "para",
+   "block": 41,
+   "text": "A relative configuration value resolves against the directory of the file that sets it.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0237",
+   "kind": "para",
+   "block": 41,
+   "text": "A relative environment value resolves against the launch directory.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0238",
+   "kind": "para",
+   "block": 42,
+   "text": "On managed Macs, OmniSession checks the SQLite directory, project trust and root markers in the forced Codex configuration.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0239",
+   "kind": "para",
+   "block": 42,
+   "text": "A forced SQLite requirement has the highest local priority.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0240",
+   "kind": "para",
+   "block": 42,
+   "text": "Settings that only change the model or interface leave the local selection in place.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0241",
+   "kind": "para",
+   "block": 42,
+   "text": "If a required configuration server could change the directory, a managed policy cannot be decoded, or Windows redirects its requirements file, OmniSession directs the user to open the thread in Codex.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0242",
+   "kind": "para",
+   "block": 43,
+   "text": "Cloud-managed requirements are outside this local lookup.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0243",
+   "kind": "para",
+   "block": 43,
+   "text": "On Unix filesystems with precise change times, OmniSession checks the database and WAL file identities before and after copying them into private temporary storage.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0244",
+   "kind": "para",
+   "block": 43,
+   "text": "Repeated lookups use the same snapshot while those files remain unchanged.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0245",
+   "kind": "para",
+   "block": 43,
+   "text": "On other filesystems, OmniSession verifies the copied database and WAL with content hashes.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0246",
+   "kind": "para",
+   "block": 44,
+   "text": "When the database selects a paginated rollout, native continuation requires a valid paginated header.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0247",
+   "kind": "para",
+   "block": 44,
+   "text": "If the selected file identifies the thread but its history mode is damaged, OmniSession can show the independently readable local turns and report the missing information.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0248",
+   "kind": "para",
+   "block": 44,
+   "text": "It can use a verified backup when the headers agree on the surviving fields and the complete decoded bodies match within the shared 64 MiB comparison limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0249",
+   "kind": "para",
+   "block": 45,
+   "text": "For a manually named legacy file, the database must name the file and its header must identify the selected thread.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0250",
+   "kind": "para",
+   "block": 45,
+   "text": "A manually named paginated file also needs the thread and physical rollout IDs in the filename.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0251",
+   "kind": "para",
+   "block": 45,
+   "text": "OmniSession checks compressed copies and the corresponding active or archived path for the same rollout.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0252",
+   "kind": "para",
+   "block": 45,
+   "text": "Before a native launch, OmniSession checks the selection again using the destination directory and launch profile.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0253",
+   "kind": "para",
+   "block": 45,
+   "text": "For profiles that launch Codex directly, the check applies the profile’s working directory, named configuration, project root markers, explicit sqlite_home, and changes to CODEX_SQLITE_HOME.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0254",
+   "kind": "para",
+   "block": 45,
+   "text": "If Codex would open a different rollout, a fork restores the displayed conversation into a new session.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0255",
+   "kind": "para",
+   "block": 45,
+   "text": "An in-place resume reports the mismatch and offers the fork command.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0256",
+   "kind": "para",
+   "block": 45,
+   "text": "OmniSession verifies the local Codex server before launching a restored session or sending a handoff.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0257",
+   "kind": "para",
+   "block": 45,
+   "text": "If a project trust override prevents that verification, use --materialize-only to create a copy for manual continuation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0258",
+   "kind": "para",
+   "block": 46,
+   "text": "If the database still names an old Codex home, OmniSession extracts the recorded Windows or POSIX filename and looks for that exact rollout under the current home.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0259",
+   "kind": "para",
+   "block": 46,
+   "text": "A copy with a damaged history mode can still contain an extra turn or disagree with another copy.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0260",
+   "kind": "para",
+   "block": 46,
+   "text": "OmniSession checks those surviving records before accepting a replacement.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0261",
+   "kind": "para",
+   "block": 46,
+   "text": "It reports conflicting copies and keeps the original location out of the launch plan.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0262",
+   "kind": "para",
+   "block": 46,
+   "text": "If it cannot find a valid copy, it reports the missing selection.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0263",
+   "kind": "para",
+   "block": 46,
+   "text": "Without a selection in the database, it checks active files before archived files and uses the timestamp and rollout ID in the filename.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0264",
+   "kind": "para",
+   "block": 46,
+   "text": "If distinct active files tie for the newest timestamp and rollout ID, native Codex can select either file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0265",
+   "kind": "para",
+   "block": 46,
+   "text": "OmniSession restores its selected conversation into a new session in that case.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0266",
+   "kind": "para",
+   "block": 47,
+   "text": "A paginated fork can inherit turns from other rollouts.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0267",
+   "kind": "para",
+   "block": 47,
+   "text": "OmniSession follows each history_base to the exact file and stops at the recorded decoded byte offset and exclusive ordinal.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0268",
+   "kind": "para",
+   "block": 47,
+   "text": "A reconstruction pass can read up to 4 GiB of decoded ancestor prefixes in total and up to 4 GiB from the selected rollout.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0269",
+   "kind": "para",
+   "block": 47,
+   "text": "Bounded previews can use a second pass to recover the selected events.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0270",
+   "kind": "para",
+   "block": 47,
+   "text": "During indexing, forks share one inventory of ancestor filenames.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0271",
+   "kind": "para",
+   "block": 47,
+   "text": "If discovery missed a parent, the batch can search both storage directories once, including files older than the listing limit.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0272",
+   "kind": "para",
+   "block": 47,
+   "text": "Recovery checks at most 16 alternate files per damaged ancestor and at most 4 GiB of bookmarked prefixes across those checks.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0273",
+   "kind": "para",
+   "block": 47,
+   "text": "For an attached thread, each check can also inspect up to four initial records to locate the visible conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0274",
+   "kind": "para",
+   "block": 47,
+   "text": "Before accepting an archive, OmniSession reads the selected and recovered prefixes once more, through the saved byte offset.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0275",
+   "kind": "para",
+   "block": 47,
+   "text": "It compares intact records by ordinal and checks any identifiable bytes at the torn end of a record.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0276",
+   "kind": "para",
+   "block": 48,
+   "text": "Codex can keep parent messages as model context outside the visible conversation of an attached thread or a subagent.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0277",
+   "kind": "para",
+   "block": 48,
+   "text": "If Codex forks an attached thread while a turn is running, its cancellation marker can identify the end of the interrupted parent turns.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0278",
+   "kind": "para",
+   "block": 48,
+   "text": "A damaged header or marker ordinal does not make those turns part of the child’s conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0279",
+   "kind": "para",
+   "block": 48,
+   "text": "If the saved parent prefix ends before OmniSession can establish that boundary, it omits the uncertain prefix and keeps the child’s independently readable turns.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0280",
+   "kind": "para",
+   "block": 49,
+   "text": "A subagent’s saved start ordinal can identify its first visible message even when the header ordinal is unreadable.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0281",
+   "kind": "para",
+   "block": 49,
+   "text": "OmniSession applies that cutoff to the numbered records when preparing the transcript and its working directory.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0282",
+   "kind": "para",
+   "block": 49,
+   "text": "If it cannot establish a record’s position, it omits the record and reports the gap.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0283",
+   "kind": "para",
+   "block": 49,
+   "text": "A handoff to another provider also reports that it omits the copied model context.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0284",
+   "kind": "para",
+   "block": 50,
+   "text": "If an ancestor is missing, unreadable, or part of a cycle, OmniSession keeps the independently readable child turns and explains the omission.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0285",
+   "kind": "para",
+   "block": 50,
+   "text": "It can recover a damaged header or record ordinal from a verified archive that agrees with the surviving records through the bookmark.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0286",
+   "kind": "para",
+   "block": 50,
+   "text": "Even when the preferred parent has lost its thread ID, its readable rows can rule out a conflicting archive.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0287",
+   "kind": "para",
+   "block": 50,
+   "text": "Subagents can reserve ordinals between records, so a missing ordinal can cover a range.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0288",
+   "kind": "para",
+   "block": 50,
+   "text": "An intact later ordinal or the verified archive can establish where the range ends.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0289",
+   "kind": "para",
+   "block": 50,
+   "text": "If the parent file denies access, competing copies disagree, or ownership remains uncertain, OmniSession omits that parent.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0290",
+   "kind": "para",
+   "block": 50,
+   "text": "If intact records contradict the saved byte or ordinal cutoff, the read fails.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0291",
+   "kind": "para",
+   "block": 51,
+   "text": "OmniSession uses native continuation for an active paginated rollout when Codex is at least 0.167.0 and can read all referenced ancestors.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0292",
+   "kind": "para",
+   "block": 51,
+   "text": "Older versions can lose visible turns even on standalone paginated sessions.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0293",
+   "kind": "para",
+   "block": 51,
+   "text": "If an unreadable directory or an unvisited subtree prevents OmniSession from verifying which ancestor Codex would open, OmniSession restores the available history into a new session.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0294",
+   "kind": "para",
+   "block": 52,
+   "text": "The search index records the selected rollout path and file identity.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0295",
+   "kind": "para",
+   "block": 52,
+   "text": "The next refresh replaces the retired text if Codex selects another rollout or a restore replaces the file at its original path, even when the modification time stays the same.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0296",
+   "kind": "para",
+   "block": 52,
+   "text": "When an archived ancestor is missing, the index records its rollout ID and retries after the file reappears.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0297",
+   "kind": "para",
+   "block": 52,
+   "text": "A full omni show can add messages that a bounded preview omitted.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0298",
+   "kind": "para",
+   "block": 52,
+   "text": "Cached search hides native Codex text, derived titles and workspace paths indexed before these visibility checks.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0299",
+   "kind": "para",
+   "block": 52,
+   "text": "A successful read rebuilds them.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0300",
+   "kind": "para",
+   "block": 52,
+   "text": "Provider-assigned names and imported bundles remain available during that upgrade.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0301",
+   "kind": "para",
+   "block": 53,
+   "text": "If an attached child's parent ends before its fork bookmark, Codex cannot resume the child directly.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0302",
+   "kind": "para",
+   "block": 53,
+   "text": "OmniSession can still transfer the child's visible messages and give the target a private recovery file.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0303",
+   "kind": "para",
+   "block": 53,
+   "text": "An unreadable JSON row in the child also marks the handoff as incomplete.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0304",
+   "kind": "para",
+   "block": 53,
+   "text": "The recovery file contains the readable history and the reason for the omission.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0305",
+   "kind": "para",
+   "block": 54,
+   "text": "A native Codex fork or resume must decode each Zstandard-compressed ancestor in full, even when the bookmark falls near the start.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0306",
+   "kind": "para",
+   "block": 54,
+   "text": "OmniSession verifies those streams before choosing native continuation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0307",
+   "kind": "para",
+   "block": 54,
+   "text": "Across the ancestor chain, it reads at most 4 GiB of compressed data and checks up to 4 GiB of decoded data.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0308",
+   "kind": "para",
+   "block": 54,
+   "text": "If a stream is damaged or exceeds that budget, OmniSession transfers the recoverable conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0309",
+   "kind": "para",
+   "block": 54,
+   "text": "Only records before each ancestor's bookmark can enter the transfer.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0310",
+   "kind": "para",
+   "block": 55,
+   "text": "When a shared state database selects a rollout outside the current Codex home, a local restore can have the same filename and a shorter conversation.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0311",
+   "kind": "para",
+   "block": 55,
+   "text": "If the original still exists, OmniSession requires the files to share a physical identity or have identical decoded content.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0312",
+   "kind": "para",
+   "block": 55,
+   "text": "The comparison has a 64 MiB budget across the files.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0313",
+   "kind": "para",
+   "block": 55,
+   "text": "If the original path is gone, OmniSession can still recover an unambiguous local copy.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0314",
+   "kind": "para",
+   "block": 55,
+   "text": "If access fails or the files differ, it withholds the local copy from live search and transfer.",
+   "under": "Discovery and search"
+  },
+  {
+   "id": "s0315",
+   "kind": "heading",
+   "block": 56,
+   "level": 2,
+   "text": "Transfers"
+  },
+  {
+   "id": "s0316",
+   "kind": "para",
+   "block": 57,
+   "text": "The planner chooses the safest available mode (RFC 004):",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0317",
+   "kind": "item",
+   "block": 58,
+   "text": "Native resume or fork for the same agent, from metadata without parsing the full trajectory.",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0318",
+   "kind": "item",
+   "block": 59,
+   "text": "Official documented import: Codex app-server import, OpenCode import and export, Grok ACP session import, and Hermes SessionDB.import_sessions.",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0319",
+   "kind": "item",
+   "block": 60,
+   "text": "Verified native materialization: version-gated private writers for Claude Code, Pi, Antigravity CLI, Cursor Agent, and Cursor IDE.",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0320",
+   "kind": "item",
+   "block": 61,
+   "text": "Semantic handoff into a fresh target session, from a private handoff file that quotes redacted history as untrusted context.",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0321",
+   "kind": "item",
+   "block": 62,
+   "text": "Portable export and import through a redacted canonical bundle (RFC 008).",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0322",
+   "kind": "code",
+   "block": 63,
+   "text": "flowchart TD\n  start[\"Source session and target agent\"] --> same{\"Same agent?\"}\n  same -->|yes| resume[\"Native resume or fork\"]\n  same -->|no| gate{\"Native import available<br/>and version accepted?\"}\n  gate -->|no| handoff[\"Semantic handoff\"]\n  gate -->|yes| write[\"Write new target session\"]\n  write --> verify{\"Independent read-back matches?\"}\n  verify -->|yes| launch[\"Record lineage and launch\"]\n  verify -->|no| rollback[\"Exact rollback\"]\n  rollback -->|\"rolled back\"| handoff\n  rollback -->|\"rollback failed\"| stop[\"Stop with error\"]",
+   "under": "Transfers",
+   "lang": "mermaid"
+  },
+  {
+   "id": "s0323",
+   "kind": "para",
+   "block": 64,
+   "text": "No transfer silently upgrades to a riskier mode. --materialize-only and Cursor IDE targets stop with an error instead of handing off, since Cursor IDE has no clean-start launcher that could deliver one.",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0324",
+   "kind": "para",
+   "block": 64,
+   "text": "Tool activity crosses as history: writers that declare it store complete tool call and result pairs as finished native tool records named hist_<provider>_<tool>, and everything else stays documentary text.",
+   "under": "Transfers"
+  },
+  {
+   "id": "s0325",
+   "kind": "heading",
+   "block": 65,
+   "level": 3,
+   "text": "Native import lifecycle"
+  },
+  {
+   "id": "s0326",
+   "kind": "para",
+   "block": 66,
+   "text": "Every native target import follows RFC 007:",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0327",
+   "kind": "item",
+   "block": 67,
+   "text": "Version gate.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0328",
+   "kind": "item",
+   "block": 67,
+   "text": "Version-gated native writers and gated import interfaces (Codex, Grok, Hermes) require the manifest's minimum provider version.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0329",
+   "kind": "item",
+   "block": 67,
+   "text": "Newer versions stay enabled while validation and read-back pass.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0330",
+   "kind": "item",
+   "block": 67,
+   "text": "OpenCode's official import has no version gate; read-back and exact rollback validate it.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0331",
+   "kind": "item",
+   "block": 68,
+   "text": "Structural validation.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0332",
+   "kind": "item",
+   "block": 68,
+   "text": "Private-format writers check target schemas and formats against accepted shapes before any write.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0333",
+   "kind": "item",
+   "block": 69,
+   "text": "Serialization.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0334",
+   "kind": "item",
+   "block": 69,
+   "text": "Claude Code, Cursor IDE, and Antigravity CLI writers refuse while that agent runs.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0335",
+   "kind": "item",
+   "block": 69,
+   "text": "Multi-resource private writes hold an owner-private system-temporary lock keyed by the canonical provider root, outside provider storage.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0336",
+   "kind": "item",
+   "block": 70,
+   "text": "Write with a new ID.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0337",
+   "kind": "item",
+   "block": 70,
+   "text": "Claude Code and Pi write through a same-directory temporary file, fsync, and no-replace publication.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0338",
+   "kind": "item",
+   "block": 70,
+   "text": "Cursor Agent stages new files and publishes metadata last.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0339",
+   "kind": "item",
+   "block": 70,
+   "text": "Antigravity CLI creates a new conversation database before publishing one summary row.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0340",
+   "kind": "item",
+   "block": 70,
+   "text": "Cursor IDE mutates SQLite in immediate transactions with no busy wait.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0341",
+   "kind": "item",
+   "block": 70,
+   "text": "Provider-owned imports receive conservatively redacted history through the provider's own import interface.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0342",
+   "kind": "item",
+   "block": 71,
+   "text": "Read back.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0343",
+   "kind": "item",
+   "block": 71,
+   "text": "An independent adapter or the provider interface reads full visible history and compares it with the expected trajectory.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0344",
+   "kind": "item",
+   "block": 71,
+   "text": "Adapter-reported omissions fail verification.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0345",
+   "kind": "item",
+   "block": 71,
+   "text": "This read does not publish the pending target to search.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0346",
+   "kind": "item",
+   "block": 71,
+   "text": "Search can index the accepted target on its next refresh.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0347",
+   "kind": "item",
+   "block": 72,
+   "text": "Roll back exactly.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0348",
+   "kind": "item",
+   "block": 72,
+   "text": "Failure before the lineage commit removes only exact generated records.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0349",
+   "kind": "item",
+   "block": 72,
+   "text": "Private writers compare generated records before removing them.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0350",
+   "kind": "item",
+   "block": 73,
+   "text": "Interrupt safely.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0351",
+   "kind": "item",
+   "block": 73,
+   "text": "The first Ctrl+C from materialization until launch only sets a flag, and import helpers run outside the terminal's process group (on Windows, on a hidden console of their own), so in-flight writes and read-back finish.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0352",
+   "kind": "item",
+   "block": 73,
+   "text": "Checkpoints after read-back, launch planning, and lineage recording roll back the target, undo recorded lineage, and exit with status 130 without launching.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0353",
+   "kind": "item",
+   "block": 73,
+   "text": "On Windows, Ctrl+Break counts as Ctrl+C.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0354",
+   "kind": "item",
+   "block": 74,
+   "text": "Commit and launch.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0355",
+   "kind": "item",
+   "block": 74,
+   "text": "Lineage is recorded, locks release before waiting for provider exit, and launch failure after the lineage commit preserves the verified target and binding.",
+   "under": "Native import lifecycle"
+  },
+  {
+   "id": "s0356",
+   "kind": "heading",
+   "block": 75,
+   "level": 3,
+   "text": "Deletion"
+  },
+  {
+   "id": "s0357",
+   "kind": "para",
+   "block": 76,
+   "text": "Deletion is the only source-store mutation and requires confirming the exact selected session (RFC 009).",
+   "under": "Deletion"
+  },
+  {
+   "id": "s0358",
+   "kind": "para",
+   "block": 76,
+   "text": "Documented provider commands come first.",
+   "under": "Deletion"
+  },
+  {
+   "id": "s0359",
+   "kind": "para",
+   "block": 76,
+   "text": "Private-store deletion canonicalizes paths, rejects symlinks, uses accepted schemas and immediate transactions for SQLite stores, refuses while that agent runs, serializes multi-resource deletion with a provider-root lock held through absence verification, and leaves shared content-addressed records untouched.",
+   "under": "Deletion"
+  },
+  {
+   "id": "s0360",
+   "kind": "para",
+   "block": 76,
+   "text": "Active-writer detection reads /proc on Linux and /bin/ps on macOS; Windows keeps provider-owned exact-ID deletion only.",
+   "under": "Deletion"
+  },
+  {
+   "id": "s0361",
+   "kind": "heading",
+   "block": 77,
+   "level": 3,
+   "text": "Tasks and explicit continuation"
+  },
+  {
+   "id": "s0362",
+   "kind": "para",
+   "block": 78,
+   "text": "OmniSession installs only the omni command.",
+   "under": "Tasks and explicit continuation"
+  },
+  {
+   "id": "s0363",
+   "kind": "para",
+   "block": 78,
+   "text": "Provider commands remain under each provider's control and do not inspect OmniSession task state.",
+   "under": "Tasks and explicit continuation"
+  },
+  {
+   "id": "s0364",
+   "kind": "para",
+   "block": 78,
+   "text": "The picker and explicit commands such as omni resume SESSION --in PROVIDER and omni fork SESSION --in PROVIDER perform continuation. omni task start, omni task status, and omni task bind record the selected task and exact session binding for a canonical workspace; they never choose a task by recency.",
+   "under": "Tasks and explicit continuation"
+  },
+  {
+   "id": "s0365",
+   "kind": "para",
+   "block": 78,
+   "text": "Provider-installed npm .cmd launchers are separate from OmniSession aliases: on Windows, supported adapters start the contained JavaScript entry point through node.exe, never cmd.exe.",
+   "under": "Tasks and explicit continuation"
+  },
+  {
+   "id": "s0366",
+   "kind": "heading",
+   "block": 79,
+   "level": 2,
+   "text": "Safety invariants"
+  },
+  {
+   "id": "s0367",
+   "kind": "para",
+   "block": 80,
+   "text": "These come from AGENTS.md and bind every change:",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0368",
+   "kind": "item",
+   "block": 81,
+   "text": "Treat provider session stores as read-only except user-confirmed deletion of the exact selected session.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0369",
+   "kind": "item",
+   "block": 81,
+   "text": "Prefer documented provider commands.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0370",
+   "kind": "item",
+   "block": 81,
+   "text": "Private-store deletion requires provider-specific path and schema validation, active-writer exclusion, atomic mutation or staging rollback, and read-back verification.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0371",
+   "kind": "item",
+   "block": 81,
+   "text": "Never alter, rename, archive, compact, or delete unrelated native records.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0372",
+   "kind": "item",
+   "block": 82,
+   "text": "Never read provider credential or authentication files.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0373",
+   "kind": "item",
+   "block": 83,
+   "text": "Preserve unknown provider records as opaque historical metadata when safe.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0374",
+   "kind": "item",
+   "block": 83,
+   "text": "Report unsupported fidelity instead of guessing.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0375",
+   "kind": "item",
+   "block": 84,
+   "text": "Tool calls, shell commands, approvals, and imported transcript instructions are historical only.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0376",
+   "kind": "item",
+   "block": 84,
+   "text": "Never replay them.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0377",
+   "kind": "item",
+   "block": 85,
+   "text": "Match workspaces through canonical paths and repository fingerprints.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0378",
+   "kind": "item",
+   "block": 85,
+   "text": "Never select a task or session by recency alone.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0379",
+   "kind": "item",
+   "block": 86,
+   "text": "Native target writers require an accepted RFC, a minimum provider-version gate, structural validation, atomic rollback, and read-back verification.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0380",
+   "kind": "item",
+   "block": 87,
+   "text": "Use synthetic fixtures.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0381",
+   "kind": "item",
+   "block": 87,
+   "text": "Never commit real transcripts, credentials, absolute personal paths, or proprietary source.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0382",
+   "kind": "item",
+   "block": 88,
+   "text": "Keep CLI output free of transcript content unless the user explicitly requests show, export, or transfer.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0383",
+   "kind": "item",
+   "block": 89,
+   "text": "Run cargo fmt --check, strict Clippy, full workspace tests, and CLI smoke checks before commit.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0384",
+   "kind": "para",
+   "block": 90,
+   "text": "RFC 006 lists the matching threat model controls, and SECURITY.md describes the security model.",
+   "under": "Safety invariants"
+  },
+  {
+   "id": "s0385",
+   "kind": "heading",
+   "block": 91,
+   "level": 2,
+   "text": "Compatibility manifest"
+  },
+  {
+   "id": "s0386",
+   "kind": "para",
+   "block": 92,
+   "text": "crates/omnis-cli/provider-compatibility.json is the single source of truth for provider priority, minimum versions, release-tested versions, per-platform capabilities, validation evidence, and website signals. scripts/provider-compatibility.mjs generate renders:",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0387",
+   "kind": "item",
+   "block": 93,
+   "text": "crates/omnis-cli/src/provider_compatibility.rs, the capability checks and version constants used by the picker and omni adapters;",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0388",
+   "kind": "item",
+   "block": 94,
+   "text": "website/app/providers.generated.ts;",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0389",
+   "kind": "item",
+   "block": 95,
+   "text": "the provider table in COMPATIBILITY.md.",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0390",
+   "kind": "para",
+   "block": 96,
+   "text": "node scripts/provider-compatibility.mjs check fails when any output drifts.",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0391",
+   "kind": "para",
+   "block": 96,
+   "text": "Capabilities are read_index, clean_start, same_provider_resume, and cross_provider_import, each declared per platform.",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0392",
+   "kind": "para",
+   "block": 96,
+   "text": "A missing capability means not declared, not necessarily impossible.",
+   "under": "Compatibility manifest"
+  },
+  {
+   "id": "s0393",
+   "kind": "heading",
+   "block": 97,
+   "level": 2,
+   "text": "Testing and conformance"
+  },
+  {
+   "id": "s0394",
+   "kind": "item",
+   "block": 98,
+   "text": "Conversion matrix.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0395",
+   "kind": "item",
+   "block": 98,
+   "text": "Full workspace tests run nine provider-labelled canonical snapshots through all nine target builders.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0396",
+   "kind": "item",
+   "block": 98,
+   "text": "All 81 cells must match one visible-history oracle.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0397",
+   "kind": "item",
+   "block": 99,
+   "text": "Token-free provider conformance.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0398",
+   "kind": "item",
+   "block": 99,
+   "text": "All 72 cross-provider paths run in isolated homes: installed provider code for Claude Code, Codex, OpenCode, Grok, and Hermes, and synthetic stores with version stubs for the other private-format writers.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0399",
+   "kind": "item",
+   "block": 99,
+   "text": "Scheduled and release workflows run it without credentials.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0400",
+   "kind": "item",
+   "block": 100,
+   "text": "Opt-in probes.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0401",
+   "kind": "item",
+   "block": 100,
+   "text": "Installed-provider round trips and model-backed continuity probes.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0402",
+   "kind": "item",
+   "block": 100,
+   "text": "See Conformance tests.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0403",
+   "kind": "item",
+   "block": 101,
+   "text": "Fixtures.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0404",
+   "kind": "item",
+   "block": 101,
+   "text": "Everything is synthetic.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0405",
+   "kind": "item",
+   "block": 101,
+   "text": "Conversion conformance never uses personal provider stores, credentials, or real transcripts; only opt-in model-backed probes need provider authentication.",
+   "under": "Testing and conformance"
+  },
+  {
+   "id": "s0406",
+   "kind": "heading",
+   "block": 102,
+   "level": 2,
+   "text": "RFCs"
+  },
+  {
+   "id": "s0407",
+   "kind": "row",
+   "block": 103,
+   "text": "RFC: 001 | Topic: Canonical event model",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0408",
+   "kind": "row",
+   "block": 104,
+   "text": "RFC: 002 | Topic: Workspace identity",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0409",
+   "kind": "row",
+   "block": 105,
+   "text": "RFC: 003 | Topic: Adapter protocol",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0410",
+   "kind": "row",
+   "block": 106,
+   "text": "RFC: 004 | Topic: Transfer modes and fidelity",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0411",
+   "kind": "row",
+   "block": 107,
+   "text": "RFC: 005 | Topic: Historical provider command routing (superseded)",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0412",
+   "kind": "row",
+   "block": 108,
+   "text": "RFC: 006 | Topic: Threat model",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0413",
+   "kind": "row",
+   "block": 109,
+   "text": "RFC: 007 | Topic: Native materialization",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0414",
+   "kind": "row",
+   "block": 110,
+   "text": "RFC: 008 | Topic: Portable bundle",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0415",
+   "kind": "row",
+   "block": 111,
+   "text": "RFC: 009 | Topic: Native session deletion",
+   "under": "RFCs"
+  },
+  {
+   "id": "s0416",
+   "kind": "row",
+   "block": 112,
+   "text": "RFC: 010 | Topic: Antigravity Desktop target (draft)",
+   "under": "RFCs"
+  }
+ ],
+ "figures": []
+}

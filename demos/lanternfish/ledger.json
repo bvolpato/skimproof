@@ -1,0 +1,419 @@
+{
+ "title": "Lanternfish: routing harbor sensor data by tide",
+ "reader": "An engineer who decides whether to try this routing method.",
+ "budget_words": 130,
+ "units": [
+  {
+   "id": "u01",
+   "tier": "must",
+   "type": "context",
+   "text": "The Lanternfish article is fiction, written to test skimproof.",
+   "anchors": [
+    {
+     "s": "s0004",
+     "quote": "This article is fiction, written to test skimproof."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u02",
+   "tier": "must",
+   "type": "claim",
+   "text": "In a 12-week trial on 36 buoys in one harbor, Lanternfish cut median message delay from 48 to 9 minutes.",
+   "anchors": [
+    {
+     "s": "s0002",
+     "quote": "Lanternfish cut median message delay from 48 minutes to 9 minutes across a 12-week trial in one harbor."
+    },
+    {
+     "s": "s0017",
+     "quote": "We ran Lanternfish on 36 buoys for 12 weeks and compared it with signal-strength routing on the same buoys in alternate weeks."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u03",
+   "tier": "must",
+   "type": "caveat",
+   "text": "The authors do not recommend Lanternfish for safety alerts.",
+   "anchors": [
+    {
+     "s": "s0031",
+     "quote": "We do not recommend it for safety alerts."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u02"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u04",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "Each buoy stores a tide table and chooses a relay from the predicted tide, not from the last known signal strength.",
+   "anchors": [
+    {
+     "s": "s0003",
+     "quote": "It does this by choosing a relay buoy from the predicted tide, not from the last known signal strength."
+    },
+    {
+     "s": "s0009",
+     "quote": "Each buoy stores a tide table and a small map of line-of-sight windows."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u05",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "The buoy sends to the neighbor with the earliest expected delivery, which can be later than the earliest window.",
+   "anchors": [
+    {
+     "s": "s0010",
+     "quote": "When it has a message, it looks up the next window to each neighbor."
+    },
+    {
+     "s": "s0011",
+     "quote": "It sends to the neighbor with the earliest expected delivery, which can be later than the earliest window."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u04"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u06",
+   "tier": "should",
+   "type": "example",
+   "text": "The lookup code scores each neighbor by its next window plus twice its backlog.",
+   "anchors": [
+    {
+     "s": "s0015",
+     "quote": "def next_hop(buoy, now):\n    best = None\n    for n in buoy.neighbors:\n        eta = window(buoy, n, now) + n.backlog * 2\n        if best is None or eta < best[0]:\n            best = (eta, n)\n    return best[1]"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u05"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u07",
+   "tier": "should",
+   "type": "evidence",
+   "text": "In the relay animation, 38 of 40 messages are delivered at high tide and 2 expired at the breakwater.",
+   "anchors": [
+    {
+     "s": "s0013",
+     "quote": "Figure 1. Messages move from the outer buoys to shore over one tide."
+    },
+    {
+     "fig": "f02",
+     "layer": "svg",
+     "quote": "38 of 40 delivered"
+    },
+    {
+     "fig": "f02",
+     "layer": "svg",
+     "quote": "high tide"
+    },
+    {
+     "fig": "f02",
+     "layer": "svg",
+     "quote": "2 messages expired at the breakwater"
+    }
+   ],
+   "supports": [
+    "u05"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f02"
+   ]
+  },
+  {
+   "id": "u08",
+   "tier": "must",
+   "type": "evidence",
+   "text": "Compared with signal-strength routing on the same buoys in alternate weeks, delivery within one hour rose from 61% to at least 93% in every week.",
+   "anchors": [
+    {
+     "s": "s0017",
+     "quote": "We ran Lanternfish on 36 buoys for 12 weeks and compared it with signal-strength routing on the same buoys in alternate weeks."
+    },
+    {
+     "s": "s0019",
+     "quote": "Delivery within one hour rose from 61% to at least 93% in every week."
+    }
+   ],
+   "supports": [
+    "u02"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u09",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Battery use rose by about 4% with Lanternfish, from 5.0% to 5.2% per day.",
+   "anchors": [
+    {
+     "s": "s0020",
+     "quote": "Battery use rose by about 4%."
+    },
+    {
+     "s": "s0024",
+     "quote": "Routing: Signal strength | Delivered in 1 h: 61% | Battery per day: 5.0%"
+    },
+    {
+     "s": "s0025",
+     "quote": "Routing: Lanternfish | Delivered in 1 h: 93% | Battery per day: 5.2%"
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u02"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u10",
+   "tier": "should",
+   "type": "evidence",
+   "text": "The outer zone, 11 buoys, improved most: median delay was 96 minutes with signal routing and 15 with tide routing.",
+   "anchors": [
+    {
+     "s": "s0023",
+     "quote": "The outer zone improved most, because it depends on relays."
+    },
+    {
+     "fig": "f03",
+     "layer": "ocr:rapidocr",
+     "quote": "Median delay by zone (minutes)"
+    },
+    {
+     "fig": "f03",
+     "layer": "ocr:rapidocr",
+     "quote": "96 signal"
+    },
+    {
+     "fig": "f03",
+     "layer": "ocr:rapidocr",
+     "quote": "Outer (11 buoys)"
+    },
+    {
+     "fig": "f03",
+     "layer": "ocr:rapidocr",
+     "quote": "15 tide"
+    }
+   ],
+   "supports": [
+    "u02"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f03"
+   ]
+  },
+  {
+   "id": "u11",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Lanternfish was not tested in storm surge, when the tide table is wrong.",
+   "anchors": [
+    {
+     "s": "s0028",
+     "quote": "We have not tested storm surge, when the tide table is wrong."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u02"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u12",
+   "tier": "must",
+   "type": "caveat",
+   "text": "The trial covers a single harbor with a 3-meter tidal range, and the authors tried only one radio.",
+   "anchors": [
+    {
+     "s": "s0027",
+     "quote": "The trial covers a single harbor with a 3-meter tidal range."
+    },
+    {
+     "s": "s0030",
+     "quote": "The design should work with any radio that has a stable range, but we tried only one."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u02"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u13",
+   "tier": "must",
+   "type": "caveat",
+   "text": "In week 7 a table refresh failed, and delay rose to 70 minutes until the authors noticed.",
+   "anchors": [
+    {
+     "s": "s0029",
+     "quote": "In week 7 a table refresh failed, and delay rose to 70 minutes until we noticed."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u02",
+    "u08"
+   ],
+   "depends": [],
+   "contradicts": [
+    "u08"
+   ],
+   "shows": []
+  },
+  {
+   "id": "u14",
+   "tier": "must",
+   "type": "action",
+   "text": "To try Lanternfish, load the simulator with your own tide table before you buy hardware.",
+   "anchors": [
+    {
+     "s": "s0033",
+     "quote": "To try it, load the simulator with your own tide table before you buy hardware."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  }
+ ],
+ "writeoffs": [
+  {
+   "ids": [
+    "s0005-s0007"
+   ],
+   "reason": "detail: why signal strength fails at low tide"
+  },
+  {
+   "ids": [
+    "s0012"
+   ],
+   "reason": "detail: where and how often the table is computed"
+  },
+  {
+   "ids": [
+    "s0014"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0018"
+   ],
+   "reason": "duplicate:s0002"
+  },
+  {
+   "ids": [
+    "s0021"
+   ],
+   "reason": "caption"
+  },
+  {
+   "ids": [
+    "s0022"
+   ],
+   "reason": "restates:u10"
+  },
+  {
+   "ids": [
+    "s0032"
+   ],
+   "reason": "detail: license of the kit and the simulator"
+  }
+ ],
+ "figures": [
+  {
+   "id": "f01",
+   "role": "decorative",
+   "use": "drop",
+   "reason": "Plain color gradient with no text or data.",
+   "links": []
+  },
+  {
+   "id": "f02",
+   "role": "evidence",
+   "use": "inline",
+   "reason": "Only source of the delivered and expired counts. Frame 2 is the end state: the SVG shows it for the last quarter of the loop.",
+   "links": [
+    "u07",
+    "u05"
+   ]
+  },
+  {
+   "id": "f03",
+   "role": "evidence",
+   "use": "inline",
+   "reason": "Only source of the zone values and the direct evidence for the uneven gain.",
+   "links": [
+    "u10",
+    "u02"
+   ]
+  }
+ ],
+ "conflicts": [
+  {
+   "note": "The text says at least 93% of messages arrived within one hour in every week (s0019). In week 7 delay rose to 70 minutes after a failed table refresh (s0029). The source does not reconcile the two."
+  },
+  {
+   "note": "The text says at least 93% in every week (s0019). The table gives one value, 93%, with no bound (s0025)."
+  },
+  {
+   "note": "The caption of the delay chart says before and after (s0021). The trial compared the two methods in alternate weeks (s0017)."
+  }
+ ]
+}
