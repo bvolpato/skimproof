@@ -38,10 +38,10 @@
       </div>
       <div class="cmd"><pre data-panel="claude">claude plugin marketplace add bvolpato/skimproof
 claude plugin install skimproof@skimproof</pre><pre data-panel="agent" hidden>git clone https://github.com/bvolpato/skimproof
-cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.2.1" \
+cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.3.0" \
   skimproof ingest https://example.com/article -o article.skim</pre><button class="copy" type="button">Copy</button></div>
     </div>
-    <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file.</p>
+    <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file. Several links become one brief.</p>
   </div>
   <figure class="map">
     <svg viewBox="0 0 520 470" role="img" aria-label="Each bar is one sentence of a technical document. A skimmer flies along the lines and marks the sentences that the brief rests on."></svg>

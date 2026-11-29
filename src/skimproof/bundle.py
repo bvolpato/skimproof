@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 from .text import FIGURE_URL, Block, norm, split_sentences
 
@@ -69,6 +70,49 @@ def build(meta: dict, blocks: list[Block], figures: list[dict]) -> dict:
     return {"meta": meta, "sentences": sentences, "figures": figures}
 
 
+def doc_name(target: str, src: dict) -> str:
+    """A short name for a document: its file name, or the title of a page that has none."""
+    last = unquote(re.sub(r"[?#].*$", "", target).rstrip("/").rsplit("/", 1)[-1])
+    return last if re.search(r"\.\w{1,5}$", last) or len(last) > 3 else (src["meta"].get("title") or target)[:40]
+
+
+def merge(parts: list[tuple[str, str, dict]]) -> dict:
+    """Put several captured documents in one bundle. IDs are unique, and each sentence and figure keeps its document."""
+    sentences: list[dict] = []
+    figures: list[dict] = []
+    docs: list[dict] = []
+    names: dict[str, int] = {}
+    block = 0
+    for sub, target, src in parts:
+        name = doc_name(target, src)
+        names[name] = names.get(name, 0) + 1
+        if names[name] > 1:
+            name = f"{name} ({names[name]})"
+        new: dict[str, str] = {}
+        for s in src["sentences"]:
+            new[s["id"]] = f"s{len(sentences) + 1:04d}"
+            sentences.append({**s, "id": new[s["id"]], "block": s["block"] + block, "doc": sub})
+        block = max((s["block"] for s in sentences), default=0) + 1
+        first = new.get(src["sentences"][0]["id"], "") if src["sentences"] else ""
+        for f in src["figures"]:
+            g = {**f, "id": f"f{len(figures) + 1:02d}", "doc": sub, "after": new.get(f["after"], first)}
+            for k in ("view",):
+                if g.get(k):
+                    g[k] = f"{sub}/{g[k]}"
+            if g.get("frames"):
+                g["frames"] = [f"{sub}/{x}" for x in g["frames"]]
+            if (g.get("native") or {}).get("path"):
+                g["native"] = {**g["native"], "path": f"{sub}/{g['native']['path']}"}
+            g["links"] = [{**x, "s": new[x["s"]]} for x in f.get("links", []) if x["s"] in new]
+            figures.append(g)
+        m = src["meta"]
+        docs.append({"id": sub, "name": name, "title": m.get("title", ""), "url": m.get("url", ""), "path": m.get("path", ""), "words": m["words"], "kind": m["kind"], "extractor": m.get("extractor", ""), "figures": len(src["figures"])})
+    first_meta = parts[0][2]["meta"]
+    meta = {"title": f"{len(docs)} documents", "url": "", "path": "", "lang": first_meta.get("lang", ""), "kind": "set", "docs": docs, "words": sum(x["words"] for x in docs), "ocr": first_meta.get("ocr", []),
+            "schema": SCHEMA, "captured": first_meta["captured"], "extractor": "", "duplicate_blocks_dropped": sum(p[2]["meta"]["duplicate_blocks_dropped"] for p in parts)}
+    return {"meta": meta, "sentences": sentences, "figures": figures}
+
+
 def figure_text(f: dict) -> dict[str, str]:
     """Every text layer of a figure, by provenance. These are the layers that anchors can quote."""
     layers = f.get("layers", {})
@@ -81,7 +125,11 @@ def figure_text(f: dict) -> dict[str, str]:
 def to_agent_markdown(src: dict) -> str:
     """The reading copy for agents: IDs inline, figures in place and in native image form."""
     m = src["meta"]
-    out = [f"# {m.get('title') or 'Source'}", "", f"Source: {m.get('url') or m.get('path')}", ""]
+    docs = {x["id"]: x for x in m.get("docs", [])}
+    if docs:
+        out = ["# " + m["title"], "", *(f"- {x['id']}: {x['name']}, {x['words']} words. {x['url'] or x['path']}" for x in docs.values()), ""]
+    else:
+        out = [f"# {m.get('title') or 'Source'}", "", f"Source: {m.get('url') or m.get('path')}", ""]
     after: dict[str, list[dict]] = {}
     for f in src["figures"]:
         after.setdefault(f["after"], []).append(f)
@@ -106,7 +154,11 @@ def to_agent_markdown(src: dict) -> str:
     for f in after.get("", []):
         emit(f)
     last = None
+    doc = None
     for s in src["sentences"]:
+        if docs and s["doc"] != doc:
+            doc = s["doc"]
+            out += ["", "---", "", f"# Document {doc}: {docs[doc]['name']}", ""]
         if s["block"] != last:
             out.append("")
             last = s["block"]

@@ -122,7 +122,8 @@ def context(units: dict | list[dict], src: dict, width: int = 2) -> str:
         for a in u.get("anchors", []):
             if a.get("s") in by:
                 i = order.index(a["s"])
-                keep.update(order[max(0, i - width) : i + width + 1])
+                # Never across documents: the neighbor of a first sentence is not the last one of another text.
+                keep.update(x for x in order[max(0, i - width) : i + width + 1] if by[x].get("doc") == by[a["s"]].get("doc"))
     return " ".join(by[k]["text"] for k in order if k in keep)
 
 
@@ -426,6 +427,9 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
     words = sum(len(b["text"].split()) for b in body)
     if words and sum(len(x.split()) for x in bold) > 0.15 * words:
         warn("emphasis", "brief", "more than 15% of the words are bold, so nothing stands out")
+    for b in body:
+        if len(re.findall(r"\*\*", b.get("rich", ""))) % 2:
+            warn("emphasis", f"line {b['line']}", "a ** has no partner, so it shows as text")
     for x in bold:
         if len(x.split()) > 10:
             warn("emphasis", "brief", f"bold a few key words, not a clause: {x[:60]!r}")
@@ -455,7 +459,7 @@ def todo(d: Path) -> list[tuple[float, str, str, str]]:
         num = bool(_nums(t))
         score = 2.0 * limit + 1.0 * qual + 1.0 * num + (0.5 if i > len(order) * 2 / 3 else 0) + (0.5 if s["kind"] == "row" else 0)
         why = ", ".join(x for x, y in (("limit", limit), ("qualifier", qual), ("number", num), ("last third", i > len(order) * 2 / 3)) if y)
-        out.append((score, s["id"], why, t))
+        out.append((score, s["id"], (s["doc"] + " " if s.get("doc") else "") + why, t))
     return sorted(out, key=lambda x: (-x[0], x[1]))
 
 
@@ -496,6 +500,9 @@ def stats(d: Path) -> dict:
         anch = {a["s"] for u in L["units"] for a in u.get("anchors", []) if a.get("s")}
         third = max(1, len(order) // 3)
         out["units"] = {t: sum(u.get("tier") == t for u in L["units"]) for t in TIERS}
+        for x in src["meta"].get("docs", []):
+            ids = [s["id"] for s in src["sentences"] if s["kind"] in PROSE and s["doc"] == x["id"]]
+            out.setdefault("kept_sentence_share_by_document", {})[x["name"]] = round(sum(i in anch for i in ids) / max(1, len(ids)), 2)
         out["kept_sentence_share_by_third"] = [round(sum(s in anch for s in part) / max(1, len(part)), 2) for part in (order[:third], order[third : 2 * third], order[2 * third :])]
         out["writeoffs"] = {}
         for w in L.get("writeoffs", []):

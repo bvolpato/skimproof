@@ -12,8 +12,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="skimproof", description="Skim the text. Keep the proof.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("ingest", help="capture a URL, HTML, Markdown, or PDF file into a bundle")
-    a.add_argument("target")
+    a = sub.add_parser("ingest", help="capture one or more URLs, HTML, Markdown, or PDF files into one bundle")
+    a.add_argument("target", nargs="+")
     a.add_argument("-o", "--out", required=True, type=Path)
     a.add_argument("--no-ocr", action="store_true")
     a.add_argument("--storage-state", help="Playwright storage state file for signed-in pages")
@@ -33,7 +33,10 @@ def main(argv: list[str] | None = None) -> int:
 
         src = ingest(ns.target, ns.out, run_ocr=not ns.no_ocr, storage_state=ns.storage_state, force=ns.force)
         m = src["meta"]
-        print(f"{ns.out}: {m['words']} words, {len(src['sentences'])} sentences, {len(src['figures'])} figures ({m['extractor']}; OCR: {', '.join(m['ocr']) or 'none'})")
+        how = f"{len(m['docs'])} documents" if m.get("docs") else m["extractor"]
+        print(f"{ns.out}: {m['words']} words, {len(src['sentences'])} sentences, {len(src['figures'])} figures ({how}; OCR: {', '.join(m['ocr']) or 'none'})")
+        for x in m.get("docs", []):
+            print(f"  {x['id']} {x['name']}: {x['words']} words, {x['figures']} figures ({x['extractor']})")
         for f in src["figures"]:
             print(f"  {f['id']} {f['kind']:<14} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}")
         print(f"Next: `skimproof figures {ns.out}`. Look at the images before you read {ns.out / 'source.md'}.")

@@ -41,7 +41,7 @@ So a skimproof brief is as complete and as accurate as a careful fresh review, a
 ## Install
 
 ```bash
-uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.2.1" skimproof --help
+uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.3.0" skimproof --help
 uvx playwright install chromium-headless-shell   # one time
 ```
 
@@ -55,7 +55,7 @@ claude plugin marketplace add bvolpato/skimproof && claude plugin install skimpr
 git clone https://github.com/bvolpato/skimproof && cp -R skimproof/skills/skimproof ~/.agents/skills/
 ```
 
-Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown file, or a PDF.
+Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown file, or a PDF. Give several to get one brief of all of them.
 
 ## How it works
 
@@ -71,7 +71,7 @@ Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown
 
 | Command | Use |
 |---|---|
-| `skimproof ingest <url or file> -o B` | Capture into a bundle |
+| `skimproof ingest <url or file> ... -o B` | Capture one or more documents into a bundle |
 | `skimproof figures B` | List figure images, with no text |
 | `skimproof check B --stage ledger\|brief\|final` | Run the checks |
 | `skimproof todo B` | Uncovered source sentences, riskiest first |

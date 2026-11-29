@@ -177,3 +177,8 @@ def test_a_sentence_is_used_or_left_out_not_both():
 
 def test_numbered_bullets_are_not_numbers():
     assert parse_brief("## A\n1. First point. [u01]\n")[-1]["text"] == "First point."
+
+
+def test_unbalanced_bold_is_a_warning():
+    stray = BRIEF.replace("48 to 9 minutes", "48 to 9** minutes")
+    assert any("no partner" in str(i) for i in check_brief(parse_brief(stray), LEDGER, SRC))

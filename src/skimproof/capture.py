@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlparse
 
 from . import figures as F
 from . import links, ocr
-from .bundle import build, save
+from .bundle import build, merge, save
 from .text import FIGURE_URL, Block, parse_markdown
 
 SEEK = (0.5, 0.75, 0.9, 0.97)
@@ -34,13 +34,31 @@ def browser():
             b.close()
 
 
-def ingest(target: str, out: Path, *, run_ocr: bool = True, storage_state: str | None = None, force: bool = False) -> dict:
+def ingest(targets: str | list[str], out: Path, *, run_ocr: bool = True, storage_state: str | None = None, force: bool = False) -> dict:
+    """Capture one or more documents into one bundle."""
+    targets = [targets] if isinstance(targets, str) else targets
     if out.exists() and any(out.iterdir()):
-        ours = {"source.json", "source.md", "figures", "ledger.json", "brief.md", "pairs.md", "verify.json", "brief.html"}
-        if not force or {x.name for x in out.iterdir()} - ours:
+        ours = {"source.json", "source.md", "figures", "ledger.json", "draft.md", "brief.md", "pairs.md", "verify.json", "brief.html", "blind.json"}
+        # A folder such as d1 is ours only in a bundle.
+        parts_of = [x for x in out.iterdir() if (out / "source.json").exists() and re.fullmatch(r"d\d+", x.name)]
+        if not force or {x.name for x in out.iterdir()} - ours - {x.name for x in parts_of}:
             raise SystemExit(f"{out} is not empty. Choose a new directory, or pass --force to replace a bundle.")
-        shutil.rmtree(out / "figures", ignore_errors=True)
+        for old in [out / "figures", *parts_of]:
+            shutil.rmtree(old, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
+    if len(targets) == 1:
+        src = _one(targets[0], out, run_ocr, storage_state)
+    else:
+        parts = []
+        for n, t in enumerate(targets, 1):
+            (out / f"d{n}").mkdir(exist_ok=True)
+            parts.append((f"d{n}", t, _one(t, out / f"d{n}", run_ocr, storage_state)))
+        src = merge(parts)
+    save(out, src)
+    return src
+
+
+def _one(target: str, out: Path, run_ocr: bool, storage_state: str | None) -> dict:
     path = Path(target).expanduser()
     if re.match(r"https?://", target):
         src = _web(target, out, storage_state)
@@ -68,7 +86,6 @@ def ingest(target: str, out: Path, *, run_ocr: bool = True, storage_state: str |
                 f["ocr_disagreement"] = bad
     src["meta"]["ocr"] = ocr.available() if run_ocr else []
     links.annotate(src)
-    save(out, src)
     return src
 
 
@@ -115,15 +132,20 @@ def _web(url: str, out: Path, storage_state: str | None) -> dict:
     return build(meta, blocks, figs)
 
 
+def _prose(md: str) -> int:
+    """Words that a brief can cite sentence by sentence. A page inside one code block has none."""
+    return sum(len(b.text.split()) for b in parse_markdown(md) if b.kind in ("para", "item", "quote", "row"))
+
+
 def _choose(got: dict, ids: list[str]) -> tuple[str, str]:
-    """Use the site extractor only if it kept the text and the figures that the page shows."""
+    """Use the site extractor only if it kept the prose and the figures that the page shows."""
     g, s = got["generic"], got["site"]
     if s:
         kept = sum(FIGURE_URL + i in s for i in ids)
         have = sum(FIGURE_URL + i in g for i in ids)
-        if len(s.split()) >= 0.6 * len(g.split()) and kept >= have:
+        if _prose(s) >= 0.6 * _prose(g) and kept >= have:
             return s, f"copy-as-markdown: {got['name']}"
-    return g, "copy-as-markdown: generic" + (f" (site extractor {got['name']} lost text or figures)" if got["name"] else "")
+    return g, "copy-as-markdown: generic" + (f" (site extractor {got['name']} lost prose or figures)" if got["name"] else "")
 
 
 def _attach_captions(blocks: list[Block], figs: list[dict]) -> None:

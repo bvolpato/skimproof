@@ -40,3 +40,12 @@ def test_figures_keep_native_bytes_and_the_end_state(src):
 def test_bundle_has_no_local_paths(src):
     _, out = src
     assert str(Path.home()) not in (out / "source.json").read_text()
+
+
+def test_a_site_extractor_that_returns_one_code_block_is_rejected():
+    from skimproof.capture import _choose
+
+    prose = "# T\n\n" + "This sentence is prose that a brief can cite. " * 20
+    fenced = "# file.md\n\n```markdown\n" + prose + "\n```\n"
+    assert _choose({"generic": prose, "site": fenced, "name": "GitHub"}, [])[0] == prose
+    assert _choose({"generic": prose, "site": prose + "More.", "name": "X"}, [])[0] == prose + "More."

@@ -49,6 +49,7 @@ TAGS = {
     "caveat": ("Keep in mind", "Something the source does not do, does not support, or has not tested, or a condition that it sets"),
     "conflict": ("Source contradicts itself", "Two places in the source do not agree"),
 }
+ACROSS = ("Documents disagree", "Two of the documents do not agree")
 
 
 def _rich(text: str) -> str:
@@ -69,17 +70,36 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     url = src["meta"].get("url") or ""
     e = html.escape
     prose = [s for s in src["sentences"] if s["kind"] in PROSE]
-    number = {s["id"]: i for i, s in enumerate(prose, 1)}
+    docs = {x["id"]: x for x in src["meta"].get("docs", [])}
+    # A sentence number counts inside its own document.
+    number: dict[str, int] = {}
+    size: dict[str, int] = {}
+    for s in prose:
+        k = s.get("doc", "")
+        size[k] = size.get(k, 0) + 1
+        number[s["id"]] = size[k]
+    doc_of = {s["id"]: s.get("doc", "") for s in src["sentences"]}
     verdicts: dict[int, dict] = {}
     if (d / "verify.json").exists():
         v = {x["key"]: x for x in json.loads((d / "verify.json").read_text(encoding="utf-8"))}
         verdicts = {x["line"]: v[x["key"]] for x in _items(brief, L, src) if x["key"] in v}
 
+    def fragment(text: str) -> str:
+        # A bare hyphen ends a prefix in a text fragment, so "--enable-pci" needs %2D.
+        return quote(" ".join(text.split()[:8]), safe="").replace("-", "%2D")
+
+    def source_of(a: dict) -> str:
+        return doc_of.get(a["s"], "") if a.get("s") else (figs.get(a.get("fig", "")) or {}).get("doc", "")
+
     def where(a: dict) -> str:
         if a.get("s"):
             label = f"sentence {number[a['s']]}" if a["s"] in number else "the original"
-            if url.startswith("http"):
-                return f'<a href="{e(url)}#:~:text={quote(" ".join(a["quote"].split()[:8]))}">{label}</a>'
+            base = url
+            if docs:
+                x = docs[doc_of[a["s"]]]
+                label, base = f"{e(x['name'])}, {label}", x["url"]
+            if base.startswith("http"):
+                return f'<a href="{e(base)}#:~:text={fragment(a["quote"])}">{label}</a>'
             return f"<span>{label}</span>"
         layer = {"svg": "drawn text", "caption": "caption", "alt": "alt text", "vision": "read from the image"}.get(a.get("layer", ""), "text in the image")
         return f"<span>figure, {layer}</span>"
@@ -103,7 +123,10 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             ids = list(dict.fromkeys(a["s"] for u in cs for a in u.get("anchors", []) if a.get("s")))
             used.update(ids)
             kind = next((t for t in TAGS if any(u["type"] == t for u in cs)), "")
-            tag = f'<span class="tag" title="{TAGS[kind][1]}">{TAGS[kind][0]}</span> ' if kind else ""
+            name, tip = TAGS.get(kind, ("", ""))
+            if kind == "conflict" and len({source_of(a) for u in cs if u["type"] == "conflict" for a in u.get("anchors", [])}) > 1:
+                name, tip = ACROSS
+            tag = f'<span class="tag" title="{tip}">{name}</span> ' if kind else ""
             rows = "".join(f"<p><q>{e(a.get('quote', ''))}</q> {where(a)}</p>" for u in cs for a in u.get("anchors", []))
             rows += "".join(f"<p>{e(u['derived']['expr'])} = {e(str(u['derived']['value']))}</p>" for u in cs if u.get("type") == "derived")
             v = verdicts.get(b["line"])
@@ -139,7 +162,18 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             return "kept in the notes, not in the brief"
         return name if not note or note in units or note in number else f"{name}: {note}"
 
-    strip = "".join(f'<i class="{"k" if s["id"] in used else ""}" data-s="{s["id"]}"></i>' for s in prose)
+    def ticks(k: str) -> str:
+        return "".join(f'<i class="{"k" if s["id"] in used else ""}" data-s="{s["id"]}"></i>' for s in prose if s.get("doc", "") == k)
+
+    def one_strip(k: str, name: str) -> str:
+        label = f"Sentences of {name}. Use the arrow keys to read them."
+        return f'<div class="strip" tabindex="0" role="slider" aria-label="{e(label)}" aria-valuemin="1" aria-valuemax="{size[k]}" aria-valuenow="1" data-doc="{e(name)}" style="--n:{size[k]}">{ticks(k)}</div>'
+
+    if docs:
+        longest = max(size.values())
+        strip = '<div class="rows">' + "".join(f'<span class="dn">{e(docs[k]["name"])}</span><div style="width:{max(12, 100 * size[k] / longest):.1f}%">{one_strip(k, docs[k]["name"])}</div>' for k in docs if k in size) + "</div>"
+    else:
+        strip = one_strip("", "the original")
     marks = {s["id"]: [number[s["id"]], (s["text"] if len(s["text"]) <= 260 else s["text"][:250].rsplit(" ", 1)[0] + "…"), "" if s["id"] in used else reason(s["id"])] for s in prose}
 
     groups: dict[str, list[tuple[str, str]]] = {}
@@ -156,7 +190,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             if note and note != last:
                 out.append(f'<p class="note">{e(note[0].upper() + note[1:])}</p>')
             last = note
-            out.append(f"<p><b>{number[sid]}</b> {e(text[sid])}</p>")
+            at = f"{e(docs[doc_of[sid]]['name'])} {number[sid]}" if docs else str(number[sid])
+            out.append(f"<p><b>{at}</b> {e(text[sid])}</p>")
         return "".join(out)
 
     cut = "".join(f"<details><summary>{e(CUT_NAMES.get(k, k))} <span>{len(v)}</span></summary>{lines(v)}</details>" for k, v in sorted(groups.items(), key=lambda x: -len(x[1])))
@@ -170,15 +205,19 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     n, w = brief_words(brief), src["meta"]["words"]
     kept = sum(s["id"] in used for s in prose)
     title = L.get("title") or src["meta"].get("title") or "Brief"
-    srcline = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>' if url.startswith("http") else e(Path(src["meta"].get("path", "")).name)
+    if docs:
+        srcline = "".join(f'<li><a href="{e(x["url"])}">{e(x["name"])}</a> {x["words"]:,} words</li>' if x["url"].startswith("http") else f'<li>{e(x["name"])} {x["words"]:,} words</li>' for x in docs.values())
+        srcline = f'<ul class="docs">{srcline}</ul>'
+    else:
+        srcline = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>' if url.startswith("http") else e(Path(src["meta"].get("path", "")).name)
     doc = f"""<!doctype html><html lang="{e(src['meta'].get('lang') or 'en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} | skimproof brief</title><style>{_asset('brief.css')}</style><main>
-<h1>{e(title)}</h1><p class="meta">{srcline}<br>{w:,} words to {n:,} ({n / max(1, w):.0%}). About {_minutes(w)} of text to {_minutes(n)}, at {WPM} words per minute.</p>
-<div class="map"><div class="mh"><b>The original, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept})</span><span class="key"><i></i>left out ({len(prose) - kept})</span></div>
-<div class="strip" tabindex="0" role="slider" aria-label="Sentences of the original. Use the arrow keys to read them." aria-valuemin="1" aria-valuemax="{len(prose)}" aria-valuenow="1">{strip}</div>
+<h1>{e(title)}</h1><div class="meta">{srcline}<p>{w:,} words to {n:,} ({n / max(1, w):.0%}). About {_minutes(w)} of text to {_minutes(n)}, at {WPM} words per minute.</p></div>
+<div class="map"><div class="mh"><b>{"The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept})</span><span class="key"><i></i>left out ({len(prose) - kept})</span></div>
+{strip}
 <p class="readout" aria-live="polite">Select a sentence in the brief to see where it comes from, or a mark above to read the original.</p></div>
 {''.join(body)}
-{f'<h2>Where the source disagrees with itself</h2><div class="cut">{conf}</div>' if conf else ''}
+{f'<h2>Where the {"documents disagree" if docs else "source disagrees with itself"}</h2><div class="cut">{conf}</div>' if conf else ''}
 <h2>What was left out</h2><div class="cut">{cut or '<p>Nothing.</p>'}</div>
 <footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each sentence rests on quotes from the original.</footer></main>
 <script type="application/json" id="marks">{json.dumps(marks, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script><script>{_asset('brief.js')}</script></html>"""

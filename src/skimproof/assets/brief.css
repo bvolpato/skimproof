@@ -11,7 +11,7 @@ a{color:var(--keep);text-underline-offset:.18em}.meta{color:var(--soft);font-siz
 strong{font-weight:680}code{font:.86em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--keep2);border-radius:4px;padding:.05em .3em}pre code{background:none;padding:0;font-size:1em}
 .map{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.9rem 1rem .8rem;font-size:.84rem}.mh{display:flex;flex-wrap:wrap;gap:.2rem 1.2rem;align-items:baseline;color:var(--soft)}.mh b{color:var(--ink);font-weight:620;margin-right:auto}
 .key i{display:inline-block;width:.75em;height:.75em;border-radius:2px;background:var(--off);margin-right:.4em}.key i.k{background:var(--keep)}
-.strip{display:flex;gap:1px;height:34px;align-items:center;margin:.5rem 0 .4rem;cursor:pointer;touch-action:none}.strip i{flex:1 1 0;min-width:0;height:18px;border-radius:1.5px;background:var(--off);transition:height .12s,opacity .12s}.strip i.k{background:var(--keep)}
+.strip{display:flex;gap:clamp(0px,calc(60px / var(--n,60)),1px);height:34px;align-items:center;margin:.5rem 0 .4rem;cursor:pointer;touch-action:none}.strip i{flex:1 1 0;min-width:0;height:18px;border-radius:1.5px;background:var(--off);transition:height .12s,opacity .12s}.strip i.k{background:var(--keep)}
 .strip.sel i{opacity:.35}.strip.sel i.on{opacity:1;height:34px;background:var(--ink)}
 .readout{margin:0;min-height:3.1em;color:var(--soft);line-height:1.5}.readout b{color:var(--ink);font-weight:620}.readout q{color:var(--ink)}
 details.s{margin:.5rem 0}details.s>summary{list-style:none;cursor:pointer;padding:.1rem .5rem .1rem .7rem;margin-left:-.7rem;border-radius:5px}
@@ -28,3 +28,6 @@ details.bg>summary{cursor:pointer}details.bg>summary h2{display:inline}
 footer{margin-top:3rem;font-size:.78rem;color:var(--soft)}
 @media print{.map,details.s>.src{display:none}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+.meta p{margin:.35rem 0 0}.docs{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.1rem 1.1rem}
+.rows{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.1rem .8rem;align-items:center;margin:.5rem 0 .4rem}.rows .strip{margin:0;height:24px}.rows .strip i{height:13px}.rows .strip.sel i.on{height:24px}.dn{color:var(--soft);font-size:.92em}
+@media (max-width:34rem){.rows{grid-template-columns:minmax(0,1fr);gap:0}.dn{margin-top:.35rem}}

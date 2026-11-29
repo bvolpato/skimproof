@@ -7,4 +7,4 @@ if ! command -v uv >/dev/null; then echo "skimproof needs uv: https://docs.astra
 if [ -f "$root/pyproject.toml" ] && grep -q '^name = "skimproof"' "$root/pyproject.toml"; then
   exec uv run --quiet --project "$root" --extra ocr skimproof "$@"
 fi
-exec uvx --quiet --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@${SKIMPROOF_REF:-v0.2.1}" skimproof "$@"
+exec uvx --quiet --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@${SKIMPROOF_REF:-v0.3.0}" skimproof "$@"

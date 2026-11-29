@@ -31,6 +31,7 @@ Leave out a section that has nothing in it.
 - Start with `## Answer`: the result, its size, and the limit that most changes it.
 - Spend the budget on facts. In step 1, a dense one-pass brief covered 13 points more than a brief that followed more style rules at the same length. Bullets and short sentences are fine.
 - Put a limit in the same section as the claim that it limits.
+- For several documents, order the sections by the questions of the reader, not by document. Name a document only when the reader needs to know which one says it.
 - Put a figure next to the sentence that uses it. In the brackets, say what to see.
 - For a procedure, command, API, or configuration, keep one exact example from the source, for experts also.
 - If the source does not answer an obvious question of the reader, say that the source does not say. Use a unit for what it does say.
@@ -65,4 +66,4 @@ Keep bounds on numbers: at least, up to, nearly, about, so far. Do not round a b
 
 ## Length and density
 
-Default budget: 20% of the source words, from 150 to 900 words. Prose and code count. Figures, headings, and recall questions do not. Use most of the budget. If the `must` units do not fit, raise the budget and tell the user. Do not pack them into fewer sentences. Aim for one or two units in each sentence and under 30 words.
+Default budget: 20% of the source words, from 150 to 900 words, or to 1,500 words for several documents. Prose and code count. Figures, headings, and recall questions do not. Use most of the budget. If the `must` units do not fit, raise the budget and tell the user. Do not pack them into fewer sentences. Aim for one or two units in each sentence and under 30 words.
