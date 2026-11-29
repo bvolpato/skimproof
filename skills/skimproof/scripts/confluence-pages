@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Save Confluence pages with their images as HTML files that `skimproof ingest` reads.
+"""Save Confluence pages with their images as HTML files that `skimproof capture` reads.
 
     confluence-pages -o pages <url-or-id> ["<url-or-id>/**" ...]
 

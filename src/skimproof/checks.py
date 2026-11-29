@@ -120,16 +120,18 @@ def parse_brief(text: str) -> list[dict]:
             continue
         f = _FIG.match(line)
         if f:
-            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "section": section, "topic": topic, "line": n})
+            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "rest": _CITE.sub("", f[2] or "").strip(), "section": section, "topic": topic, "line": n})
             continue
         c = _CITE.search(line)
         body = _CITE.sub("", line).strip() if c else line
         bullet = bool(re.match(r"[-*] |\d+[.)] ", body))
         body = re.sub(r"^(?:[-*]|\d+[.)]) ", "", body)
         low = section.lower()
-        kind = "recall" if low.startswith(("check yourself", "recall")) else "pointer" if low.startswith("read the source") else "sentence"
+        kind = "recall" if low == "check yourself" else "pointer" if low in ("read the source", "read the source for") else "sentence"
         out.append({"kind": kind,
                     "text": plain(body), "rich": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": bullet})
+    if code is not None:  # no closing fence: all lines after it are code, and the checks must see them
+        out.append(code)
     return out
 
 
@@ -178,6 +180,9 @@ def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
                 (anchors if c in figs else lost).append({"fig": c, "layer": "vision", "quote": "", "reading": "structure"} if c in figs else c)
                 continue
             a, _, z = c.replace("s", "").partition("-")
+            if z and int(z) < int(a):
+                lost.append(c)
+                continue
             for n in range(int(a), int(z or a) + 1):
                 if n in number:
                     sid = number[n]
@@ -246,7 +251,7 @@ def _has(group: str, s: str) -> str:
     """The first qualifier of the group in s, or an empty string."""
     s = f" {s.lower()} "
     for w in HEDGES[group]:
-        lead = r"(?<![a-z])" if w[0].isalpha() else ""
+        lead = r"(?<![a-z])(?<!at )" if w == "most " else r"(?<![a-z])" if w[0].isalpha() else ""
         if re.search(lead + re.escape(w), s):
             return w.strip()
     if group == "lower bound" and re.search(r"\d%?\+", s):
@@ -258,13 +263,15 @@ def _hedged_number(group: str, quote: str, sentence: str) -> bool:
     """True when the quote bounds a number that the sentence uses."""
     q = re.sub(r"(\d[\d,.]*%?)\+", r"at least \1", quote.lower())
     for w in HEDGES[group]:
-        for m in re.finditer(re.escape(w.strip()) + r"\s+(?:\w+\s+){0,2}?([\d][\d,.]*\d|\d)", q):
+        # "over TLS 1.2" is not a bound, so "over" and "under" need the number right after them.
+        gap = r"\s+(?:a\s+)?" if w.strip() in ("over", "under") else r"\s+(?:\w+\s+){0,2}?"
+        for m in re.finditer(r"(?<![a-z])" * w[0].isalpha() + re.escape(w.strip()) + gap + r"([\d][\d,.]*\d|\d)", q):
             if _nums(m[1]) & _nums(sentence):
                 return True
     return False
 
 
-WORDNUM = dict(zip(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"], map(str, range(13)), strict=False))
+WORDNUM = dict(zip(["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"], map(str, range(13)), strict=False)) | dict(zip(["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"], map(str, range(20, 100, 10)), strict=True))
 
 
 def _nums(s: str, words: bool = False) -> set[str]:
@@ -273,6 +280,40 @@ def _nums(s: str, words: bool = False) -> set[str]:
     if words:
         out |= {WORDNUM[w] for w in re.findall(r"[a-z]+", s.lower()) if w in WORDNUM}
     return {n for n in out if n}
+
+
+_SCALE = {"thousand", "million", "billion", "trillion"}
+_UNIT_WORDS = {
+    "%": "% percent", "points": "points pp", "thousand": "thousand", "million": "million", "billion": "billion", "trillion": "trillion",
+    "KB": "kb", "MB": "mb", "GB": "gb", "TB": "tb", "PB": "pb", "KiB": "kib", "MiB": "mib", "GiB": "gib", "TiB": "tib",
+    "ns": "ns nanosecond nanoseconds", "µs": "µs us microsecond microseconds", "ms": "ms millisecond milliseconds", "s": "s sec secs second seconds",
+    "min": "min mins minute minutes", "h": "h hr hrs hour hours", "days": "day days", "weeks": "week weeks", "months": "month months", "years": "year years",
+}
+_UNIT_OF = {w: k for k, ws in _UNIT_WORDS.items() for w in ws.split()}
+_MEASURE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?:(%)|[ \u00a0-]?(percentage points?|" + "|".join(sorted((re.escape(w) for w in _UNIT_OF if w != "%"), key=len, reverse=True)) + r")\b|(k|K|M|B|bn)\b)", re.IGNORECASE)
+_SHORT = {"k": "thousand", "M": "million", "B": "billion", "bn": "billion"}
+
+
+def _units(s: str) -> dict[str, set[str]]:
+    """The units right after each number, for units that are easy to change by mistake."""
+    out: dict[str, set[str]] = {}
+    for m in _MEASURE.finditer(s):
+        word = (m[2] or m[3] or "").lower()
+        unit = "points" if word.startswith("percentage") else _UNIT_OF.get(word) or _SHORT.get(m[4] or "") or _SHORT.get((m[4] or "").lower(), "")
+        for n in _nums(m[1]):
+            if unit:
+                out.setdefault(n, set()).add(unit)
+    return out
+
+
+def _words(s: str) -> set[str]:
+    """Number words of three or more, as digits. One and two are also plain words."""
+    return {WORDNUM[w] for w in re.findall(r"[a-z]+", s.lower()) if w in WORDNUM} - {"0", "1", "2"}
+
+
+def _command(line: str) -> str:
+    """A line of code without a prompt and without a comment at its end."""
+    return re.sub(r"\s+#\s.*$", "", re.sub(r"^\s*[$>%]\s+", "", norm(line))).strip()
 
 
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.USub: operator.neg}
@@ -458,15 +499,27 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             homes.setdefault(c, set()).add(b["section"])
     sents = {s["id"]: s for s in src["sentences"]}
     sfigs = {f["id"]: f for f in src["figures"]}
+    if not any(b["kind"] in ("sentence", "code") for b in brief):
+        err("empty", "brief", "it has no statement")
+    # "RFC 9113" and "HTTP/2" in the title of a document are its name, and not a quantity.
+    title = " ".join([src["meta"].get("title") or "", *(x["name"] for x in src["meta"].get("docs", []))])
+    names = re.compile(r"\b(?:" + ("|".join(sorted((re.escape(x) for x in set(re.findall(r"\b[A-Z][A-Za-z-]*[/ ]\d+(?:\.\d+)*\b", title))), key=len, reverse=True)) or r"(?!)") + r")(?!\.?\d)")
+    pdf = any("pypdfium2" in x.get("extractor", "") for x in (src["meta"], *src["meta"].get("docs", [])))
     for i, b in enumerate(brief):
+        if b["kind"] == "figure" and b.get("rest"):
+            err("figure-text", f"line {b['line']}", f"text after a figure is not shown. Put it on its own line: {b['rest'][:60]!r}")
         if b["kind"] == "code":
             # An example is useful only if it is exact.
-            origin = {norm(x) for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents for x in sents[a["s"]]["text"].splitlines()}
+            said = [sents[a["s"]] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents]
+            origin = {_command(x) for s in said for x in s["text"].splitlines()}
+            # Text that is not a code block can hold a command in a line, and a PDF can lose the ends of lines. A code block must be copied by whole lines, because a lost flag changes a command.
+            loose = " ".join(norm(s["text"]) for s in said if pdf or s["kind"] != "code")
             for c in b["cites"]:
                 cited.setdefault(c, i)
-            # A listing in a PDF can be text, and then a line can go over the end of a sentence.
-            whole = norm(" ".join(sents[a["s"]]["text"] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents))
-            lost = [x for x in b["text"].splitlines() if x.strip() and norm(x) not in origin and not any(norm(x) in o for o in origin) and norm(x) not in whole]
+            lines = [x for x in b["text"].splitlines() if x.strip()]
+            lost = [x for x in lines if _command(x) not in origin and norm(x) not in loose]
+            if not lost and lines and lines[-1].rstrip().endswith("\\"):
+                lost = lines[-1:]
             if not b["cites"]:
                 err("uncited", f"line {b['line']}", "a code block needs its unit on the fence, for example ```sh [u07]")
             elif lost:
@@ -503,18 +556,25 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             err("drawing", w, f"{b['draw']}: {b['draw_error']}")
         if b.get("draw") and (off := _nums(" ".join(b.get("drawn", []))) - _nums(ev, words=True)):
             err("drawing", w, f"{b['draw']} shows {', '.join(sorted(off))}, which is not in the cited quotes")
-        extra = _nums(t) - allowed
+        extra = _nums(names.sub("", t)) - allowed
         near = _nums(norm(context(cs, src)), words=True)
         if extra - near:
             err("number", w, f"{', '.join(sorted(extra - near))} is not in the cited quotes")
         elif extra:
             err("number", w, f"{', '.join(sorted(extra))} is next to the cited quote, not in it. Widen the quote.")
+        mine, theirs, quoted = _units(t), _units(ev), _nums(ev)  # a number in an image has no quote
+        for n, us in mine.items():
+            off = us - theirs.get(n, set())
+            if n in quoted and off and not any(u.get("type") == "derived" for u in cs) and (theirs.get(n) or off & _SCALE):
+                err("unit", w, f"{n} {'/'.join(sorted(off))} is {n} {'/'.join(sorted(theirs.get(n) or {'alone'}))} in the cited quotes")
+        if words := _words(t) - {x for x in _words(ev)} - {x for x in allowed}:
+            warn("number-word", w, f"{', '.join(sorted(words))} as a word is not in the cited quotes")
         lost = []
         for g in HEDGES:
             if g in NUMERIC_HEDGES and _hedged_number(g, ev, t) and not _has(g, t):
                 err("hedge", w, f"the source bounds a number with {_has(g, ev)!r} and the sentence does not")
             elif g in ("scope", "partial", "modality", "frequency") and not _has(g, t):
-                lost += [f"{_has(g, norm(evidence(u, src)))!r}" + ("" if u.get("auto") else f" ({u['id']})") for u in cs if (u.get("auto") or u["tier"] != "could") and u.get("type") != "derived" and _has(g, norm(evidence(u, src)))]
+                lost += [f"{_has(g, norm(evidence(u, src)))!r} " + (f"[{next((int(a['s'][1:]) for a in u.get('anchors', []) if a.get('s') and _has(g, norm(a['quote']))), '')}]" if u.get("auto") else f"({u['id']})") for u in cs if (u.get("auto") or u["tier"] != "could") and u.get("type") != "derived" and _has(g, norm(evidence(u, src)))]
         if lost:
             warn("hedge", w, f"qualifiers in the quotes and not in the sentence: {', '.join(lost[:4])}. Keep the ones that change the meaning.")
         if any(u["type"] == "caveat" for u in cs) and NEGATION.search(ev) and not NEGATION.search(t) and not re.search(r"\bun\w+|\bin(?:complete|conclusive)|\black\w*|only\b", t, re.IGNORECASE):
@@ -609,9 +669,9 @@ def risky(d: Path, n: int = 6) -> list[str]:
         return []
     kind = {x["id"]: x["kind"] for x in src["sentences"]}
     # Whole sentences only: a row of a list of settings says "do not" too.
-    rows = [x for x in todo(d) if STRONG.search(x[3]) and kind[x[1]] in ("para", "item", "quote") and x[3][:1].isupper() and len(x[3].split()) >= 5 and x[3].rstrip()[-1:] in ".!"]
+    rows = [x for x in todo(d) if STRONG.search(x[3]) and kind[x[1]] in ("para", "item", "quote") and x[3][:1].isupper() and len(x[3].split()) >= 5 and x[3].rstrip()[-1:] in ".!" and not x[3].startswith("The key words")]
     top = sorted(rows, key=lambda x: (-x[0] - 2 * len(STRONG.findall(x[3])), x[1]))[:n]
-    return ["Left out, look one time:", *(f"  [{int(sid[1:])}] {t[:130]}" for _, sid, _, t in top)] if top else []
+    return ["Left out, look one time:", *(f"  [{int(sid[1:])}] {t if len(t) <= 220 else t[:219] + '…'}" for _, sid, _, t in top)] if top else []
 
 
 def brief_words(brief: list[dict]) -> int:
@@ -627,46 +687,41 @@ def has_verdicts(d: Path) -> bool:
     return (d / "verify.json").exists() or bool(list((d / "verify.d").glob("*.json")))
 
 
-def run(d: Path, stage: str = "auto", part: str = "") -> list[Issue]:
-    """auto: the brief alone, and the verdicts too if an independent reader judged it."""
-    src = load(d)
-    if stage == "auto":
-        stage = "final" if has_verdicts(d) else "brief"
-    if not has_ledger(d):
-        if stage == "ledger":
-            return [Issue("error", "missing", "ledger.json", "write the ledger first")]
-        if not (d / "brief.md").exists():
-            return [Issue("error", "missing", "brief.md", "write the brief first")]
-        brief, L = load_brief(d, src)
-        E = check_brief(brief, L, src)
-        if stage == "final":
-            from .verify import check_verdicts
-
-            E += check_verdicts(d, brief, L, src)
-        return E
-    try:
-        L = load_ledger(d, part)
-        blind = load_blind(d)
-    except (json.JSONDecodeError, FileNotFoundError) as e:
-        return [Issue("error", "json", part or "ledger.json", str(e))]
-    if part:
-        # A part answers for its own documents only.
-        known = {x["id"] for x in src["meta"].get("docs", [])}
-        if not set(L.get("docs", [])) or not set(L["docs"]) <= known:
-            return [Issue("error", "part-docs", part, 'a part needs docs, for example "docs": ["d1", "d2"]')]
-        return check_ledger(L, only(src, set(L["docs"])), blind)
-    E = check_ledger(L, src, blind)
-    if stage == "ledger":
-        return E
-    if not (d / "brief.md").exists():
-        return E + [Issue("error", "missing", "brief.md", "write the brief first")]
-    brief, L = load_brief(d, src)
-    E += check_brief(brief, L, src)
-    if stage == "brief":
-        return E
+def run(d: Path, part: str = "") -> list[Issue]:
+    """The brief, its ledger if there is one, and the verdicts if an independent reader judged it."""
+    from .plan import lost_parts
     from .verify import check_verdicts
 
-    return E + check_verdicts(d, brief, L, src)
+    src = load(d)
+    E = [Issue("error", "missing-part", f"parts/{n}.brief.md", "this reader wrote nothing, so the brief does not have its sentences") for n in lost_parts(d)]
+    if has_ledger(d):
+        try:
+            L = load_ledger(d, part)
+            blind = load_blind(d)
+        except (json.JSONDecodeError, FileNotFoundError) as e:
+            return [Issue("error", "json", part or "ledger.json", str(e))]
+        if part:
+            # A part answers for its own documents only.
+            known = {x["id"] for x in src["meta"].get("docs", [])}
+            if not set(L.get("docs", [])) or not set(L["docs"]) <= known:
+                return [Issue("error", "part-docs", part, 'a part needs docs, for example "docs": ["d1", "d2"]')]
+            return check_ledger(L, only(src, set(L["docs"])), blind)
+        E += check_ledger(L, src, blind)
+    if not (d / "brief.md").exists():
+        return [*E, Issue("error", "missing", "brief.md", "an agent writes it: see task.md")]
+    brief, L = load_brief(d, src)
+    E += check_brief(brief, L, src)
+    # A heading has no citation, so its numbers must be somewhere in the source.
+    known = _nums(" ".join(s["text"] for s in src["sentences"]), words=True) | _nums(" ".join(x["name"] for x in src["meta"].get("docs", [])))
+    for n, line in enumerate((d / "brief.md").read_text(encoding="utf-8").splitlines(), 1):
+        if re.match(r"#+\s", line) and (odd := _nums(norm(line)) - known):
+            E.append(Issue("warning", "heading", f"line {n}", f"{', '.join(sorted(odd))} is not in the source, and a heading has no citation"))
+    if not has_verdicts(d):
+        return E
+    try:
+        return E + check_verdicts(d, brief, L, src)
+    except ValueError as e:
+        return [*E, Issue("error", "json", "verify.d", str(e))]
 
 
 def stats(d: Path) -> dict:

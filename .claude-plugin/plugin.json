@@ -1,6 +1,6 @@
 {
   "name": "skimproof",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Condense long technical reading into a brief that keeps its proof: every sentence is anchored, every omission is listed.",
   "author": { "name": "Bruno Volpato" },
   "homepage": "https://bvolpato.github.io/skimproof/",

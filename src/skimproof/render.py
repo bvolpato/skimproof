@@ -47,7 +47,7 @@ def _img(d: Path, f: dict, embed: bool) -> str:
     return f"data:image/{mime};base64," + base64.b64encode(data.getvalue()).decode()
 
 
-def _minutes(words: int) -> str:
+def minutes(words: int) -> str:
     m = words / WPM
     if m >= 90:
         return f"{m / 60:.1f} hours"
@@ -404,7 +404,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
         url = S.url("")
         head = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>, {w:,} words' if url else f"{e(Path(src['meta'].get('path', '')).name)}, {w:,} words"
     ratio = n / max(1, w)
-    meta = f"<p>{head}. Here: {n:,} words ({ratio:.0%}). About {_minutes(w)} of reading becomes {_minutes(n)}.</p><p>{trust} {fresh}</p>"
+    meta = f"<p>{head}. Here: {n:,} words ({ratio:.0%}). About {minutes(w)} of reading becomes {minutes(n)}.</p><p>{trust} {fresh}</p>"
 
     figure_map = f"""<section class="map" id="sources"><div class="mh"><b>{"The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept:,})</span><span class="key"><i></i>left out ({total - kept:,})</span></div>
 {strips}
@@ -425,7 +425,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     toc = ""
     named = [x for x in sections if x["title"]]
     if len(named) >= 4 and n >= 500:
-        rows = "".join(f'<li><a href="#{x["id"]}">{e(x["title"])}</a>' + (f' <span>{_minutes(x["words"])}</span>' if x["words"] >= WPM else "") + (f"<ol>{''.join(f'<li><a href=#{k}>{e(t)}</a></li>' for k, t in x['topics'])}</ol>" if len(x["topics"]) > 1 else "") + "</li>" for x in named)
+        rows = "".join(f'<li><a href="#{x["id"]}">{e(x["title"])}</a>' + (f' <span>{minutes(x["words"])}</span>' if x["words"] >= WPM else "") + (f"<ol>{''.join(f'<li><a href=#{k}>{e(t)}</a></li>' for k, t in x['topics'])}</ol>" if len(x["topics"]) > 1 else "") + "</li>" for x in named)
         rows += ('<li><a href="#disagree">Disagreements</a></li>' if conf else "") + '<li><a href="#left-out">What was left out</a></li>'
         toc = f'<nav class="toc" aria-label="Contents"><details><summary>Contents</summary><ol>{rows}</ol></details></nav>'
     said = "documents" if docs else "source"

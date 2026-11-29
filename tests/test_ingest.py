@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from skimproof.capture import ingest
+from skimproof.bundle import SkimError
+from skimproof.ingest import ingest
 
 TOY = Path(__file__).parent / "fixtures" / "toy"
 
@@ -43,7 +44,7 @@ def test_bundle_has_no_local_paths(src):
 
 
 def test_a_site_extractor_that_returns_one_code_block_is_rejected():
-    from skimproof.capture import _choose
+    from skimproof.ingest import _choose
 
     prose = "# T\n\n" + "This sentence is prose that a brief can cite. " * 20
     fenced = "# file.md\n\n```markdown\n" + prose + "\n```\n"
@@ -57,7 +58,7 @@ def test_an_error_page_never_becomes_a_document(tmp_path):
 
     import pytest
 
-    from skimproof.capture import ingest
+    from skimproof.ingest import ingest
 
     class Down(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -72,7 +73,7 @@ def test_an_error_page_never_becomes_a_document(tmp_path):
     server = http.server.HTTPServer(("127.0.0.1", 0), Down)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        with pytest.raises(SystemExit, match="HTTP 404"):
+        with pytest.raises(SkimError, match="HTTP 404"):
             ingest(f"http://127.0.0.1:{server.server_port}/page", tmp_path / "b", run_ocr=False)
     finally:
         server.shutdown()
@@ -82,7 +83,7 @@ def test_remote_markdown_is_read_without_a_browser(tmp_path, monkeypatch):
     import http.server
     import threading
 
-    from skimproof import capture
+    from skimproof import ingest as module
 
     class Files(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -94,11 +95,11 @@ def test_remote_markdown_is_read_without_a_browser(tmp_path, monkeypatch):
         def log_message(self, *a):
             pass
 
-    monkeypatch.setattr(capture._Shared, "get", lambda self: (_ for _ in ()).throw(AssertionError("no browser is needed")))
+    monkeypatch.setattr(module._Shared, "get", lambda self: (_ for _ in ()).throw(AssertionError("no browser is needed")))
     server = http.server.HTTPServer(("127.0.0.1", 0), Files)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        src = capture.ingest(f"http://127.0.0.1:{server.server_port}/notes.md", tmp_path / "b", run_ocr=False)
+        src = module.ingest(f"http://127.0.0.1:{server.server_port}/notes.md", tmp_path / "b", run_ocr=False)
     finally:
         server.shutdown()
     assert src["meta"]["title"] == "Notes" and src["meta"]["url"].endswith("/notes.md") and src["sentences"][-1]["text"] == "The limit is 64."
@@ -109,7 +110,7 @@ def test_a_scanned_pdf_is_read_with_ocr(tmp_path):
     from PIL import Image, ImageDraw, ImageFont
 
     from skimproof import ocr
-    from skimproof.capture import ingest
+    from skimproof.ingest import ingest
 
     pages = []
     for lines in (["The ring has a head and a tail,", "and each side moves one of them."], ["The limit of this queue is 4096", "entries in each ring."]):
@@ -119,9 +120,9 @@ def test_a_scanned_pdf_is_read_with_ocr(tmp_path):
             draw.text((120, 200 + 70 * i), line, fill="black", font=ImageFont.load_default(44))
         pages.append(im)
     pages[0].save(tmp_path / "scan.pdf", save_all=True, append_images=pages[1:])
-    src = ingest(str(tmp_path / "scan.pdf"), tmp_path / "none", run_ocr=False)
+    with pytest.raises(SkimError, match="2 pages are images"):
+        ingest(str(tmp_path / "scan.pdf"), tmp_path / "none", run_ocr=False)
     if not ocr.available():
-        assert src["meta"]["unread_pages"] == 2
         pytest.skip("no OCR engine")
     src = ingest(str(tmp_path / "scan.pdf"), tmp_path / "b")
     text = " ".join(s["text"] for s in src["sentences"])

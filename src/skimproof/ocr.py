@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
+import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -70,6 +74,34 @@ def read(path: Path, use: list[str] | None = None) -> dict[str, list[dict]]:
         except Exception as e:  # OCR is evidence, not a gate. Record the failure and continue.
             logging.getLogger("skimproof").warning("OCR engine %s failed on %s: %s", engine, path, e)
     return out
+
+
+def read_all(paths: list[Path], use: list[str]) -> list[dict[str, list[dict]]]:
+    """Several images at a time. OCR holds the interpreter lock, so they need several processes."""
+    if len(paths) < 4 or not use:
+        return [read(p, use) for p in paths]
+    n = min(4, len(paths))
+    here = str(Path(__file__).resolve().parent.parent)
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(x for x in (here, os.environ.get("PYTHONPATH")) if x)}
+
+    def some(mine: list[Path]) -> list[dict]:
+        # A new interpreter, and not a process pool: a pool runs the script of the caller again.
+        job = json.dumps([use, [str(Path(p).absolute()) for p in mine]])
+        r = subprocess.run([sys.executable, "-P", "-c", "from skimproof.ocr import _worker; _worker()"], input=job, capture_output=True, text=True, env=env)
+        if r.returncode:
+            raise RuntimeError(f"OCR stopped: {r.stderr.strip()[-400:]}")
+        return json.loads(r.stdout.splitlines()[-1])
+
+    out: list[dict] = [{}] * len(paths)
+    with ThreadPoolExecutor(n) as pool:
+        for i, got in enumerate(pool.map(some, [paths[i::n] for i in range(n)])):
+            out[i::n] = got
+    return out
+
+
+def _worker() -> None:
+    use, paths = json.loads(sys.stdin.read())
+    print("\n" + json.dumps([read(Path(p), use) for p in paths]))
 
 
 def page_text(lines: list[dict]) -> str:

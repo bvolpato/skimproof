@@ -1,9 +1,9 @@
-from skimproof.bundle import build, merge, to_agent_markdown
-from skimproof.capture import ingest
+from skimproof.bundle import SkimError, build, merge, to_agent_markdown
 from skimproof.checks import context
+from skimproof.ingest import ingest
 from skimproof.render import render
 from skimproof.text import parse_markdown
-from skimproof.verify import write_pairs
+from skimproof.verify import write_sheets
 
 
 def part(sub, target, md):
@@ -36,8 +36,7 @@ def test_one_brief_from_two_files(tmp_path):
     both = [{"s": ids["Delay is at most 9 ms."], "quote": "Delay is at most 9 ms."}, {"s": ids["Delay is 12 ms."], "quote": "Delay is 12 ms."}]
     (d / "ledger.json").write_text(json.dumps({"title": "T", "units": [{"id": "u01", "tier": "must", "type": "conflict", "text": "They disagree.", "anchors": both}]}))
     (d / "brief.md").write_text("# T\n## Answer\nOne says at most 9 ms and the other 12 ms. [u01]\n")
-    write_pairs(d)
-    pairs = (d / "pairs.md").read_text()
+    pairs = write_sheets(d)[0].read_text()
     assert "QUOTE (a.md, under 'A'): Delay is at most 9 ms." in pairs and "QUOTE (b.md, under 'B'): Delay is 12 ms." in pairs
     page = render(d).read_text()
     assert page.count('class="strip"') == 2 and "a.md, sentence 1" in page and "b.md, sentence 1" in page
@@ -52,7 +51,7 @@ def test_force_never_removes_a_folder_that_is_not_in_a_bundle(tmp_path):
     d = tmp_path / "data"
     (d / "d1").mkdir(parents=True)
     (d / "d1" / "mine.txt").write_text("keep")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SkimError):
         ingest(str(tmp_path / "a.md"), d, run_ocr=False, force=True)
     assert (d / "d1" / "mine.txt").read_text() == "keep"
 
@@ -67,6 +66,5 @@ def test_the_same_sentence_in_two_documents_keeps_both_names(tmp_path):
     both = [{"s": s["id"], "quote": s["text"]} for s in src["sentences"] if s["text"] == "Status is green."]
     (d / "ledger.json").write_text(json.dumps({"title": "T", "units": [{"id": "u01", "tier": "must", "type": "claim", "text": "Both are green.", "anchors": both}]}))
     (d / "brief.md").write_text("# T\n## Answer\nBoth pages say that the status is green. [u01]\n")
-    write_pairs(d)
-    pairs = (d / "pairs.md").read_text()
+    pairs = write_sheets(d)[0].read_text()
     assert "QUOTE (a.md, under 'a'): Status is green." in pairs and "QUOTE (b.md, under 'b'): Status is green." in pairs

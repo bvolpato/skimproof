@@ -4,11 +4,11 @@ import re
 from PIL import Image
 
 from skimproof import checks
-from skimproof.bundle import expand, load_ledger, load_verdicts, outline
-from skimproof.capture import ingest
+from skimproof.bundle import expand, load_ledger, load_verdicts
 from skimproof.figures import stack
+from skimproof.ingest import ingest
 from skimproof.text import front_matter, split_documents
-from skimproof.verify import write_pairs
+from skimproof.verify import write_sheets
 
 
 def test_front_matter_also_one_level_down():
@@ -36,7 +36,6 @@ def test_a_folder_becomes_a_grouped_set(tmp_path):
     assert src["meta"]["empty"] == ["Nothing here"]
     assert (tmp_path / "b" / docs[0]["id"] / "source.md").exists()
     assert str(tmp_path) not in (tmp_path / "b" / "source.json").read_text()
-    assert any("Formats" in x for x in outline(tmp_path / "b"))
 
 
 def part(d, name, docs, sid, text, uid, **kw):
@@ -44,24 +43,26 @@ def part(d, name, docs, sid, text, uid, **kw):
     (d / "ledger.d" / f"{name}.json").write_text(json.dumps({"docs": docs, "units": [{"id": uid, "tier": "must", "type": "claim", "text": text, "anchors": [{"s": sid, "quote": text}]}], **kw}))
 
 
-def test_parts_merge_and_each_part_answers_for_its_documents(tmp_path):
+def test_parts_merge_and_each_part_answers_for_its_documents(tmp_path, monkeypatch):
     (tmp_path / "a.md").write_text("# A\n\nDelay is 9 ms. It is not tested.")
     (tmp_path / "b.md").write_text("# B\n\nSize is 12 GB.")
     d = tmp_path / "set"
     src = ingest([str(tmp_path / "a.md"), str(tmp_path / "b.md")], d, run_ocr=False)
     ids = {s["text"]: s["id"] for s in src["sentences"]}
     part(d, "one", ["d1"], ids["Delay is 9 ms."], "Delay is 9 ms.", "u101", writeoffs=[{"ids": [ids["Delay is 9 ms."] + "-" + ids["It is not tested."]], "reason": "detail: tests", "rest": True}])
-    assert [i.code for i in checks.run(d, "ledger", "one")] == ["risky-writeoff"]  # nothing about d2, and no double booking
-    assert "unaccounted" in {i.code for i in checks.run(d, "ledger")}
+    assert [i.code for i in checks.run(d, "one")] == ["risky-writeoff"]  # nothing about d2, and no double booking
+    assert "unaccounted" in {i.code for i in checks.run(d)}
     part(d, "two", ["d2"], ids["Size is 12 GB."], "Size is 12 GB.", "u201")
     assert [u["id"] for u in load_ledger(d)["units"]] == ["u101", "u201"]
-    assert "unaccounted" not in {i.code for i in checks.run(d, "ledger")}
+    assert "unaccounted" not in {i.code for i in checks.run(d)}
     (d / "brief.md").write_text("# T\n## Answer\nDelay is 9 ms. [u101]\nSize is 12 GB. [u201]\n")
-    assert "2 pairs" not in write_pairs(d, split=1) and (d / "pairs-2.md").exists()
-    key = (d / "pairs-1.md").read_text().split("## ")[1][:12]
-    (d / "verify.d").mkdir()
-    (d / "verify.d" / "1.json").write_text(json.dumps([{"key": key, "verdict": "SUPPORTED", "why": ""}]))
-    assert load_verdicts(d)[key]["verdict"] == "SUPPORTED" and ": 1 pairs" in write_pairs(d, new=True) and not (d / "pairs-2.md").exists()
+    monkeypatch.setattr("skimproof.verify.SHEET", 1)
+    one, two = write_sheets(d)
+    key = one.read_text().split("\n## ")[1][:12]
+    one.with_suffix(".json").write_text(json.dumps([{"key": key, "verdict": "SUPPORTED", "why": ""}]))
+    # The next sheet has only what is still open, and its answer cannot replace the first one.
+    (left,) = write_sheets(d)
+    assert load_verdicts(d)[key]["verdict"] == "SUPPORTED" and left.name == "02.md" and key not in left.read_text() and not one.exists()
 
 
 def test_rest_covers_only_what_is_left():
@@ -95,4 +96,4 @@ def test_the_whole_brief_has_the_last_word(tmp_path):
     (d / "ledger.json").write_text(json.dumps({"title": "T", "units": [{"id": "u701", "tier": "must", "type": "claim", "text": "It is fast.", "anchors": [{"s": ids["It is fast."], "quote": "It is fast."}]}], "override": {"tiers": {"u101": "could"}}}))
     L = load_ledger(d)
     assert {u["id"]: u["tier"] for u in L["units"]} == {"u701": "must", "u101": "could"} and L["writeoffs"][0]["ids"] == []
-    assert "double-booked" not in {i.code for i in checks.run(d, "ledger")}
+    assert "double-booked" not in {i.code for i in checks.run(d)}

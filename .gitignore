@@ -8,4 +8,5 @@ dist/
 # Local bundles and private pilots never leave the machine.
 /private/
 *.skim/
+*.skim.old/
 /site/_out/

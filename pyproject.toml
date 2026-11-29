@@ -4,13 +4,23 @@ build-backend = "hatchling.build"
 
 [project]
 name = "skimproof"
-version = "0.7.1"
+version = "0.8.0"
 description = "Condense long technical reading into a brief that keeps its proof: every sentence is anchored, every omission is listed."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
+license-files = ["LICENSE", "src/skimproof/vendor/*.LICENSE"]
 authors = [{ name = "Bruno Volpato" }]
-keywords = ["summarization", "reading", "agents", "skills", "grounding", "figures"]
+keywords = ["summarization", "reading", "agents", "skills", "grounding", "figures", "citations", "llm"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Text Processing",
+  "Typing :: Typed",
+]
 dependencies = [
   "markdown-it-py>=3.0,<5",
   "pillow>=11",
@@ -37,6 +47,9 @@ dev = ["pytest>=8", "ruff>=0.9"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/skimproof"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/README.md", "/LICENSE"]
 
 [tool.ruff]
 line-length = 110

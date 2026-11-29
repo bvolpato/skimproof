@@ -14,6 +14,10 @@ from .text import FIGURE_URL, Block, norm, split_sentences
 SCHEMA = 1
 
 
+class SkimError(Exception):
+    """Nothing was written, or the input cannot be used. The message says what to do."""
+
+
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -26,6 +30,8 @@ def save(d: Path, src: dict) -> None:
     (d / "source.json").write_text(json.dumps(src, indent=1, ensure_ascii=False), encoding="utf-8")
     (d / "source.md").write_text(to_agent_markdown(src), encoding="utf-8")
     (d / "read.md").write_text(to_read(src), encoding="utf-8")
+    # The images with no text, for an agent that must look before it reads.
+    (d / "figures.txt").write_text("".join(f"{f['id']} {v or 'no view'}\n" for f in src["figures"] for v in f.get("frames") or [f.get("view")]), encoding="utf-8")
     # One reading copy for each document, so that several readers can share the work.
     for x in src["meta"].get("docs", []):
         (d / x["id"]).mkdir(exist_ok=True)
@@ -224,7 +230,7 @@ def to_read(src: dict, ids: set[str] | None = None) -> str:
             out.append("(a list of contents or an index, left out)")
         elif s["kind"] == "code":
             lines = s["text"].splitlines()
-            more = f"\n(+{len(lines) - CODE_LINES} lines in source.md)" if len(lines) > CODE_LINES else ""
+            more = f"\n(+{len(lines) - CODE_LINES} lines, left out here)" if len(lines) > CODE_LINES else ""
             out.append(f"[{n}] ```{s.get('lang', '')}\n" + "\n".join(lines[:CODE_LINES]) + more + "\n```")
         elif s["kind"] == "row":
             cells = [c.split(": ", 1) for c in s["text"].split(" | ")]
@@ -332,31 +338,9 @@ def load_verdicts(d: Path) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for p in [d / "verify.json", *sorted((d / "verify.d").glob("*.json"))]:
         if p.exists():
-            out.update({v["key"]: v for v in json.loads(p.read_text(encoding="utf-8"))})
-    return out
-
-
-def outline(d: Path) -> list[str]:
-    """Documents and headings with sentence ranges and words, to plan the reading and the sections."""
-    src = load(d)
-    docs = {x["id"]: x for x in src["meta"].get("docs", [])}
-    out: list[str] = []
-    rows: list[list] = []
-    group = doc = None
-    for s in src["sentences"]:
-        if s.get("doc") != doc:
-            doc = s.get("doc")
-            x = docs.get(doc or "", {})
-            if x.get("group") and x["group"] != group:
-                group = x["group"]
-                rows.append(["", "", 0, f"# {group}"])
-            if x:
-                rows.append([s["id"], s["id"], 0, f"{x['id']} {x['name']}, {x['words']} words, {x['figures']} figures" + (f", changed {x['updated']}" if x.get("updated") else "")])
-        if s["kind"] == "heading":
-            rows.append([s["id"], s["id"], 0, "  " * s["level"] + s["text"]])
-        elif rows:
-            rows[-1][1] = s["id"]
-            rows[-1][2] += len(s["text"].split())
-    for a, b, n, text in rows:
-        out.append(text if not a else f"{a}-{b} {n or '':>6} {text}")
+            text = re.sub(r"\A\s*```\w*\n|\n```\s*\Z", "", p.read_text(encoding="utf-8"))  # a model can put the list in a fence
+            rows = json.loads(text)
+            if not isinstance(rows, list) or not all(isinstance(v, dict) and v.get("key") and v.get("verdict") for v in rows):
+                raise ValueError(f'{p.name} must be a JSON list of {{"key", "verdict", "why"}}')
+            out.update({v["key"]: v for v in rows})
     return out

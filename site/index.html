@@ -24,7 +24,7 @@
 <a class="skip" href="#example">Skip to the example</a>
 <header class="top wrap">
   <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="52" height="48" alt=""></picture><span>skimproof</span></a>
-  <nav aria-label="Main"><a href="#example">Example</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#example">Example</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
 </header>
 
 <main>
@@ -34,20 +34,42 @@
     <p class="lede">skimproof turns a long article, paper, or chapter into a short brief. Each sentence rests on a word-for-word quote. Figures that carry facts stay. Everything left out is listed.</p>
     <div class="install" role="group" aria-label="Install">
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected="true" data-tab="claude">Claude Code</button><button role="tab" aria-selected="false" data-tab="agent">Other agents</button><button role="tab" aria-selected="false" data-tab="cli">Command line</button>
+        <button role="tab" aria-selected="true" data-tab="claude">Claude Code</button><button role="tab" aria-selected="false" data-tab="agent">Other agents</button>
       </div>
       <div class="cmd"><pre data-panel="claude">claude plugin marketplace add bvolpato/skimproof
 claude plugin install skimproof@skimproof</pre><pre data-panel="agent" hidden>git clone https://github.com/bvolpato/skimproof
-cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.7.1" \
-  skimproof ingest https://example.com/article -o article.skim</pre><button class="copy" type="button">Copy</button></div>
+cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><button class="copy" type="button">Copy</button></div>
     </div>
-    <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file. Several links become one brief.</p>
+    <p class="ask">Then ask your agent: <em>&ldquo;Skim this&rdquo;</em> with a link, a file, or a folder. That is all that you type.</p>
   </div>
   <figure class="map">
     <svg viewBox="0 0 520 470" role="img" aria-label="Each bar is one sentence of a technical document. A skimmer flies along the lines and marks the sentences that the brief rests on."></svg>
     <figcaption><span class="count"></span> <button type="button" class="replay">Replay</button></figcaption>
   </figure>
 </div>
+
+<section id="how" class="band">
+  <div class="wrap">
+    <h2>One step has an LLM</h2>
+    <p class="intro">Your agent runs two commands and does the work between them. The commands are scripts. skimproof never calls a model and needs no API key: the LLM is the agent that you already use.</p>
+    <ol class="steps">
+      <li><i>script</i><b>Capture</b><code>skimproof capture &lt;link&gt; -o &lt;folder&gt;</code><span>Renders the page, gives each sentence a number, keeps the figures, and writes <code>task.md</code>, the instructions for the agent.</span></li>
+      <li class="llm"><i>your agent, LLM</i><b>Read and write</b><code>Follow task.md</code><span>Reads one compact copy one time, and writes <code>brief.md</code>. Each line ends with the numbers of its source sentences: <code>The limit is 64. [12 40-42]</code></span></li>
+      <li><i>script</i><b>Build</b><code>skimproof build &lt;folder&gt;</code><span>A wrong number, a lost &ldquo;at least&rdquo;, or a changed command stops the page, and the agent repairs the brief. A lost negative or a wider scope is a warning.</span></li>
+    </ol>
+    <table class="who">
+      <thead><tr><th scope="col">How much to read</th><th scope="col">Who reads it</th></tr></thead>
+      <tbody>
+        <tr><td>Up to about 3,000 words</td><td>The agent that you talk with</td></tr>
+        <tr><td>Up to about 25,000 words</td><td>One more agent, so that the text does not fill your conversation</td></tr>
+        <tr><td>Larger</td><td>One reader for each 18,000 words or so, at the same time, and then one editor</td></tr>
+        <tr><td>You ask for a second opinion</td><td>One fresh agent that sees only the statements and their quotes</td></tr>
+      </tbody>
+    </table>
+    <p class="note">In a Python program, a function that calls your model takes the place of the agent: <code>skimproof.skim(link, "article", llm=ask_model)</code>. The <a href="https://github.com/bvolpato/skimproof#use-it-from-python">README</a> has the details.</p>
+    <p class="note">Each task is a file, so you can read exactly what a model was told. The rules in it come from 63 papers and reviews, 51 of them read in full. The <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a> lists what each one shows, what it does not, and where our first design cited it wrong.</p>
+  </div>
+</section>
 
 <section id="example">
   <div class="wrap">
@@ -97,21 +119,6 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
       <figure class="stat"><b>24 of 24</b><figcaption>planted errors fixed. A fresh reviewer without the tool also fixed 24 of 24.</figcaption></figure>
     </div>
     <p class="note"><b>So a skimproof brief is as complete and as accurate as a careful fresh review, and it costs about four times as much.</b> It is not a better editor. What it adds is a record that you can check: the quotes behind each sentence, a verdict for each sentence, and everything that was cut. One model family, three documents, model readers instead of people. <a href="https://github.com/bvolpato/skimproof/blob/main/evals/CONFIRM.md">Plan, results, and costs</a>, and every <a href="https://github.com/bvolpato/skimproof/tree/main/evals/confirm">question, brief, and audit</a>.</p>
-  </div>
-</section>
-
-<section id="how">
-  <div class="wrap">
-    <h2>The agent reads. The tool checks.</h2>
-    <ol class="steps">
-      <li><b>Capture</b><span>A headless browser renders the page. Hidden copies, sticky headers, and code line numbers go. Figures keep their native format.</span></li>
-      <li><b>Read</b><span>The agent reads one compact copy, with a number for each sentence. A large set is shared among several agents.</span></li>
-      <li><b>Write</b><span>One brief. Each line ends with the numbers of the source sentences that it rests on.</span></li>
-      <li><b>Check</b><span>Scripts compare numbers, words such as &ldquo;at least&rdquo;, negatives, scope, and commands with the quotes.</span></li>
-      <li><b>Render</b><span>One page with the brief, its quotes, and every sentence that it does not use.</span></li>
-      <li><b>Only if you ask</b><span>A fresh agent judges each statement, or a full proof gives a reason for each sentence that is left out.</span></li>
-    </ol>
-    <p class="note">The rules come from 63 papers and reviews, 51 of them read in full. The <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a> lists what each one shows, what it does not, and where our first design cited it wrong.</p>
   </div>
 </section>
 </main>

@@ -1,155 +1,143 @@
+"""Two commands, and an agent between them. The commands never call a model."""
+
 from __future__ import annotations
 
 import argparse
-import json
+import re
 import sys
 from pathlib import Path
 
 from . import __version__
+from .api import bundle_name
+from .bundle import SkimError
+from .checks import has_ledger, risky
+from .render import minutes
 
 HINT = {
     "hedge": "a quote has a qualifier that the sentence lacks", "scope-drift": "the sentence can be broader than its quote", "negation": "the quote is negative and the sentence is not",
     "dense": "long statement", "risky-writeoff": "a limit is written off", "far-caveat": "a caution is far from its claim",
 }
+ABOUT = """Skim the text. Keep the proof.
+
+  1. skimproof capture <link, file, or folder> -o <bundle>   a script: saves the text with numbered sentences, and writes task.md
+  2. your agent follows task.md                              the only step with an LLM: reads, and writes brief.md
+  3. skimproof build <bundle>                                a script: checks each statement against its quotes, and writes brief.html
+
+The bundle is a new folder with any name. Without -o, it is <last part of the first source>.skim in the current directory.
+
+The agent runs both commands. You only ask it: "Skim <link>"."""
+
+
+def _path(text: str) -> Path:
+    """A shell does not expand ~ in quotes, and then a folder with the name ~ appears."""
+    return Path(text).expanduser()
+
+
+def _n(n: int, what: str) -> str:
+    return f"{n:,} {what}" + ("" if n == 1 else "s")
 
 
 def _short(issues: list) -> list[str]:
     """Errors in full. Warnings in one line for each kind, so that a check costs few tokens."""
-    import re
-
-    out = [str(i) for i in issues if i.level == "error"]
+    out: list[str] = []
     kinds: dict[str, list] = {}
-    for i in issues:
-        if i.level != "error":
+    for i in sorted(issues, key=lambda i: i.level != "error"):
+        if i.level == "error":
+            kinds.setdefault(f"error {i.code}", []).append(i)
+        else:
             kinds.setdefault(i.code, []).append(i)
     for code, xs in kinds.items():
+        if code.startswith("error "):
+            out += [str(i) for i in xs[:40]] + ([f"  {len(xs) - 40} more {code[6:]} errors in checks.md"] if len(xs) > 40 else [])
+            continue
         bits = []
         for i in xs[:24]:
-            said = " ".join(re.findall(r"'([^']{1,24})'", i.text)[:3]) if code in ("hedge", "scope-drift") else "" if code in HINT else i.text[:90]
+            said = " ".join(re.findall(r"'[^']{1,24}'(?: \[\d+\])?", i.text)[:3]).replace("'", "") if code in ("hedge", "scope-drift") else "" if code in HINT else i.text[:90]
             bits.append(f"{i.where.replace('line ', 'L')}{' ' + said if said else ''}")
         out.append(f"{code} ({HINT[code]}): " if code in HINT else f"{code}: ")
-        out[-1] += "; ".join(bits) + (f"; {len(xs) - 24} more" if len(xs) > 24 else "")
+        out[-1] += "; ".join(bits) + (f"; {len(xs) - 24} more in checks.md" if len(xs) > 24 else "")
     return out
 
 
+def capture(ns: argparse.Namespace) -> int:
+    from .ingest import ingest
+    from .plan import make
+
+    d = ns.out or bundle_name(ns.source[0])
+    src = ingest(ns.source, d, run_ocr=ns.ocr, storage_state=str(ns.storage_state) if ns.storage_state else None, force=ns.force)
+    m = src["meta"]
+    how = f"{len(m['docs'])} documents" if m.get("docs") else m["extractor"]
+    print(f"{d}: {m['words']:,} words, {len(src['sentences']):,} sentences, {_n(len(src['figures']), 'figure')} ({how}; OCR: {', '.join(m['ocr']) or 'none'})")
+    for x in m.get("docs", []):
+        print(f"  {x['id']:4} {x['name']}: {x['words']:,} words, {_n(x['figures'], 'figure')} ({x['extractor']})" + (f" [{x['group']}]" if x.get("group") else ""))
+    for x in m.get("docs") or [m]:
+        v = x.get("skipped_visuals") or {}
+        if v.get("small") or v.get("hidden") or v.get("duplicate"):
+            print(f"  {x.get('id', '')} skipped images: {v.get('small', 0)} small, {v.get('hidden', 0)} hidden, {v.get('duplicate', 0)} repeated. Open the page if one can be a figure.")
+        if x.get("unread_pages"):
+            print(f"  {x.get('name', '')} {x['unread_pages']} pages are images that nothing could read. Install an OCR engine: skimproof[ocr].")
+    if m.get("empty"):
+        print(f"  empty, left out: {', '.join(m['empty'])}")
+    for f in src["figures"]:
+        if f.get("flags") or len(src["figures"]) <= 6:
+            print(f"  {f['id']} {f['kind']} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}".rstrip())
+    print("\n".join(make(d, words=ns.words, purpose=ns.purpose)))
+    return 0
+
+
+def build(d: Path, part: str = "") -> int:
+    from . import api
+
+    b = api.Bundle(d)
+    if part:
+        return _report(api.check(d, part))
+    if not (d / "brief.md").exists() and not has_ledger(d):
+        print(f"There is no {d / 'brief.md'} yet. An agent writes it, and this command only checks it. Tell your agent:")
+        print("\n".join(f"  Follow {t.file.absolute()}" for t in b.tasks if not t.done))
+        return 1
+    r = api.build(b)
+    open_ = [i for i in r.issues if i.code == "unverified"] if r.page else []
+    _report([i for i in r.issues if i not in open_])
+    if open_:
+        print(f"{_n(len(open_), 'statement')} new or changed after the second reader. For a verdict, start one agent for each of these:")
+        print("\n".join(f"  Follow {p.absolute()}" for p in sorted((d / "verify.d").glob("*.md"))))
+    if not any(i.code == "json" for i in r.issues):
+        print("\n".join(risky(d)) + "\n" if risky(d) else "", end="")
+    if r.page is None:
+        print("No page: an error stops it. Repair the errors, and run build again.")
+    else:
+        print(f"{r.page}: {r.source_words:,} words to {r.brief_words:,} ({minutes(r.source_words)} to {minutes(r.brief_words)})")
+    return 1 if r.errors else 0
+
+
+def _report(issues: list) -> int:
+    errors = [i for i in issues if i.level == "error"]
+    print("\n".join(_short(issues)) or "no issues")
+    print(f"{_n(len(errors), 'error')}, {_n(len(issues) - len(errors), 'warning')}")
+    return 1 if errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="skimproof", description="Skim the text. Keep the proof.")
+    p = argparse.ArgumentParser(prog="skimproof", description=ABOUT, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version", version=__version__)
-    sub = p.add_subparsers(dest="cmd", required=True)
-    a = sub.add_parser("ingest", help="capture one or more URLs, files, or folders into one bundle")
-    a.add_argument("target", nargs="+", help="a URL, an HTML, Markdown, or PDF file, a folder of them, or - for Markdown on standard input")
-    a.add_argument("-o", "--out", required=True, type=Path)
-    a.add_argument("--ocr", choices=["fast", "both", "none"], default="fast", help="text in images: one engine, two engines that check each other, or none")
-    a.add_argument("--no-ocr", action="store_true", help=argparse.SUPPRESS)
-    a.add_argument("--storage-state", help="Playwright storage state file for signed-in pages")
-    a.add_argument("--force", action="store_true", help="replace the capture in an existing bundle")
-    for name, text in [("check", "run the deterministic checks"), ("pairs", "write the blind verification worksheet"), ("render", "write brief.html"), ("stats", "print counts"), ("todo", "list source sentences that nothing covers, the riskiest first"), ("outline", "list the documents and headings with their sentence ranges and word counts"), ("plan", "split a large source among readers, with a task file for each"), ("join", "join what the readers wrote"), ("figures", "list the figure views, with no text, for a blind reading")]:
-        a = sub.add_parser(name, help=text)
-        a.add_argument("bundle", type=Path)
-        if name == "check":
-            a.add_argument("--stage", choices=["auto", "ledger", "brief", "final"], default="auto")
-            a.add_argument("--json", action="store_true")
-            a.add_argument("--all", action="store_true", help="print each issue, also when there are many of one kind")
-        if name in ("check", "todo"):
-            a.add_argument("--part", default="", help="check one part in ledger.d alone")
-        if name == "plan":
-            a.add_argument("--for", dest="purpose", default="", help="who reads the brief, and what for")
-            a.add_argument("--words", type=int, default=0, help="words of the whole brief")
-            a.add_argument("--part", type=int, default=0, help="words for one reader")
-        if name == "pairs":
-            a.add_argument("--split", type=int, default=0, metavar="N", help="write files of at most N pairs, so that several agents can check")
-            a.add_argument("--new", action="store_true", help="only statements that have no passing verdict yet")
-        if name == "render":
-            a.add_argument("-o", "--out", type=Path)
-            a.add_argument("--link-images", action="store_true", help="reference image files instead of embedding them")
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="{capture,build}")
+    a = sub.add_parser("capture", help="save the sources, and write the task for the agent")
+    a.add_argument("source", nargs="+", help="a URL, an HTML, Markdown, or PDF file, a folder of them, or - for Markdown on standard input")
+    a.add_argument("-o", "--out", type=_path, metavar="BUNDLE", help="the new folder to write, with any name (default: <last part of the first source>.skim)")
+    a.add_argument("--for", dest="purpose", default="", help="who reads the brief, and what for")
+    a.add_argument("--words", type=int, default=0, help="length of the brief (default: by the size of the source)")
+    a.add_argument("--storage-state", type=_path, metavar="FILE", help="Playwright storage state, for pages that need a sign-in")
+    a.add_argument("--ocr", choices=["fast", "both", "none"], default="fast", help="text in images: one engine, two that check each other, or none")
+    a.add_argument("--force", action="store_true", help="capture again into the same bundle, and keep the old one as <bundle>.old")
+    a = sub.add_parser("build", help="check brief.md against its quotes, and write brief.html")
+    a.add_argument("bundle", type=_path, help="the folder that capture wrote")
+    a.add_argument("--part", default="", help=argparse.SUPPRESS)  # one part of a ledger, for a full proof of a large set
     ns = p.parse_args(argv)
-    if ns.cmd == "ingest":
-        from .capture import ingest
-
-        src = ingest(ns.target, ns.out, run_ocr=False if ns.no_ocr else ns.ocr, storage_state=ns.storage_state, force=ns.force)
-        m = src["meta"]
-        how = f"{len(m['docs'])} documents" if m.get("docs") else m["extractor"]
-        print(f"{ns.out}: {m['words']} words, {len(src['sentences'])} sentences, {len(src['figures'])} figures ({how}; OCR: {', '.join(m['ocr']) or 'none'})")
-        for x in m.get("docs", []):
-            print(f"  {x['id']:4} {x['name']}: {x['words']} words, {x['figures']} figures ({x['extractor']})" + (f" [{x['group']}]" if x.get("group") else ""))
-        for x in m.get("docs") or [m]:
-            v = x.get("skipped_visuals") or {}
-            if v.get("small") or v.get("hidden") or v.get("duplicate"):
-                print(f"  {x.get('id', '')} skipped images: {v.get('small', 0)} small, {v.get('hidden', 0)} hidden, {v.get('duplicate', 0)} repeated. Open the page if one can be a figure.")
-        for x in m.get("docs") or [m]:
-            if x.get("unread_pages"):
-                print(f"  {x.get('name', '')} {x['unread_pages']} pages are images that nothing could read. Install an OCR engine: skimproof[ocr].")
-        if m.get("empty"):
-            print(f"  empty, left out: {', '.join(m['empty'])}")
-        for f in src["figures"]:
-            if f.get("flags") or len(src["figures"]) <= 6:
-                print(f"  {f['id']} {f['kind']} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}".rstrip())
-        from .plan import make
-
-        print("\n".join(make(ns.out))) if not m.get("docs") or m["words"] < 20_000 else print(f"Large set. Next: skimproof plan {ns.out} --for \"who reads it, and what for\"")
-        return 0
-    if ns.cmd == "plan":
-        from .plan import PART, make
-
-        print("\n".join(make(ns.bundle, ns.part or PART, ns.words, ns.purpose)))
-        return 0
-    if ns.cmd == "join":
-        from .plan import join
-
-        print(join(ns.bundle))
-        return 0
-    if ns.cmd == "check":
-        from .checks import run
-
-        issues = run(ns.bundle, ns.stage, ns.part)
-        if ns.json:
-            print(json.dumps([i.__dict__ for i in issues], indent=1))
-        else:
-            print("\n".join(map(str, issues) if ns.all else _short(issues)))
-            e = sum(i.level == "error" for i in issues)
-            print(f"{e} errors, {len(issues) - e} warnings")
-            if ns.stage == "auto" and not ns.part:
-                from .checks import risky
-
-                for line in risky(ns.bundle):
-                    print(line)
-        return 1 if any(i.level == "error" for i in issues) else 0
-    if ns.cmd == "pairs":
-        from .verify import write_pairs
-
-        print(write_pairs(ns.bundle, ns.split, ns.new))
-        return 0
-    if ns.cmd == "render":
-        from .render import render
-
-        print(render(ns.bundle, ns.out, embed=not ns.link_images))
-        return 0
-    if ns.cmd == "figures":
-        from .bundle import load
-
-        for f in load(ns.bundle)["figures"]:
-            for v in f.get("frames") or [f.get("view")]:
-                print(f["id"], (ns.bundle.resolve() / v) if v else "no view")
-        return 0
-    if ns.cmd == "todo":
-        from .checks import todo
-
-        rows = todo(ns.bundle, ns.part)
-        for score, sid, why, text in rows:
-            print(f"{score:.1f} {sid} [{why or 'plain'}] {text[:140]}")
-        print(f"{len(rows)} uncovered sentences")
-        return 0
-    if ns.cmd == "outline":
-        from .bundle import outline
-
-        print("\n".join(outline(ns.bundle)))
-        return 0
-    if ns.cmd == "stats":
-        from .checks import stats
-
-        print(json.dumps(stats(ns.bundle), indent=1))
-        return 0
-    return 2
+    try:
+        return capture(ns) if ns.cmd == "capture" else build(ns.bundle, ns.part)
+    except SkimError as e:
+        print(e, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
