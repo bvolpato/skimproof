@@ -130,6 +130,10 @@ class _Source:
         if self.docs:
             label = f"{self.docs[doc]['name']}, {label}"
         u = self.url(doc)
+        if s.get("page"):
+            label += f", page {s['page']}"
+            if u:  # a PDF viewer opens a page, not a text
+                return f'<a href="{e(u.split("#")[0])}#page={s["page"]}">{e(label)}</a>'
         # A bare hyphen ends a prefix in a text fragment, so "--enable-pci" needs %2D.
         frag = quote(" ".join((text or s["text"]).split()[:8]), safe="").replace("-", "%2D")
         tip = f' title="{e("In the section: " + s["under"])}"' if s.get("under") else ""
@@ -254,6 +258,11 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 if x.get("cells"):
                     cells = "".join(f"<td>{_tag(label) if c == 0 else ''}{_rich(t)}</td>" for c, t in enumerate(x["cells"]))
                     rows.append(f'<tr class="s" {attrs}>{cells}<td class="nc"><button class="n" aria-expanded="false" title="{e(tip)}">{n}</button></td></tr><tr class="sr" hidden><td colspan="{len(x["cells"]) + 1}">{_quotes(S, cs, v)}</td></tr>')
+                    continue
+                if x.get("draw"):
+                    art = (d / x["draw"]).read_bytes() if (d / x["draw"]).exists() and not x.get("draw_error") else b""
+                    put(close_flow()) if flow else None
+                    put(f'<figure class="drawn" data-u="{" ".join(x["cites"])}"><button class="zoom" title="Enlarge"><img src="data:image/svg+xml;base64,{base64.b64encode(art).decode()}" alt="{e(x["text"])}"></button><figcaption><details class="s" {attrs}><summary><b>{_rich(x["rich"])}</b> <span class="tag" title="The sources have no such figure. It shows what the cited sentences say.">Drawn for this brief</span>&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details></figcaption></figure>')
                     continue
                 more = ""
                 if x["kind"] == "pointer" and docs:

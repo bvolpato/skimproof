@@ -94,3 +94,20 @@ def test_a_label_becomes_a_tag_and_the_line_starts_with_a_capital(tmp_path):
     brief, L = checks.load_brief(d, json.loads((d / "source.json").read_text()))
     said = [b["rich"] for b in brief if b["kind"] == "sentence"]
     assert said == ["**Do not use** it for alerts.", "`run --fast` is shown."] and [u["type"] for u in L["units"]] == ["caveat", "conflict"]
+
+
+SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><defs><marker id="a"/></defs><path d="M0 0L9 9" marker-end="url(#a)"/><text x="1" y="20">delay: {}</text></svg>'
+
+
+def test_a_drawing_is_a_statement_with_quotes(tmp_path):
+    d, n = bundle(tmp_path, "# T\n## Answer\nDelay is at most 9 ms. [{n1}]\n![The delay, at most 9 ms](delay.svg) [{n1}]\n")
+    errors = lambda: [(i.code, i.text) for i in checks.run(d) if i.level == "error"]  # noqa: E731
+    assert errors() and "no such file" in errors()[0][1]
+    (d / "delay.svg").write_text(SVG.format("at most 9 ms"))
+    assert errors() == []
+    page = render(d).read_text()
+    assert "Drawn for this brief" in page and "data:image/svg+xml;base64," in page
+    (d / "delay.svg").write_text(SVG.format("12 ms"))
+    assert any("12" in t for _, t in errors())
+    (d / "delay.svg").write_text(SVG.format("9 ms").replace("</svg>", '<image href="https://x.example/a.png"/></svg>'))
+    assert any("outside files" in t for _, t in errors())

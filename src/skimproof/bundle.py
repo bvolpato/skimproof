@@ -115,6 +115,8 @@ def build(meta: dict, blocks: list[Block], figures: list[dict]) -> dict:
                 s = {"id": f"s{sid:04d}", "kind": b.kind, "block": bi, "text": p, "under": heading[-1] if heading else ""}
                 if b.lang:
                     s["lang"] = b.lang
+                if b.page:
+                    s["page"] = b.page
                 sentences.append(s)
         for ref in b.figures:
             src = ref.split("\x00")[0]

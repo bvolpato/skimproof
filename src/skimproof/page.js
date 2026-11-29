@@ -158,6 +158,8 @@
       const link = host.closest('a[href]');
       (link && words(link.innerText) === 0 ? link : host).replaceWith(p);
     }
+    // A "top" or permalink mark in a heading is not part of its text.
+    for (const a of document.querySelectorAll('h1 a[href*="#"],h2 a[href*="#"],h3 a[href*="#"],h4 a[href*="#"]')) if (/^(top|back to top|¶|#|§|🔗|link|permalink)$/i.test(a.textContent.trim())) a.remove();
     // Line-number gutters merge into code text and corrupt numbers.
     for (const pre of document.querySelectorAll('pre')) {
       for (const n of pre.querySelectorAll('*')) {

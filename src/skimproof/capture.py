@@ -16,6 +16,7 @@ from urllib.parse import unquote, urljoin, urlparse
 from . import figures as F
 from . import links, ocr
 from .bundle import build, merge, save
+from .layout import pdf_blocks, pdf_lines, unwrap
 from .text import FIGURE_URL, Block, front_matter, parse_markdown, split_documents
 
 SEEK = (0.5, 0.75, 0.9, 0.97)
@@ -92,6 +93,17 @@ def _sources(targets: list[str], out: Path) -> list[tuple[str, str]]:
 def ingest(targets: str | list[str], out: Path, *, run_ocr: bool | str = True, storage_state: str | None = None, force: bool = False) -> dict:
     """Capture one or more documents into one bundle."""
     targets = [targets] if isinstance(targets, str) else targets
+    fresh = not out.exists() or not any(out.iterdir())
+    try:
+        return _ingest(targets, out, run_ocr, storage_state, force)
+    except BaseException:
+        # A failed capture leaves nothing behind, so the same command can run again.
+        if fresh and out.exists():
+            shutil.rmtree(out, ignore_errors=True)
+        raise
+
+
+def _ingest(targets: list[str], out: Path, run_ocr: bool | str, storage_state: str | None, force: bool) -> dict:
     if out.exists() and any(out.iterdir()):
         ours = {"source.json", "source.md", "read.md", "parts", "figures", "input", "ledger.json", "ledger.d", "draft.md", "brief.md", "pairs.md", "verify.json", "verify.d", "brief.html", "blind.json", "blind.d"}
         # A folder such as d1 is ours only in a bundle.
@@ -148,7 +160,9 @@ def _read_images(got: list[tuple[str, Path, dict]], mode: str) -> None:
 
 def _one(target: str, out: Path, storage_state: str | None) -> dict:
     path = Path(target).expanduser()
-    if re.match(r"https?://", target):
+    if re.match(r"https?://", target) and (pdf := _remote_pdf(target, out)):
+        src = _pdf(pdf, out, url=target)
+    elif re.match(r"https?://", target):
         md = None if storage_state else _remote_markdown(target)
         src = _from_markdown(md[0], out, base=md[1], name=unquote(urlparse(target).path).rsplit("/", 1)[-1], url=target) if md else _web(target, out, storage_state)
     elif not path.exists():
@@ -197,12 +211,42 @@ def _remote_markdown(url: str) -> tuple[str, str] | None:
     return None
 
 
+def _remote_pdf(url: str, out: Path) -> Path | None:
+    """A browser downloads a PDF and does not show it, so get the file. None if the address is not a PDF."""
+    import urllib.error
+    import urllib.request
+
+    if not re.search(r"\.pdf(?:[?#].*)?$|/pdf/", url, re.IGNORECASE):
+        return None
+    for wait in (0, 2, 5):
+        time.sleep(wait)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+                data = r.read()
+            if data[:5] != b"%PDF-":
+                return None
+            f = out / "input" / (re.sub(r"[^\w.-]+", "-", unquote(urlparse(url).path).rsplit("/", 1)[-1]) or "document.pdf")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+            return f
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                raise SystemExit(f"{url}: HTTP {e.code}. Nothing was captured.") from None
+        except (urllib.error.URLError, TimeoutError):
+            pass
+    raise SystemExit(f"{url}: no answer. Nothing was captured. Try again later.")
+
+
 def _open(page, url: str) -> None:
     """Open a page. An error page must never become a document."""
     status = 0
     for wait in (0, 3, 8):
         page.wait_for_timeout(wait * 1000)
-        r = page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+        try:
+            r = page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+        except Exception as e:
+            why = str(e).splitlines()[0]
+            raise SystemExit(f"{url}: {'it is a file to download, not a page. Download it and give the path' if 'Download is starting' in why else why}") from None
         status = r.status if r else 0
         if status < 400:
             return
@@ -244,11 +288,11 @@ def _web(url: str, out: Path, storage_state: str | None) -> dict:
         finally:
             ctx.close()
     md, used = _choose(got, [f["id"] for f in figs])
-    blocks = parse_markdown(md)
+    blocks = unwrap(parse_markdown(md))
     _attach_captions(blocks, figs)
     local = url.startswith("file:")
     meta = {
-        "title": info["title"], "url": info["canonical"] if local else info["url"], "named": local and bool(info["canonical"]), "group": info["group"] if local else "", "updated": info["updated"], "path": Path(unquote(urlparse(url).path)).name if local else "", "lang": info["lang"], "kind": "web",
+        "title": info["title"], "url": info["canonical"] if local else info["url"], "named": bool(info["canonical"]) if local else 0 < len(info["title"]) <= 60, "group": info["group"] if local else "", "updated": info["updated"], "path": Path(unquote(urlparse(url).path)).name if local else "", "lang": info["lang"], "kind": "web",
         "extractor": used, "skipped_visuals": info["skipped"],
     }
     return build(meta, blocks, figs)
@@ -415,7 +459,7 @@ def _markdown(path: Path, out: Path) -> dict:
 
 def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") -> dict:
     front, text = front_matter(raw)
-    blocks = parse_markdown(text)
+    blocks = unwrap(parse_markdown(text))
     figs: list[dict] = []
     seen: dict[str, str] = {}
     if any(bl.figures for bl in blocks):  # plain text needs no browser
@@ -458,13 +502,12 @@ def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") 
 _CAPTION = re.compile(r"^\s*((?:Figure|Fig\.|Table)\s*\d+[.:].{5,})", re.IGNORECASE | re.MULTILINE)
 
 
-def _pdf(path: Path, out: Path) -> dict:
+def _pdf(path: Path, out: Path, url: str = "") -> dict:
     """Text by page. Figures are embedded images, plus a page render for each page with a numbered caption."""
     import pypdfium2 as pdfium
     from pypdfium2 import raw
 
     doc = pdfium.PdfDocument(str(path))
-    blocks: list[Block] = []
     figs: list[dict] = []
 
     def add(im, caption: str, kind: str, page_no: int) -> str:
@@ -477,16 +520,22 @@ def _pdf(path: Path, out: Path) -> dict:
         figs.append(f)
         return FIGURE_URL + fid + "\x00" + caption
 
+    texts = []
+    for n in range(len(doc)):
+        tp = doc[n].get_textpage()
+        texts.append((pdf_lines(tp, doc[n].get_width()) or tp.get_text_bounded().replace("\r\n", "\n")).replace("\ufffe", "-"))
+    blocks = pdf_blocks(texts)
+    if not any(b.kind == "heading" for b in blocks):  # a page number is better than no place at all
+        at, placed = 0, []
+        for b in blocks:
+            if b.page and b.page != at:
+                at = b.page
+                placed.append(Block("heading", f"Page {at}", 2, page=at))
+            placed.append(b)
+        blocks = placed
     for n in range(len(doc)):
         page = doc[n]
-        text = page.get_textpage().get_text_bounded().replace("\r\n", "\n").replace("￾", "-")
-        caps = [re.sub(r"\s+", " ", m[1]).strip() for m in _CAPTION.finditer(text)]
-        blocks.append(Block("heading", f"Page {n + 1}", 2))
-        text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
-        for para in re.split(r"\n\s*\n|(?<=[.:?!])\n(?=[A-Z])", text):
-            para = re.sub(r"\s+", " ", para).strip()
-            if para:
-                blocks.append(Block("para", para))
+        caps = [re.sub(r"\s+", " ", m[1]).strip() for m in _CAPTION.finditer(texts[n])]
         refs = []
         for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]):
             try:
@@ -498,6 +547,8 @@ def _pdf(path: Path, out: Path) -> dict:
         if caps:
             refs.append(add(page.render(scale=2.2).to_pil(), " | ".join(caps)[:600], "page render", n + 1))
         if refs:
-            blocks.append(Block("figure", "", figures=refs))
-    title = (doc.get_metadata_dict().get("Title") or path.stem).strip()
-    return build({"title": title, "path": path.name, "url": "", "kind": "pdf", "extractor": "pypdfium2", "pages": len(doc)}, blocks, figs)
+            last = max((i for i, b in enumerate(blocks) if 0 < b.page <= n + 1), default=-1)
+            blocks.insert(last + 1, Block("figure", "", figures=refs, page=n + 1))
+    first = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "")
+    title = (doc.get_metadata_dict().get("Title") or first or path.stem).strip()
+    return build({"title": title, "path": "" if url else path.name, "url": url, "named": bool(url and title != path.stem), "kind": "pdf", "extractor": "pypdfium2", "pages": len(doc)}, blocks, figs)

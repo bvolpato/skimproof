@@ -49,8 +49,9 @@ def _items(brief: list[dict], L: dict, src: dict) -> list[dict]:
             quotes, views, ctx = [], [figs[b["fig"]].get("view", "")], ""
         else:
             continue
-        key = hashlib.sha256(norm("|".join([b["text"], *quotes, *views])).encode()).hexdigest()[:12]
-        out.append({"key": key, "line": b["line"], "text": b["text"], "section": " / ".join(x for x in (b.get("section", ""), b.get("topic", "")) if x), "quotes": quotes, "views": [v for v in dict.fromkeys(views) if v], "context": ctx, "origin": origin})
+        drawn = [f"drawing: {' / '.join(b.get('drawn', []))}"] if b.get("draw") else []
+        key = hashlib.sha256(norm("|".join([b["text"], *quotes, *views, *drawn])).encode()).hexdigest()[:12]
+        out.append({"key": key, "line": b["line"], "text": b["text"] + (f" (a drawing made for this brief, {b['draw']}, with the text: {' / '.join(b.get('drawn', []))})" if b.get("draw") else ""), "section": " / ".join(x for x in (b.get("section", ""), b.get("topic", "")) if x), "quotes": quotes, "views": [v for v in dict.fromkeys(views) if v], "context": ctx, "origin": origin})
     return out
 
 

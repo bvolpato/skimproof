@@ -71,6 +71,7 @@ class Block:
     level: int = 0
     lang: str = ""
     figures: list[str] = field(default_factory=list)  # image srcs inside the block, in order
+    page: int = 0  # of a PDF
 
 
 def _inline(tok) -> tuple[str, list[str]]:

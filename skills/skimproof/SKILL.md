@@ -24,6 +24,7 @@ Fast by default: one capture, one read, one write, one check. No second reader a
    - Copy numbers, names, dates, and bounds exactly. Keep "at least", "up to", "not yet", "proposed", "only". Add no reason that the source does not give.
    - Start a limit, a gap, or a warning with `Keep in mind:`. Start a contradiction with `Conflict:` and cite both places.
    - Show a figure next to a statement only if it explains more than a sentence: `![what to see](f02)`. Open only the figures that you show.
+   - If a structure or a flow is hard to say in words and no figure shows it, make one drawing: `![what to see](rings.svg) [45-48 372]`, an SVG file in `$B` that shows only what the cited sentences say. No scripts, links, or web fonts. Support dark mode with `prefers-color-scheme`.
    - A command is a fence with its number, for example ```` ```sh [91] ````, with lines copied from the source.
    - Under 30 words in a statement, and `**bold**` for the few words that change a decision.
 4. `"$SK" check "$B"`. Repair the errors in one pass. Look one time at the warnings and at what it left out, and repair only what changes the meaning. Run it again only if there were errors.

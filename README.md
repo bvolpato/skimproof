@@ -44,7 +44,7 @@ So a skimproof brief is as complete and as accurate as a careful fresh review, a
 ## Install
 
 ```bash
-uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.5.0" skimproof --help
+uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.6.0" skimproof --help
 uvx playwright install chromium-headless-shell   # one time
 ```
 
@@ -62,11 +62,11 @@ Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown
 
 ## How it works
 
-1. **Capture.** A headless browser renders the page. Duplicated text and sticky headers go away, code loses its line numbers, and moving drawings are captured at their end state. Figures stay in their native format, with alt text, caption, SVG text, and OCR as separate layers.
+1. **Capture.** A headless browser renders the page. Duplicated text and sticky headers go away, code loses its line numbers, and moving drawings are captured at their end state. Figures stay in their native format, with alt text, caption, SVG text, and OCR as separate layers. Manual pages, RFCs, and PDFs have no markup, so their layout becomes sections, paragraphs, lists, and code, and no word is lost.
 2. **Read.** The agent reads one compact copy, with a number for each sentence.
 3. **Write.** One brief. Each line ends with the numbers of its source sentences: `The limit is 64. [12 40-42]`.
 4. **Check.** Scripts find a number, a bound, or a command that does not match its quotes, and show the strongest sentences that were left out.
-5. **Render.** One page with the brief, the source quotes, what was not used, and contradictions.
+5. **Render.** One page with the brief, the source quotes, what was not used, and contradictions. If no source has a figure for a structure or a flow, the agent can draw one. A drawing cites sentences, and its numbers must be in them.
 
 The skill keeps the main agent's context small. One agent does the whole task and returns the main points. For a large set, `skimproof plan` writes a short task file for each reader and for one editor, and the main agent holds only the paths.
 

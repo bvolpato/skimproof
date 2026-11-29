@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .bundle import expand, figure_text, load, load_blind, load_ledger, only
+from .figures import svg_text
 from .ocr import numbers
 from .text import norm
 
@@ -51,6 +52,7 @@ class Issue:
 
 _ONE = r"(?:u\d+[a-z]?|f\d+|s?\d+(?:-s?\d+)?)"
 _CITE = re.compile(rf"\[({_ONE}(?:[ ,]+{_ONE})*)\]\s*$")
+_DRAW = re.compile(r"^!\[([^\]]*)\]\(([\w.-]+\.svg)\)\s*(?:\[([^\]]*)\])?\s*$")
 _FIG = re.compile(r"^!\[[^\]]*\]\((f\d+)\)(?:\s*(.*))?$")
 
 
@@ -111,6 +113,11 @@ def parse_brief(text: str) -> list[dict]:
                 out.append({"kind": "sentence", "text": plain("; ".join(said)), "rich": "; ".join(said), "cells": row, "heads": [x for x in heads], "table": table,
                             "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": False})
             continue
+        g = _DRAW.match(line)
+        if g:
+            c = _CITE.search(line)
+            out.append({"kind": "sentence", "draw": g[2], "text": plain(g[1]), "rich": g[1], "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": False})
+            continue
         f = _FIG.match(line)
         if f:
             out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "section": section, "topic": topic, "line": n})
@@ -132,7 +139,14 @@ _LABELS = (("caveat", re.compile(r"^(?:\*\*)?keep in mind:(?:\*\*)?\s*", re.IGNO
 
 def load_brief(d: Path, src: dict) -> tuple[list[dict], dict]:
     """The brief and its ledger. A brief can cite source sentences directly, and then it needs no ledger file."""
-    return resolve((d / "brief.md").read_text(encoding="utf-8"), load_ledger(d), src)
+    brief, L = resolve((d / "brief.md").read_text(encoding="utf-8"), load_ledger(d), src)
+    for b in brief:
+        if b.get("draw"):
+            p = d / b["draw"]
+            data = p.read_bytes() if p.exists() else b""
+            b["drawn"] = svg_text(data)
+            b["draw_error"] = "no such file" if not data else "a drawing must not have scripts, links, or outside files" if re.search(rb"<script|<foreignObject|\son\w+\s*=|(?:href|src)\s*=(?!\s*[\"']?#)|url\((?!\s*[\"']?#)|@import", data, re.IGNORECASE) else ""
+    return brief, L
 
 
 def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
@@ -483,6 +497,10 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
                 if u.get("auto") and _nums(t) - allowed - seen:
                     warn("figure-number", w, f"{', '.join(sorted(_nums(t) - allowed - seen))} is in no text of the figure. Look at the image again.")
                 allowed |= _nums(u["text"])
+        if b.get("draw_error"):
+            err("drawing", w, f"{b['draw']}: {b['draw_error']}")
+        if b.get("draw") and (off := _nums(" ".join(b.get("drawn", []))) - _nums(ev, words=True)):
+            err("drawing", w, f"{b['draw']} shows {', '.join(sorted(off))}, which is not in the cited quotes")
         extra = _nums(t) - allowed
         near = _nums(norm(context(cs, src)), words=True)
         if extra - near:
@@ -596,7 +614,7 @@ def risky(d: Path, n: int = 6) -> list[str]:
 
 def brief_words(brief: list[dict]) -> int:
     """Prose, pointers, and code. Figures, headings, and recall questions do not count."""
-    return sum(len((" ".join(b["cells"]) if b.get("cells") else b["text"]).split()) for b in brief if b["kind"] in ("sentence", "pointer", "code"))
+    return sum(len((" ".join(b["cells"]) if b.get("cells") else b["text"]).split()) for b in brief if b["kind"] in ("sentence", "pointer", "code") and not b.get("draw"))
 
 
 def has_ledger(d: Path) -> bool:
