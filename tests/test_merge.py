@@ -38,7 +38,7 @@ def test_one_brief_from_two_files(tmp_path):
     (d / "brief.md").write_text("# T\n## Answer\nOne says at most 9 ms and the other 12 ms. [u01]\n")
     write_pairs(d)
     pairs = (d / "pairs.md").read_text()
-    assert "QUOTE (a.md): Delay is at most 9 ms." in pairs and "QUOTE (b.md): Delay is 12 ms." in pairs
+    assert "QUOTE (a.md, under 'A'): Delay is at most 9 ms." in pairs and "QUOTE (b.md, under 'B'): Delay is 12 ms." in pairs
     page = render(d).read_text()
     assert page.count('class="strip"') == 2 and "a.md, sentence 1" in page and "b.md, sentence 1" in page
     assert ">Documents disagree</span>" in page
@@ -69,4 +69,4 @@ def test_the_same_sentence_in_two_documents_keeps_both_names(tmp_path):
     (d / "brief.md").write_text("# T\n## Answer\nBoth pages say that the status is green. [u01]\n")
     write_pairs(d)
     pairs = (d / "pairs.md").read_text()
-    assert "QUOTE (a.md): Status is green." in pairs and "QUOTE (b.md): Status is green." in pairs
+    assert "QUOTE (a.md, under 'a'): Status is green." in pairs and "QUOTE (b.md, under 'b'): Status is green." in pairs

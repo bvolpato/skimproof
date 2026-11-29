@@ -40,7 +40,7 @@
   function read(id) {
     const [d, i] = at.get(id), [, text, why] = d.s[i], strip = strips.get(d.k);
     light([id]); strip.setAttribute('aria-valuenow', i + 1); strip.setAttribute('aria-valuetext', text);
-    say(el('b', `${many ? d.name + ', sentence' : 'Sentence'} ${i + 1} of ${d.s.length}`), why ? `, left out (${why[0].toLowerCase() + why.slice(1)}): ` : ', used here: ', el('q', short(text)));
+    say(el('b', `${many ? d.name + ', sentence' : 'Sentence'} ${i + 1} of ${d.s.length}`), why.startsWith('Not used') ? ', not used: ' : why ? `, left out (${why[0].toLowerCase() + why.slice(1)}): ` : ', used here: ', el('q', short(text)));
   }
   function clear() {
     for (const f of figures) f.classList.remove('hit'); for (const s of statements) s.classList.remove('hit');
@@ -80,7 +80,7 @@
     box.dataset.done = '1'; let last = null;
     docs.get(box.dataset.k).s.forEach(([, text, why], i) => {
       const kind = why.split(':')[0]; if (!why || (box.dataset.kind && kind !== box.dataset.kind)) return;
-      const note = box.dataset.kind ? why.slice(kind.length + 1).trim() : why;
+      const note = box.dataset.kind ? why.slice(kind.length + 1).trim() : why.replace(/^Not used: /, '');
       if (note !== last && note) box.append(el('p', note[0].toUpperCase() + note.slice(1), 'note'));
       last = note;
       const p = el('p'), many = text.includes('\n'); p.append(el('b', String(i + 1)), many ? '' : text); box.append(p); if (many) box.append(el('pre', text));

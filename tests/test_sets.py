@@ -1,4 +1,5 @@
 import json
+import re
 
 from PIL import Image
 
@@ -81,7 +82,7 @@ def test_notes_name_places_and_documents_for_a_reader(tmp_path):
     src = ingest([str(tmp_path / "a.md"), str(tmp_path / "b.md")], tmp_path / "set", run_ocr=False)
     a, b = (s["id"] for s in src["sentences"] if s["kind"] == "para")
     note = _Source(src).note(f"d1 says 9 ms ({a}) (u12); {b} says 12 ms.")
-    assert note == "a.md says 9 ms (<span>a.md, sentence 1</span>); <span>b.md, sentence 1</span> says 12 ms."
+    assert re.sub(r" title=\"[^\"]*\"", "", note) == "a.md says 9 ms (<span>a.md, sentence 1</span>); <span>b.md, sentence 1</span> says 12 ms."
 
 
 def test_the_whole_brief_has_the_last_word(tmp_path):

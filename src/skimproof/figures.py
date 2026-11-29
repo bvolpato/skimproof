@@ -60,7 +60,7 @@ def fit(im: Image.Image) -> Image.Image:
 def save_png(d: Path, fid: str, name: str, im: Image.Image) -> str:
     p = d / "figures" / fid / f"{name}.png"
     p.parent.mkdir(parents=True, exist_ok=True)
-    fit(im).save(p, optimize=True)
+    fit(im).save(p, compress_level=4)
     return str(p.relative_to(d))
 
 

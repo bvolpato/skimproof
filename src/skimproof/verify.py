@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from .bundle import load, load_ledger, load_verdicts
-from .checks import Issue, context, parse_brief
+from .bundle import load, load_verdicts
+from .checks import Issue, context, load_brief
 from .text import norm
 
 VERDICTS = ("SUPPORTED", "NEIGHBOR", "SCOPE", "UNSUPPORTED")
@@ -18,9 +18,12 @@ def _items(brief: list[dict], L: dict, src: dict) -> list[dict]:
     names = {x["id"]: x["name"] for x in src["meta"].get("docs", [])}
     doc_of = {s["id"]: s.get("doc") for s in src["sentences"]} | {f["id"]: f.get("doc") for f in src["figures"]}
     out = []
+    heads = {s["id"]: s.get("under", "") for s in src["sentences"]}
+
     def said_by(a: dict) -> str:
         # A sentence can say which document or figure states it, so the checker must see that.
-        parts = [names.get(doc_of.get(a.get("s") or a.get("fig")) or "", ""), f"text in figure {a['fig']}" if a.get("fig") else ""]
+        under = heads.get(a.get("s", ""), "")
+        parts = [names.get(doc_of.get(a.get("s") or a.get("fig")) or "", ""), f"under {under!r}" if under else "", f"text in figure {a['fig']}" if a.get("fig") else ""]
         return ", ".join(x for x in parts if x)
 
     for b in brief:
@@ -53,8 +56,8 @@ def _items(brief: list[dict], L: dict, src: dict) -> list[dict]:
 
 def write_pairs(d: Path, split: int = 0, new: bool = False) -> str:
     """The worksheet. With split, one file for each checker. With new, only what has no passing verdict yet."""
-    src, L = load(d), load_ledger(d)
-    items = _items(parse_brief((d / "brief.md").read_text(encoding="utf-8")), L, src)
+    src = load(d)
+    items = _items(*load_brief(d, src), src)
     if new:
         done = {k for k, v in load_verdicts(d).items() if v.get("verdict") == "SUPPORTED"}
         items = [x for x in items if x["key"] not in done]

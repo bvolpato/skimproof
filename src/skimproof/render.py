@@ -12,8 +12,8 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import quote
 
-from .bundle import expand, load, load_ledger, load_verdicts
-from .checks import PROSE, brief_words, parse_brief
+from .bundle import expand, load, load_verdicts
+from .checks import PROSE, brief_words, load_brief
 
 WPM = 238  # mean silent reading rate for adult English non-fiction, Brysbaert 2019
 e = html.escape
@@ -132,7 +132,8 @@ class _Source:
         u = self.url(doc)
         # A bare hyphen ends a prefix in a text fragment, so "--enable-pci" needs %2D.
         frag = quote(" ".join((text or s["text"]).split()[:8]), safe="").replace("-", "%2D")
-        return f'<a href="{e(u)}#:~:text={frag}">{e(label)}</a>' if u else f"<span>{e(label)}</span>"
+        tip = f' title="{e("In the section: " + s["under"])}"' if s.get("under") else ""
+        return f'<a href="{e(u)}#:~:text={frag}"{tip}>{e(label)}</a>' if u else f"<span{tip}>{e(label)}</span>"
 
     def note(self, text: str) -> str:
         """A note for a person: IDs become links to the place, and unit IDs go away."""
@@ -166,8 +167,8 @@ def _quotes(S: _Source, cs: list[dict], verdict: dict | None) -> str:
 def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     from .verify import _items
 
-    src, L = load(d), load_ledger(d)
-    brief = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
+    src = load(d)
+    brief, L = load_brief(d, src)
     S = _Source(src)
     docs, number = S.docs, S.number
     units = {u["id"]: u for u in L["units"]}
@@ -288,6 +289,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
         kind, _, note = why.get(sid, "").partition(":")
         note = note.strip()
         name = CUT_NAMES.get(kind, kind)
+        if not kind and L.get("quick"):
+            return f"Not used: {S.all[sid].get('under') or 'start'}"
         if not kind:
             return "Kept in the notes, not in the brief"
         return name if not note or note in units or note in number else f"{name}: {note}"
@@ -340,7 +343,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 counts[k] = counts.get(k, 0) + 1
     order = sorted(counts.items(), key=lambda x: -x[1])
     if docs:
-        cut = f'<p class="sum">{_and([f"{n:,} {CUT_NOUNS.get(k, (k, k))[n != 1]}" for k, n in order])}.</p>' if order else ""
+        cut = "" if L.get("quick") else f'<p class="sum">{_and([f"{n:,} {CUT_NOUNS.get(k, (k, k))[n != 1]}" for k, n in order])}.</p>' if order else ""
         group = None
         for x in data:
             g = docs[x["k"]].get("group", "")
@@ -351,13 +354,13 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             if left_n:
                 cut += f'<details class="lo" data-k="{x["k"]}"><summary>{e(x["name"])} <span>{left_n:,} of {len(x["s"]):,}</span></summary></details>'
     else:
-        cut = "".join(f'<details class="lo" data-k="" data-kind="{e(k)}"><summary>{e(k)} <span>{n:,}</span></summary></details>' for k, n in order)
+        cut = f'<details class="lo" data-k=""><summary>Sentences that this brief does not use <span>{sum(counts.values()):,} of {total:,}</span></summary></details>' if L.get("quick") else "".join(f'<details class="lo" data-k="" data-kind="{e(k)}"><summary>{e(k)} <span>{n:,}</span></summary></details>' for k, n in order)
     hidden = [f for f in L.get("figures", []) if f.get("use") != "inline"]
     left = [u for u in L["units"] if u["id"] not in cited]
     if docs and (hidden or left) and len(by_group) > 1:
         cut += '<p class="gh">Also</p>'
     if hidden:
-        cut += f"<details><summary>Figures not shown <span>{len(hidden)}</span></summary>" + "".join(f"<p>{e(docs[S.figs[f['id']]['doc']]['name']) + ': ' if docs and f['id'] in S.figs else ''}{S.note(f.get('reason', ''))}</p>" for f in hidden) + "</details>"
+        cut += f"<details><summary>Figures not shown <span>{len(hidden)}</span></summary>" + "".join(f"<p>{f['id'] + ' ' if not f.get('reason') else ''}{e(docs[S.figs[f['id']]['doc']]['name']) + ': ' if docs and f['id'] in S.figs else ''}{S.note(f.get('reason', ''))}</p>" for f in hidden) + "</details>"
     if left:
         rows_, last = [], None
         for u in left:
@@ -379,7 +382,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     title = L.get("title") or src["meta"].get("title") or "Brief"
     judged = [verdicts[x["line"]]["verdict"] for x in items if x["line"] in verdicts]
     good = sum(v in ("SUPPORTED", "NEIGHBOR") for v in judged)
-    trust = f"An independent reader confirmed {good:,} of {len(items):,} statements." if judged else "No independent reader checked this brief yet."
+    trust = f"An independent reader confirmed {good:,} of {len(items):,} statements." if judged else "The quotes are exact. No second reader judged the statements."
     days = sorted(x["updated"] for x in docs.values() if x.get("updated")) or ([src["meta"]["updated"]] if src["meta"].get("updated") else [])
     fresh = f"Captured {_day(src['meta']['captured'])}." if src["meta"].get("captured") else ""
     if days:

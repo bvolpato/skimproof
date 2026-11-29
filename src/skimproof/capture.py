@@ -6,10 +6,12 @@ import io
 import re
 import shutil
 import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 from . import figures as F
 from . import links, ocr
@@ -23,16 +25,33 @@ def _asset(*parts: str) -> str:
     return resources.files("skimproof").joinpath(*parts).read_text(encoding="utf-8")
 
 
+class _Shared:
+    """One browser for all documents of a run. It starts only when a document needs it."""
+
+    def __init__(self) -> None:
+        self.pw = self.b = None
+
+    def get(self):
+        if self.b is None:
+            from playwright.sync_api import sync_playwright
+
+            self.pw = sync_playwright().start()
+            self.b = self.pw.chromium.launch(headless=True)
+        return self.b
+
+    def close(self) -> None:
+        if self.b is not None:
+            self.b.close()
+            self.pw.stop()
+        self.b = self.pw = None
+
+
+_run = _Shared()
+
+
 @contextmanager
 def browser():
-    from playwright.sync_api import sync_playwright
-
-    with sync_playwright() as p:
-        b = p.chromium.launch(headless=True)
-        try:
-            yield b
-        finally:
-            b.close()
+    yield _run.get()
 
 
 READABLE = (".html", ".htm", ".md", ".markdown", ".txt", ".pdf")
@@ -70,11 +89,11 @@ def _sources(targets: list[str], out: Path) -> list[tuple[str, str]]:
     return found
 
 
-def ingest(targets: str | list[str], out: Path, *, run_ocr: bool = True, storage_state: str | None = None, force: bool = False) -> dict:
+def ingest(targets: str | list[str], out: Path, *, run_ocr: bool | str = True, storage_state: str | None = None, force: bool = False) -> dict:
     """Capture one or more documents into one bundle."""
     targets = [targets] if isinstance(targets, str) else targets
     if out.exists() and any(out.iterdir()):
-        ours = {"source.json", "source.md", "figures", "input", "ledger.json", "ledger.d", "draft.md", "brief.md", "pairs.md", "verify.json", "verify.d", "brief.html", "blind.json", "blind.d"}
+        ours = {"source.json", "source.md", "read.md", "parts", "figures", "input", "ledger.json", "ledger.d", "draft.md", "brief.md", "pairs.md", "verify.json", "verify.d", "brief.html", "blind.json", "blind.d"}
         # A folder such as d1 is ours only in a bundle.
         parts_of = [x for x in out.iterdir() if (out / "source.json").exists() and re.fullmatch(r"d\d+|pairs-\d+\.md", x.name)]
         if not force or {x.name for x in out.iterdir()} - ours - {x.name for x in parts_of}:
@@ -83,24 +102,55 @@ def ingest(targets: str | list[str], out: Path, *, run_ocr: bool = True, storage
             shutil.rmtree(old, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
     found = _sources(targets, out)
-    if len(found) == 1:
-        src = _one(found[0][0], out, run_ocr, storage_state)
-    else:
-        parts = []
+    got: list[tuple[str, Path, dict]] = []
+    failed: list[str] = []
+    try:
         for n, (t, group) in enumerate(found, 1):
-            (out / f"d{n}").mkdir(exist_ok=True)
-            one = _one(t, out / f"d{n}", run_ocr, storage_state)
+            home = out if len(found) == 1 else out / f"d{n}"
+            home.mkdir(exist_ok=True)
+            try:
+                one = _one(t, home, storage_state)
+            except SystemExit as e:
+                failed.append(str(e))
+                continue
             one["meta"]["group"] = one["meta"].get("group") or group
-            parts.append((f"d{n}", t, one))
-        src = merge(parts)
+            got.append((t, home, one))
+    finally:
+        _run.close()
+    if failed:  # a brief of only a part of the set would look complete
+        raise SystemExit("\n".join([*failed, f"{len(failed)} of {len(found)} documents failed, so nothing was saved."] if len(found) > 1 else failed))
+    _read_images(got, "fast" if run_ocr is True else (run_ocr or "none"))
+    src = got[0][2] if len(got) == 1 else merge([(home.name, t, one) for t, home, one in got])
     save(out, src)
     return src
 
 
-def _one(target: str, out: Path, run_ocr: bool, storage_state: str | None) -> dict:
+def _read_images(got: list[tuple[str, Path, dict]], mode: str) -> None:
+    """OCR after capture, several images at a time. Real SVG text is exact, so OCR is only for pixels and for text drawn as outlines."""
+    engines = ocr.engines(mode)
+    jobs = [(home / f["view"], f) for _, home, one in got for f in one["figures"] if engines and f.get("view") and len(f["layers"].get("svg") or []) < 3]
+
+    if len(jobs) < 4:
+        texts = [ocr.read(path, engines) for path, _ in jobs]
+    else:
+        # OCR holds the interpreter lock, so several images need several processes.
+        with ProcessPoolExecutor(min(4, len(jobs))) as pool:
+            texts = list(pool.map(ocr.read, [path for path, _ in jobs], [engines] * len(jobs)))
+    for (_, f), text in zip(jobs, texts, strict=True):
+        f["layers"]["ocr"] = text
+        bad = ocr.disagreements(text)
+        if bad:
+            f["ocr_disagreement"] = bad
+    for _, _, one in got:
+        one["meta"]["ocr"] = engines
+        links.annotate(one)
+
+
+def _one(target: str, out: Path, storage_state: str | None) -> dict:
     path = Path(target).expanduser()
     if re.match(r"https?://", target):
-        src = _web(target, out, storage_state)
+        md = None if storage_state else _remote_markdown(target)
+        src = _from_markdown(md[0], out, base=md[1], name=unquote(urlparse(target).path).rsplit("/", 1)[-1], url=target) if md else _web(target, out, storage_state)
     elif not path.exists():
         raise SystemExit(f"No such file: {target}")
     elif path.suffix.lower() in (".html", ".htm"):
@@ -117,18 +167,48 @@ def _one(target: str, out: Path, run_ocr: bool, storage_state: str | None) -> di
         hint = F.guess_decorative(f)
         if hint:
             f.setdefault("flags", []).append(f"maybe decorative: {hint}")
-        # Real SVG text is exact. OCR is only for pixels and for SVG text drawn as outlines.
-        if run_ocr and f.get("view") and len(f["layers"].get("svg") or []) < 3:
-            f["layers"]["ocr"] = ocr.read(out / f["view"])
-            bad = ocr.disagreements(f["layers"]["ocr"])
-            if bad:
-                f["ocr_disagreement"] = bad
-    src["meta"]["ocr"] = ocr.available() if run_ocr else []
-    links.annotate(src)
     return src
 
 
 # ---------------------------------------------------------------- web
+
+
+def _remote_markdown(url: str) -> tuple[str, str] | None:
+    """The Markdown of a page that is a Markdown file. It is exact, and it needs no browser. None if there is none."""
+    import urllib.error
+    import urllib.request
+
+    m = re.match(r"https?://github\.com/([^/]+/[^/]+)/blob/([^?#]+\.(?:md|markdown|rst|txt))(?:[?#].*)?$", url, re.IGNORECASE)
+    raw = f"https://raw.githubusercontent.com/{m[1]}/{m[2]}" if m else url
+    if not m and not re.search(r"\.(?:md|markdown)(?:[?#].*)?$", url, re.IGNORECASE):
+        return None
+    for wait in (0, 2, 5):
+        time.sleep(wait)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(raw, headers={"User-Agent": "Mozilla/5.0"}), timeout=30) as r:
+                if "html" in r.headers.get("Content-Type", ""):
+                    return None
+                return r.read().decode("utf-8", "replace"), raw.split("?")[0].split("#")[0]
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                return None  # private or missing: the browser can have a better answer
+        except (urllib.error.URLError, TimeoutError):
+            pass
+    return None
+
+
+def _open(page, url: str) -> None:
+    """Open a page. An error page must never become a document."""
+    status = 0
+    for wait in (0, 3, 8):
+        page.wait_for_timeout(wait * 1000)
+        r = page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+        status = r.status if r else 0
+        if status < 400:
+            return
+        if status < 500 and status != 429:
+            break
+    raise SystemExit(f"{url}: HTTP {status}. Nothing was captured. Try again later, or use --storage-state for a page that needs a sign-in.")
 
 
 def _web(url: str, out: Path, storage_state: str | None) -> dict:
@@ -139,18 +219,21 @@ def _web(url: str, out: Path, storage_state: str | None) -> dict:
         )
         try:
             page = ctx.new_page()
-            page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+            _open(page, url)
             try:
-                page.wait_for_load_state("networkidle", timeout=8_000)
+                page.wait_for_load_state("load" if url.startswith("file:") else "networkidle", timeout=8_000)
             except Exception:
                 pass
-            # Lazy images and charts render only near the viewport.
-            h = page.evaluate("document.documentElement.scrollHeight")
-            for y in range(0, min(h, 120_000), 700):
-                page.evaluate(f"window.scrollTo(0,{y})")
-                page.wait_for_timeout(100)
-            page.evaluate("window.scrollTo(0,0)")
-            page.wait_for_timeout(600)
+            # Lazy images and charts render only near the viewport. A saved file has no lazy network content.
+            if url.startswith("file:") and "<script" not in page.content():
+                page.evaluate("Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => 0); }))")
+            else:
+                h = page.evaluate("document.documentElement.scrollHeight")
+                for y in range(0, min(h, 120_000), 800):
+                    page.evaluate(f"window.scrollTo(0,{y})")
+                    page.wait_for_timeout(60)
+                page.evaluate("window.scrollTo(0,0)")
+                page.wait_for_timeout(500)
             page.evaluate(_asset("page.js"))
             info = page.evaluate("__skimproof.tag()")
             page.evaluate("__skimproof.uncover()")
@@ -327,44 +410,49 @@ def _sample(page, loc, out: Path, f: dict, live: bool = False, shoot=None) -> No
 
 
 def _markdown(path: Path, out: Path) -> dict:
-    front, text = front_matter(path.read_text(encoding="utf-8"))
+    return _from_markdown(path.read_text(encoding="utf-8"), out, base=path.resolve().as_uri(), name=path.name)
+
+
+def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") -> dict:
+    front, text = front_matter(raw)
     blocks = parse_markdown(text)
     figs: list[dict] = []
     seen: dict[str, str] = {}
-    with browser() as b:
-        ctx = b.new_context()
-        page = ctx.new_page()
-        for bl in blocks:
-            refs = []
-            for ref in bl.figures:
-                src, _, alt = ref.partition("\x00")
-                if src not in seen:
-                    fid = f"f{len(figs) + 1:02d}"
-                    seen[src] = fid
-                    f = {"id": fid, "tag": "img", "kind": "image", "src": src, "layers": {"alt": alt, "caption": "", "label": "", "title": ""}}
-                    url = src if re.match(r"(https?:|data:)", src) else (path.parent / unquote(src)).resolve().as_uri()
-                    data, mime = _fetch(ctx, page, url)
-                    if data:
-                        f["native"] = F.store_native(out, fid, data, mime, src)
-                        try:
-                            if f["native"]["mime"] == "image/svg+xml":
-                                f["kind"] = "svg"
-                                _svg_views(ctx, out, f, data)
-                            else:
-                                F.raster_views(out, f, data)
-                        except Exception as e:
-                            f.setdefault("flags", []).append(f"not decodable: {type(e).__name__}")
-                    else:
-                        f.setdefault("flags", []).append("file not found")
-                    figs.append(f)
-                refs.append(FIGURE_URL + seen[src] + "\x00" + alt)
-            bl.figures = refs
-        ctx.close()
-    title = front.get("title") or next((b.text for b in blocks if b.kind == "heading"), path.stem)
-    url = next((front[k] for k in ("url", "source", "link") if re.match(r"https?://", front.get(k, ""))), "")
+    if any(bl.figures for bl in blocks):  # plain text needs no browser
+        with browser() as b:
+            ctx = b.new_context()
+            page = ctx.new_page()
+            for bl in blocks:
+                refs = []
+                for ref in bl.figures:
+                    src, _, alt = ref.partition("\x00")
+                    if src not in seen:
+                        fid = f"f{len(figs) + 1:02d}"
+                        seen[src] = fid
+                        f = {"id": fid, "tag": "img", "kind": "image", "src": src, "layers": {"alt": alt, "caption": "", "label": "", "title": ""}}
+                        where = src if re.match(r"(https?:|data:)", src) else urljoin(base, src)
+                        data, mime = _fetch(ctx, page, where)
+                        if data:
+                            f["native"] = F.store_native(out, fid, data, mime, src)
+                            try:
+                                if f["native"]["mime"] == "image/svg+xml":
+                                    f["kind"] = "svg"
+                                    _svg_views(ctx, out, f, data)
+                                else:
+                                    F.raster_views(out, f, data)
+                            except Exception as e:
+                                f.setdefault("flags", []).append(f"not decodable: {type(e).__name__}")
+                        else:
+                            f.setdefault("flags", []).append("file not found")
+                        figs.append(f)
+                    refs.append(FIGURE_URL + seen[src] + "\x00" + alt)
+                bl.figures = refs
+            ctx.close()
+    title = front.get("title") or next((b.text for b in blocks if b.kind == "heading"), name.rsplit(".", 1)[0])
+    url = url or next((front[k] for k in ("url", "source", "link") if re.match(r"https?://", front.get(k, ""))), "")
     updated = next((front[k][:10] for k in ("updated", "modified", "last_modified", "last-modified", "date") if re.match(r"\d{4}-\d\d-\d\d", front.get(k, ""))), "")
     group = next((front[k] for k in ("group", "category") if front.get(k)), "")
-    return build({"title": title, "path": path.name, "url": url, "named": bool(front.get("title")), "group": group, "updated": updated, "kind": "markdown", "extractor": "markdown-it"}, blocks, figs)
+    return build({"title": title, "path": "" if url else name, "url": url, "named": bool(front.get("title")), "group": group, "updated": updated, "kind": "markdown", "extractor": "markdown-it"}, blocks, figs)
 
 
 _CAPTION = re.compile(r"^\s*((?:Figure|Fig\.|Table)\s*\d+[.:].{5,})", re.IGNORECASE | re.MULTILINE)

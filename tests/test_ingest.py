@@ -49,3 +49,56 @@ def test_a_site_extractor_that_returns_one_code_block_is_rejected():
     fenced = "# file.md\n\n```markdown\n" + prose + "\n```\n"
     assert _choose({"generic": prose, "site": fenced, "name": "GitHub"}, [])[0] == prose
     assert _choose({"generic": prose, "site": prose + "More.", "name": "X"}, [])[0] == prose + "More."
+
+
+def test_an_error_page_never_becomes_a_document(tmp_path):
+    import http.server
+    import threading
+
+    import pytest
+
+    from skimproof.capture import ingest
+
+    class Down(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<h1>Unicorn!</h1><p>We are having a really bad day. This is not the document that you asked for.</p>")
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Down)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(SystemExit, match="HTTP 404"):
+            ingest(f"http://127.0.0.1:{server.server_port}/page", tmp_path / "b", run_ocr=False)
+    finally:
+        server.shutdown()
+
+
+def test_remote_markdown_is_read_without_a_browser(tmp_path, monkeypatch):
+    import http.server
+    import threading
+
+    from skimproof import capture
+
+    class Files(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b"# Notes\n\nThe limit is 64.\n")
+
+        def log_message(self, *a):
+            pass
+
+    monkeypatch.setattr(capture._Shared, "get", lambda self: (_ for _ in ()).throw(AssertionError("no browser is needed")))
+    server = http.server.HTTPServer(("127.0.0.1", 0), Files)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        src = capture.ingest(f"http://127.0.0.1:{server.server_port}/notes.md", tmp_path / "b", run_ocr=False)
+    finally:
+        server.shutdown()
+    assert src["meta"]["title"] == "Notes" and src["meta"]["url"].endswith("/notes.md") and src["sentences"][-1]["text"] == "The limit is 64."

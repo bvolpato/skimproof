@@ -25,6 +25,7 @@ def load(d: Path) -> dict:
 def save(d: Path, src: dict) -> None:
     (d / "source.json").write_text(json.dumps(src, indent=1, ensure_ascii=False), encoding="utf-8")
     (d / "source.md").write_text(to_agent_markdown(src), encoding="utf-8")
+    (d / "read.md").write_text(to_read(src), encoding="utf-8")
     # One reading copy for each document, so that several readers can share the work.
     for x in src["meta"].get("docs", []):
         (d / x["id"]).mkdir(exist_ok=True)
@@ -179,6 +180,75 @@ def merge(parts: list[tuple[str, str, dict]]) -> dict:
     meta = {"title": f"{len(docs)} documents", "url": "", "path": "", "lang": first_meta.get("lang", ""), "kind": "set", "docs": docs, "words": sum(x["words"] for x in docs), "ocr": first_meta.get("ocr", []),
             "schema": SCHEMA, "captured": first_meta["captured"], "empty": empty, "extractor": "", "duplicate_blocks_dropped": sum(p[2]["meta"]["duplicate_blocks_dropped"] for p in parts)}
     return {"meta": meta, "sentences": sentences, "figures": figures}
+
+
+CODE_LINES = 16
+
+
+def to_read(src: dict, ids: set[str] | None = None) -> str:
+    """The short reading copy: one number for each sentence, one line for each paragraph, one header for each table, one line for each figure."""
+    m = src["meta"]
+    docs = {x["id"]: x for x in m.get("docs", [])}
+    here = [s for s in src["sentences"] if ids is None or s["id"] in ids]
+    shown = {s["id"] for s in here}
+    in_docs = {s.get("doc") for s in here}
+    after: dict[str, list[dict]] = {}
+    for f in src["figures"]:
+        after.setdefault(f["after"] if f["after"] in shown else "", []).append(f)
+    out = [f"# {m.get('title') or 'Source'}" if not docs else f"# {len([x for x in docs if x in in_docs])} documents", m.get("url") or m.get("path") or "", ""]
+
+    def figure(f: dict) -> None:
+        if docs and f.get("doc") not in in_docs:
+            return
+        t = figure_text(f)
+        said = " ".join(dict.fromkeys(t[k] for k in ("caption", "alt", "label") if t.get(k)))
+        inside = " ".join((t.get("svg") or next((v for k, v in t.items() if k.startswith("ocr")), "")).split()[:40])
+        out.append(f"![{f['id']}]({f.get('view') or (f.get('native') or {}).get('path', '')}) {said[:200]}" + (f" | text: {inside}" if inside else ""))
+
+    for f in after.get("", []) if ids is None else []:
+        figure(f)
+    doc = block = None
+    cols: list[str] = []
+    for i, s in enumerate(here):
+        n = int(s["id"][1:])
+        if docs and s.get("doc") != doc:
+            doc = s.get("doc")
+            x = docs[doc]
+            out += ["", f"# {doc} {x['name']}" + (f" (changed {x['updated']})" if x.get("updated") else ""), ""]
+        if s["kind"] == "heading":
+            cols = []
+            out += ["", "#" * max(2, s["level"]) + f" {s['text']}", ""]
+        elif s["kind"] == "code":
+            lines = s["text"].splitlines()
+            more = f"\n(+{len(lines) - CODE_LINES} lines in source.md)" if len(lines) > CODE_LINES else ""
+            out.append(f"[{n}] ```{s.get('lang', '')}\n" + "\n".join(lines[:CODE_LINES]) + more + "\n```")
+        elif s["kind"] == "row":
+            cells = [c.split(": ", 1) for c in s["text"].split(" | ")]
+            heads = [c[0] for c in cells if len(c) == 2]
+            if len(heads) == len(cells) and all(len(h) < 60 for h in heads):
+                if heads != cols:
+                    cols = heads
+                    out.append("| " + " | ".join(heads) + " |")
+                out.append(f"[{n}] " + " | ".join(c[1] for c in cells))
+            else:
+                out.append(f"[{n}] {s['text']}")
+        else:
+            cols = []
+            lead = {"item": "- ", "quote": "> "}.get(s["kind"], "")
+            if s["block"] == block and i and here[i - 1]["kind"] == s["kind"]:
+                out[-1] += f" [{n}] {s['text']}"
+            else:
+                out.append(f"{lead}[{n}] {s['text']}")
+        block = s["block"]
+        for f in after.get(s["id"], []):
+            figure(f)
+            block = None
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)) + "\n"
+
+
+def tokens(text: str) -> int:
+    """A rough count, to plan the reading."""
+    return len(text) // 4
 
 
 def figure_text(f: dict) -> dict[str, str]:

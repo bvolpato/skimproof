@@ -38,7 +38,7 @@
       </div>
       <div class="cmd"><pre data-panel="claude">claude plugin marketplace add bvolpato/skimproof
 claude plugin install skimproof@skimproof</pre><pre data-panel="agent" hidden>git clone https://github.com/bvolpato/skimproof
-cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.4.0" \
+cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.5.0" \
   skimproof ingest https://example.com/article -o article.skim</pre><button class="copy" type="button">Copy</button></div>
     </div>
     <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file. Several links become one brief.</p>
@@ -74,7 +74,7 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
 <section id="figures">
   <div class="wrap">
     <h2>Figures are evidence</h2>
-    <p class="intro">The agent looks at each image before it reads any text about it. The native file stays, with each text layer kept apart: alt text, caption, drawn text, and OCR.</p>
+    <p class="intro">In a full proof, the agent looks at each image before it reads any text about it. The native file always stays, with each text layer kept apart: alt text, caption, drawn text, and OCR.</p>
     <div class="pair">
       <figure><img src="demos/lanternfish/figures/f02/frame-1.png" width="1440" height="520" alt="Frame from the middle of the animation: 27 of 40 delivered, rising" loading="lazy"><figcaption><b>A frame from the middle.</b> A screenshot at this moment would report 27.</figcaption></figure>
       <figure class="good"><img src="demos/lanternfish/figures/f02/frame-2.png" width="1440" height="520" alt="Last state of the animation: 38 of 40 delivered, high tide" loading="lazy"><figcaption><b>The end state.</b> The capture samples the loop and keeps the frame with the most visible text.</figcaption></figure>
@@ -90,7 +90,7 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
 <section id="tested" class="band">
   <div class="wrap">
     <h2>Evidence</h2>
-    <p class="intro">Two tests on fresh public documents. The plan and the 90 questions were published before any brief existed. Brief lengths were within 3%, the readers, graders and auditors were blind, and the auditors found 96% of errors that were planted on purpose.</p>
+    <p class="intro">These tests measured the full proof, which is optional. Two tests on fresh public documents. The plan and the 90 questions were published before any brief existed. Brief lengths were within 3%, the readers, graders and auditors were blind, and the auditors found 96% of errors that were planted on purpose.</p>
     <div class="stats">
       <figure class="stat"><b>75.6 = 75.6 = 75.6</b><figcaption>of 100 questions answered from a plain one-shot brief, a brief reviewed by its writer, and a skimproof brief. No text: 0. Full document: 100.</figcaption></figure>
       <figure class="stat"><b>0 errors in 110 sentences</b><figcaption>The reviewed brief had 1 and the one-shot 2. These counts are too small to tell apart, and all three were clean.</figcaption></figure>
@@ -105,11 +105,11 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
     <h2>The agent reads. The tool checks.</h2>
     <ol class="steps">
       <li><b>Capture</b><span>A headless browser renders the page. Hidden copies, sticky headers, and code line numbers go. Figures keep their native format.</span></li>
-      <li><b>Look</b><span>Each image is read alone, before its caption. Text beside an image changes what a model reports.</span></li>
-      <li><b>Draft</b><span>One dense brief, inside a word budget.</span></li>
-      <li><b>Prove</b><span>Each sentence gets its quotes. Scripts compare numbers, words such as &ldquo;at least&rdquo;, negatives, and scope.</span></li>
-      <li><b>Account</b><span>Each source sentence is used or written off with a reason. Uncovered cautions come first.</span></li>
-      <li><b>Verify</b><span>A fresh agent judges each sentence. An edit makes its old verdict invalid.</span></li>
+      <li><b>Read</b><span>The agent reads one compact copy, with a number for each sentence. A large set is shared among several agents.</span></li>
+      <li><b>Write</b><span>One brief. Each line ends with the numbers of the source sentences that it rests on.</span></li>
+      <li><b>Check</b><span>Scripts compare numbers, words such as &ldquo;at least&rdquo;, negatives, scope, and commands with the quotes.</span></li>
+      <li><b>Render</b><span>One page with the brief, its quotes, and every sentence that it does not use.</span></li>
+      <li><b>Only if you ask</b><span>A fresh agent judges each statement, or a full proof gives a reason for each sentence that is left out.</span></li>
     </ol>
     <p class="note">The rules come from 63 papers and reviews, 51 of them read in full. The <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a> lists what each one shows, what it does not, and where our first design cited it wrong.</p>
   </div>

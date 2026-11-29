@@ -49,7 +49,8 @@ class Issue:
 
 # ---------------------------------------------------------------- brief parsing
 
-_CITE = re.compile(r"\[((?:u\d+[a-z]?)(?:[ ,]+u\d+[a-z]?)*)\]\s*$")
+_ONE = r"(?:u\d+[a-z]?|f\d+|s?\d+(?:-s?\d+)?)"
+_CITE = re.compile(rf"\[({_ONE}(?:[ ,]+{_ONE})*)\]\s*$")
 _FIG = re.compile(r"^!\[[^\]]*\]\((f\d+)\)(?:\s*(.*))?$")
 
 
@@ -123,6 +124,85 @@ def parse_brief(text: str) -> list[dict]:
         out.append({"kind": kind,
                     "text": plain(body), "rich": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": bullet})
     return out
+
+
+ANAPHOR = re.compile(r"(?:It|Its|This|These|They|Their|That|Those|Such|Both|The (?:flag|option|feature|value|default|specified|argument|file|process|command|tool|same|latter|former))\b")
+_LABELS = (("caveat", re.compile(r"^(?:\*\*)?keep in mind:(?:\*\*)?\s*", re.IGNORECASE)), ("conflict", re.compile(r"^(?:\*\*)?(?:conflict|pages disagree|documents disagree):(?:\*\*)?\s*", re.IGNORECASE)))
+
+
+def load_brief(d: Path, src: dict) -> tuple[list[dict], dict]:
+    """The brief and its ledger. A brief can cite source sentences directly, and then it needs no ledger file."""
+    return resolve((d / "brief.md").read_text(encoding="utf-8"), load_ledger(d), src)
+
+
+def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
+    brief = parse_brief(text)
+    number = {int(s["id"][1:]): s["id"] for s in src["sentences"]}
+    L = {**L, "units": list(L.get("units", [])), "figures": list(L.get("figures", []))}
+    by = {s["id"]: s for s in src["sentences"]}
+    figs = {f["id"]: f for f in src["figures"]}
+    direct = False
+    order = [s["id"] for s in src["sentences"] if s["kind"] != "heading"]
+    spot = {s: i for i, s in enumerate(order)}
+
+    def lead_in(sid: str) -> str:
+        """The sentence before one that starts with "It" or "This flag": without it, the quote does not say what it is about."""
+        i = spot.get(sid, 0)
+        before = by[order[i - 1]] if i else {}
+        same = before.get("doc") == by[sid].get("doc") and before.get("under") == by[sid].get("under") and before.get("kind") not in ("row", "code") and len(before.get("text", "").split()) > 3
+        return before["id"] if i and same and by[sid]["kind"] not in ("row", "code") and ANAPHOR.match(by[sid]["text"]) else ""
+
+    for b in brief:
+        raw = [c for c in b.get("cites", []) if not c.startswith("u")]
+        if not raw:
+            continue
+        direct = True
+        anchors: list[dict] = []
+        lost: list[str] = []
+        for c in raw:
+            if c.startswith("f"):
+                (anchors if c in figs else lost).append({"fig": c, "layer": "vision", "quote": "", "reading": "structure"} if c in figs else c)
+                continue
+            a, _, z = c.replace("s", "").partition("-")
+            for n in range(int(a), int(z or a) + 1):
+                if n in number:
+                    sid = number[n]
+                    for x in (lead_in(sid), sid):
+                        if x and x not in [y.get("s") for y in anchors]:
+                            anchors.append({"s": x, "quote": by[x]["text"]})
+                else:
+                    lost.append(str(n))
+        kind = "claim"
+        for t, pattern in _LABELS:
+            first = b["cells"][0] if b.get("cells") else b.get("rich", b["text"])
+            if pattern.match(first):
+                kind = t
+                # The label becomes a tag, so the rest of the line starts the sentence.
+                rest = re.sub(r"^(\**)([a-z])(?=[a-z]* )", lambda m: m[1] + m[2].upper(), pattern.sub("", first))
+                if b.get("cells"):
+                    b["cells"][0] = rest
+                    said = [f"{h}: {x}" if h else x for h, x in zip(b["heads"] + [""] * len(b["cells"]), b["cells"], strict=False) if x]
+                    b["rich"], b["text"] = "; ".join(said), plain("; ".join(said))
+                else:
+                    b["rich"] = rest
+                    b["text"] = plain(b["rich"])
+        uid = f"q{b['line']}"
+        L["units"].append({"id": uid, "tier": "could", "type": kind, "text": b["text"], "anchors": anchors, "auto": True, "lost": lost})
+        b["cites"] = [uid, *(c for c in b["cites"] if c.startswith("u"))]
+    L["quick"] = direct and all(u.get("auto") for u in L["units"])
+    if L["quick"]:
+        known = {f["id"] for f in L["figures"]}
+        for i, b in enumerate(brief):
+            if b["kind"] == "figure" and b["fig"] in figs and b["fig"] not in known:
+                known.add(b["fig"])
+                near = [c for j in (i - 1, i + 1, i - 2, i + 2) if 0 <= j < len(brief) for c in brief[j].get("cites", []) if c.startswith("q")]
+                L["figures"].append({"id": b["fig"], "role": "auto", "use": "inline", "reason": "", "links": near[:1]})
+        for fid, f in figs.items():
+            if fid not in known:
+                t = figure_text(f)
+                L["figures"].append({"id": fid, "role": "auto", "use": "fold", "reason": t.get("caption") or t.get("alt") or "", "links": []})
+        L.setdefault("title", next((x[1].strip() for x in [re.match(r"#\s+(.+)", line) for line in text.splitlines()] if x), ""))
+    return brief, L
 
 
 # ---------------------------------------------------------------- evidence
@@ -363,6 +443,7 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
         for c in b.get("cites", []) if b["kind"] != "recall" else []:
             homes.setdefault(c, set()).add(b["section"])
     sents = {s["id"]: s for s in src["sentences"]}
+    sfigs = {f["id"]: f for f in src["figures"]}
     for i, b in enumerate(brief):
         if b["kind"] == "code":
             # An example is useful only if it is exact.
@@ -386,14 +467,21 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             err("unknown-unit", w, ", ".join(missing))
             continue
         cs = [units[c] for c in b["cites"]]
+        gone = [x for u in cs for x in u.get("lost", [])]
+        if gone:
+            err("unknown-sentence", w, f"the source has no {', '.join(gone)}")
+            continue
         if b["kind"] != "recall":
             for c in b["cites"]:
                 cited.setdefault(c, i)
         ev = norm(" ".join(evidence(u, src) for u in cs))
-        own = norm(" ".join(u["text"] for u in cs))
+        own = norm(" ".join("" if u.get("auto") else u["text"] for u in cs))
         allowed = _nums(ev, words=True) | {n for u in cs if u.get("type") == "derived" for n in _nums(str(u["derived"].get("value", "")))}
         for u in cs:
             if any(a.get("layer") == "vision" for a in u.get("anchors", [])):
+                seen = {n for a in u["anchors"] if a.get("layer") == "vision" for t_ in figure_text(sfigs[a["fig"]]).values() for n in _nums(t_)} if u.get("auto") and all(a.get("fig") in sfigs for a in u["anchors"] if a.get("fig")) else set()
+                if u.get("auto") and _nums(t) - allowed - seen:
+                    warn("figure-number", w, f"{', '.join(sorted(_nums(t) - allowed - seen))} is in no text of the figure. Look at the image again.")
                 allowed |= _nums(u["text"])
         extra = _nums(t) - allowed
         near = _nums(norm(context(cs, src)), words=True)
@@ -406,7 +494,7 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             if g in NUMERIC_HEDGES and _hedged_number(g, ev, t) and not _has(g, t):
                 err("hedge", w, f"the source bounds a number with {_has(g, ev)!r} and the sentence does not")
             elif g in ("scope", "partial", "modality", "frequency") and not _has(g, t):
-                lost += [f"{_has(g, norm(evidence(u, src)))!r} ({u['id']})" for u in cs if u["tier"] != "could" and u.get("type") != "derived" and _has(g, norm(evidence(u, src)))]
+                lost += [f"{_has(g, norm(evidence(u, src)))!r}" + ("" if u.get("auto") else f" ({u['id']})") for u in cs if (u.get("auto") or u["tier"] != "could") and u.get("type") != "derived" and _has(g, norm(evidence(u, src)))]
         if lost:
             warn("hedge", w, f"qualifiers in the quotes and not in the sentence: {', '.join(lost[:4])}. Keep the ones that change the meaning.")
         if any(u["type"] == "caveat" for u in cs) and NEGATION.search(ev) and not NEGATION.search(t) and not re.search(r"\bun\w+|\bin(?:complete|conclusive)|\black\w*|only\b", t, re.IGNORECASE):
@@ -472,6 +560,8 @@ def todo(d: Path, part: str = "") -> list[tuple[float, str, str, str]]:
     L = load_ledger(d, part)
     if part:
         src = only(src, set(L.get("docs", [])))
+    if not part and (d / "brief.md").exists():
+        L = load_brief(d, src)[1]
     used = {a["s"] for u in L.get("units", []) for a in u.get("anchors", []) if a.get("s")}
     used |= {s for w in L.get("writeoffs", []) for s in expand(w.get("ids", []))}
     order = [s for s in src["sentences"] if s["kind"] in PROSE]
@@ -489,15 +579,51 @@ def todo(d: Path, part: str = "") -> list[tuple[float, str, str, str]]:
     return sorted(out, key=lambda x: (-x[0], x[1]))
 
 
+STRONG = re.compile(r"\b(?:must not|do not|don't|never|not supported|unsupported|deprecated|breaking|security|data loss|only if|except|not yet|cannot|fails?|wrong|bug|risk)\b", re.IGNORECASE)
+
+
+def risky(d: Path, n: int = 6) -> list[str]:
+    """A cheap look at what a quick brief leaves out: the sentences most likely to change a decision."""
+    src = load(d)
+    if not (d / "brief.md").exists() or not load_brief(d, src)[1].get("quick"):
+        return []
+    kind = {x["id"]: x["kind"] for x in src["sentences"]}
+    # Whole sentences only: a row of a list of settings says "do not" too.
+    rows = [x for x in todo(d) if STRONG.search(x[3]) and kind[x[1]] in ("para", "item", "quote") and x[3][:1].isupper() and len(x[3].split()) >= 5 and x[3].rstrip()[-1:] in ".!"]
+    top = sorted(rows, key=lambda x: (-x[0] - 2 * len(STRONG.findall(x[3])), x[1]))[:n]
+    return ["Left out, look one time:", *(f"  [{int(sid[1:])}] {t[:130]}" for _, sid, _, t in top)] if top else []
+
+
 def brief_words(brief: list[dict]) -> int:
     """Prose, pointers, and code. Figures, headings, and recall questions do not count."""
     return sum(len((" ".join(b["cells"]) if b.get("cells") else b["text"]).split()) for b in brief if b["kind"] in ("sentence", "pointer", "code"))
 
 
-def run(d: Path, stage: str = "final", part: str = "") -> list[Issue]:
+def has_ledger(d: Path) -> bool:
+    return (d / "ledger.json").exists() or bool(list((d / "ledger.d").glob("*.json")))
+
+
+def has_verdicts(d: Path) -> bool:
+    return (d / "verify.json").exists() or bool(list((d / "verify.d").glob("*.json")))
+
+
+def run(d: Path, stage: str = "auto", part: str = "") -> list[Issue]:
+    """auto: the brief alone, and the verdicts too if an independent reader judged it."""
     src = load(d)
-    if not (d / "ledger.json").exists() and not list((d / "ledger.d").glob("*.json")):
-        return [Issue("error", "missing", "ledger.json", "write the ledger first")]
+    if stage == "auto":
+        stage = "final" if has_verdicts(d) else "brief"
+    if not has_ledger(d):
+        if stage == "ledger":
+            return [Issue("error", "missing", "ledger.json", "write the ledger first")]
+        if not (d / "brief.md").exists():
+            return [Issue("error", "missing", "brief.md", "write the brief first")]
+        brief, L = load_brief(d, src)
+        E = check_brief(brief, L, src)
+        if stage == "final":
+            from .verify import check_verdicts
+
+            E += check_verdicts(d, brief, L, src)
+        return E
     try:
         L = load_ledger(d, part)
         blind = load_blind(d)
@@ -514,7 +640,7 @@ def run(d: Path, stage: str = "final", part: str = "") -> list[Issue]:
         return E
     if not (d / "brief.md").exists():
         return E + [Issue("error", "missing", "brief.md", "write the brief first")]
-    brief = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
+    brief, L = load_brief(d, src)
     E += check_brief(brief, L, src)
     if stage == "brief":
         return E
@@ -526,7 +652,7 @@ def run(d: Path, stage: str = "final", part: str = "") -> list[Issue]:
 def stats(d: Path) -> dict:
     src = load(d)
     out: dict = {"source_words": src["meta"]["words"], "sentences": len(src["sentences"]), "figures": len(src["figures"])}
-    L = load_ledger(d)
+    L = load_brief(d, src)[1] if (d / "brief.md").exists() else load_ledger(d)
     if L["units"]:
         order = [s["id"] for s in src["sentences"] if s["kind"] in PROSE]
         anch = {a["s"] for u in L["units"] for a in u.get("anchors", []) if a.get("s")}

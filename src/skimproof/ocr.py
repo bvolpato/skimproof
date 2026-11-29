@@ -39,11 +39,19 @@ def available() -> list[str]:
     return out
 
 
-def read(path: Path) -> dict[str, list[dict]]:
+def engines(mode: str) -> list[str]:
+    """none, fast (one engine), or both. Two engines show which numbers to look at again, but they take several seconds for each image."""
+    have = available()
+    if mode == "none" or not have:
+        return []
+    return have if mode == "both" else [have[-1]]
+
+
+def read(path: Path, use: list[str] | None = None) -> dict[str, list[dict]]:
     """Return {engine: [{text, conf, box}]}. Boxes are x, y, w, h as fractions of the image, top-left origin."""
     out: dict[str, list[dict]] = {}
     w, h = Image.open(path).size
-    for engine in available():
+    for engine in available() if use is None else use:
         try:
             if engine == "rapidocr":
                 r = _rapid()(str(path))

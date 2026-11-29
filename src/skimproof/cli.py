@@ -7,6 +7,30 @@ from pathlib import Path
 
 from . import __version__
 
+HINT = {
+    "hedge": "a quote has a qualifier that the sentence lacks", "scope-drift": "the sentence can be broader than its quote", "negation": "the quote is negative and the sentence is not",
+    "dense": "long statement", "risky-writeoff": "a limit is written off", "far-caveat": "a caution is far from its claim",
+}
+
+
+def _short(issues: list) -> list[str]:
+    """Errors in full. Warnings in one line for each kind, so that a check costs few tokens."""
+    import re
+
+    out = [str(i) for i in issues if i.level == "error"]
+    kinds: dict[str, list] = {}
+    for i in issues:
+        if i.level != "error":
+            kinds.setdefault(i.code, []).append(i)
+    for code, xs in kinds.items():
+        bits = []
+        for i in xs[:24]:
+            said = " ".join(re.findall(r"'([^']{1,24})'", i.text)[:3]) if code in ("hedge", "scope-drift") else "" if code in HINT else i.text[:90]
+            bits.append(f"{i.where.replace('line ', 'L')}{' ' + said if said else ''}")
+        out.append(f"{code} ({HINT[code]}): " if code in HINT else f"{code}: ")
+        out[-1] += "; ".join(bits) + (f"; {len(xs) - 24} more" if len(xs) > 24 else "")
+    return out
+
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="skimproof", description="Skim the text. Keep the proof.")
@@ -15,18 +39,23 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("ingest", help="capture one or more URLs, files, or folders into one bundle")
     a.add_argument("target", nargs="+", help="a URL, an HTML, Markdown, or PDF file, a folder of them, or - for Markdown on standard input")
     a.add_argument("-o", "--out", required=True, type=Path)
-    a.add_argument("--no-ocr", action="store_true")
+    a.add_argument("--ocr", choices=["fast", "both", "none"], default="fast", help="text in images: one engine, two engines that check each other, or none")
+    a.add_argument("--no-ocr", action="store_true", help=argparse.SUPPRESS)
     a.add_argument("--storage-state", help="Playwright storage state file for signed-in pages")
     a.add_argument("--force", action="store_true", help="replace the capture in an existing bundle")
-    for name, text in [("check", "run the deterministic checks"), ("pairs", "write the blind verification worksheet"), ("render", "write brief.html"), ("stats", "print counts"), ("todo", "list source sentences that nothing covers, the riskiest first"), ("outline", "list the documents and headings with their sentence ranges and word counts"), ("figures", "list the figure views, with no text, for a blind reading")]:
+    for name, text in [("check", "run the deterministic checks"), ("pairs", "write the blind verification worksheet"), ("render", "write brief.html"), ("stats", "print counts"), ("todo", "list source sentences that nothing covers, the riskiest first"), ("outline", "list the documents and headings with their sentence ranges and word counts"), ("plan", "split a large source among readers, with a task file for each"), ("join", "join what the readers wrote"), ("figures", "list the figure views, with no text, for a blind reading")]:
         a = sub.add_parser(name, help=text)
         a.add_argument("bundle", type=Path)
         if name == "check":
-            a.add_argument("--stage", choices=["ledger", "brief", "final"], default="final")
+            a.add_argument("--stage", choices=["auto", "ledger", "brief", "final"], default="auto")
             a.add_argument("--json", action="store_true")
             a.add_argument("--all", action="store_true", help="print each issue, also when there are many of one kind")
         if name in ("check", "todo"):
             a.add_argument("--part", default="", help="check one part in ledger.d alone")
+        if name == "plan":
+            a.add_argument("--for", dest="purpose", default="", help="who reads the brief, and what for")
+            a.add_argument("--words", type=int, default=0, help="words of the whole brief")
+            a.add_argument("--part", type=int, default=0, help="words for one reader")
         if name == "pairs":
             a.add_argument("--split", type=int, default=0, metavar="N", help="write files of at most N pairs, so that several agents can check")
             a.add_argument("--new", action="store_true", help="only statements that have no passing verdict yet")
@@ -37,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     if ns.cmd == "ingest":
         from .capture import ingest
 
-        src = ingest(ns.target, ns.out, run_ocr=not ns.no_ocr, storage_state=ns.storage_state, force=ns.force)
+        src = ingest(ns.target, ns.out, run_ocr=False if ns.no_ocr else ns.ocr, storage_state=ns.storage_state, force=ns.force)
         m = src["meta"]
         how = f"{len(m['docs'])} documents" if m.get("docs") else m["extractor"]
         print(f"{ns.out}: {m['words']} words, {len(src['sentences'])} sentences, {len(src['figures'])} figures ({how}; OCR: {', '.join(m['ocr']) or 'none'})")
@@ -50,8 +79,21 @@ def main(argv: list[str] | None = None) -> int:
         if m.get("empty"):
             print(f"  empty, left out: {', '.join(m['empty'])}")
         for f in src["figures"]:
-            print(f"  {f['id']} {f['kind']:<14} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}")
-        print(f"Next: `skimproof figures {ns.out}`. Look at the images before you read {ns.out / 'source.md'}.")
+            if f.get("flags") or len(src["figures"]) <= 6:
+                print(f"  {f['id']} {f['kind']} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}".rstrip())
+        from .plan import make
+
+        print("\n".join(make(ns.out))) if not m.get("docs") or m["words"] < 20_000 else print(f"Large set. Next: skimproof plan {ns.out} --for \"who reads it, and what for\"")
+        return 0
+    if ns.cmd == "plan":
+        from .plan import PART, make
+
+        print("\n".join(make(ns.bundle, ns.part or PART, ns.words, ns.purpose)))
+        return 0
+    if ns.cmd == "join":
+        from .plan import join
+
+        print(join(ns.bundle))
         return 0
     if ns.cmd == "check":
         from .checks import run
@@ -60,17 +102,14 @@ def main(argv: list[str] | None = None) -> int:
         if ns.json:
             print(json.dumps([i.__dict__ for i in issues], indent=1))
         else:
-            shown: dict[str, int] = {}
-            for i in issues:
-                k = f"{i.level} {i.code}"
-                shown[k] = shown.get(k, 0) + 1
-                if ns.all or i.level == "error" or shown[k] <= 20:
-                    print(i)
-            for k, n in shown.items():
-                if not ns.all and not k.startswith("error") and n > 20:
-                    print(f"        {n - 20} more {k.split()[1]} warnings. --all shows them.")
+            print("\n".join(map(str, issues) if ns.all else _short(issues)))
             e = sum(i.level == "error" for i in issues)
             print(f"{e} errors, {len(issues) - e} warnings")
+            if ns.stage == "auto" and not ns.part:
+                from .checks import risky
+
+                for line in risky(ns.bundle):
+                    print(line)
         return 1 if any(i.level == "error" for i in issues) else 0
     if ns.cmd == "pairs":
         from .verify import write_pairs
