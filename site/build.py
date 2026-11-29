@@ -17,7 +17,7 @@ OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "site" / "_ou
 sys.path.insert(0, str(ROOT / "src"))
 
 from skimproof.checks import PROSE, check_brief, check_ledger, expand, parse_brief, stats  # noqa: E402
-from skimproof.render import render  # noqa: E402
+from skimproof.render import TAGS, render  # noqa: E402
 from skimproof.verify import _items, check_verdicts  # noqa: E402
 
 RANK = {"must": 3, "should": 2, "could": 1}
@@ -62,7 +62,7 @@ def example(d: Path) -> dict:
             rows.append({**base, "k": "f", "t": b["text"], "src": views[b["fig"]], "f": [b["fig"]], "s": [a["s"] for u in linked for a in u["anchors"] if a.get("s")],
                          "proof": [{"u": "figure", "q": uses[b["fig"]]["reason"], "at": b["fig"]}]})
         elif b["kind"] in ("sentence", "code"):
-            tag = next((x for t, x in (("caveat", "Limit"), ("conflict", "Source conflict")) if any(u["type"] == t for u in cs)), "")
+            tag = next((x for t, x in ((t, name) for t, (name, _) in TAGS.items()) if any(u["type"] == t for u in cs)), "")
             rows.append({**base, "k": "c" if b["kind"] == "code" else "s", "t": b.get("rich", b["text"]), "tag": tag})
     return {
         "title": src["meta"]["title"],
@@ -102,9 +102,9 @@ def catches(d: Path) -> list[dict]:
         out.append({"title": title, "before": before, "after": after, "code": hit.code, "where": hit.where, "says": hit.text, "by": "script"})
 
     case("A number changes", "cut median delay from 48 to 9 minutes", "cut median delay from 48 to 7 minutes", code="number")
-    case("A bound disappears", "rose from 61% to at least 93% every week", "rose from 61% to 93% every week", code="hedge")
+    case("\"At least\" disappears", "rose from 61% to at least 93% every week", "rose from 61% to 93% every week", code="hedge")
     line = next(x for x in text.splitlines() if x.startswith("Not recommended for safety alerts."))
-    case("A limit is left out", "Not recommended for safety alerts.", "", code="dropped-must", brief_text=text.replace(line + "\n", ""))
+    case("A caution is left out", "Not recommended for safety alerts.", "", code="dropped-must", brief_text=text.replace(line + "\n", ""))
     bad = json.loads(json.dumps(L))
     for u in bad["units"]:
         for a in u["anchors"]:

@@ -26,7 +26,7 @@
 
 ## Units
 
-- `type` is `claim`, `evidence`, `mechanism`, `definition`, `caveat`, `action`, `example`, `context`, `conflict`, or `derived`. The page labels a `caveat` "Limit" and a `conflict` "Source conflict".
+- `type` is `claim`, `evidence`, `mechanism`, `definition`, `caveat`, `action`, `example`, `context`, `conflict`, or `derived`. The page labels a `caveat` "Keep in mind" and a `conflict` "Source contradicts itself".
 - `tier` is `must`, `should`, or `could`. A `must` unit has to be in the brief. Ask: if this unit is absent, would the reader decide or act wrongly? Main points come before quotable details.
 - Quote the whole sentence. Short clips hide limits, and checkers judge whole sentences better.
 - Keep a qualifier in the same unit as the claim that it changes. Do not split "fast in synthetic tests" into two units.

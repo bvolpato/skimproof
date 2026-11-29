@@ -14,7 +14,7 @@ def test_page_counts_labels_and_markup(tmp_path):
     assert f"used here ({used})" in page and f"left out ({len(marks) - used})" in page
     listed = sum(int(n) for n in re.findall(r"</summary>|<summary>(?:Details|Repeats[^<]*|Captions|Transitions|Links[^<]*|Examples|Boilerplate|Already[^<]*) <span>(\d+)</span>", page) if n)
     assert listed == len(marks) - used
-    assert '<span class="tag" title="A condition or a caveat that the source states">Limit</span>' in page
+    assert ">Keep in mind</span>" in page
     assert "**" not in re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S)
     assert "An independent reader: supported." in page
 

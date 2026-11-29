@@ -38,7 +38,7 @@
       </div>
       <div class="cmd"><pre data-panel="claude">claude plugin marketplace add bvolpato/skimproof
 claude plugin install skimproof@skimproof</pre><pre data-panel="agent" hidden>git clone https://github.com/bvolpato/skimproof
-cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.2.0" \
+cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.2.1" \
   skimproof ingest https://example.com/article -o article.skim</pre><button class="copy" type="button">Copy</button></div>
     </div>
     <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file.</p>
@@ -107,8 +107,8 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
       <li><b>Capture</b><span>A headless browser renders the page. Hidden copies, sticky headers, and code line numbers go. Figures keep their native format.</span></li>
       <li><b>Look</b><span>Each image is read alone, before its caption. Text beside an image changes what a model reports.</span></li>
       <li><b>Draft</b><span>One dense brief, inside a word budget.</span></li>
-      <li><b>Prove</b><span>Each sentence gets its quotes. Scripts compare numbers, bounds, negation, and scope.</span></li>
-      <li><b>Account</b><span>Each source sentence is used or written off with a reason. Uncovered limits come first.</span></li>
+      <li><b>Prove</b><span>Each sentence gets its quotes. Scripts compare numbers, words such as &ldquo;at least&rdquo;, negatives, and scope.</span></li>
+      <li><b>Account</b><span>Each source sentence is used or written off with a reason. Uncovered cautions come first.</span></li>
       <li><b>Verify</b><span>A fresh agent judges each sentence. An edit makes its old verdict invalid.</span></li>
     </ol>
     <p class="note">The rules come from 63 papers and reviews, 51 of them read in full. The <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a> lists what each one shows, what it does not, and where our first design cited it wrong.</p>

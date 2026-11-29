@@ -46,8 +46,8 @@ CUT_NAMES = {
     "navigation": "Links and navigation", "boilerplate": "Boilerplate", "caption": "Captions", "transition": "Transitions",
 }
 TAGS = {
-    "caveat": ("Limit", "A condition or a caveat that the source states"),
-    "conflict": ("Source conflict", "Two places in the source disagree"),
+    "caveat": ("Keep in mind", "Something the source does not do, does not support, or has not tested, or a condition that it sets"),
+    "conflict": ("Source contradicts itself", "Two places in the source do not agree"),
 }
 
 
