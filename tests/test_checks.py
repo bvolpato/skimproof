@@ -152,5 +152,28 @@ def test_title_is_not_a_section():
     assert [b["kind"] for b in got] == ["heading", "sentence"] and got[0]["text"] == "Answer"
 
 
+def test_bold_and_code_are_layout():
+    marked = BRIEF.replace("48 to 9 minutes", "**48 to 9** `minutes`")
+    assert errors(brief=marked) == set()
+    assert [b["text"] for b in parse_brief(marked)] == [b["text"] for b in parse_brief(BRIEF)]
+
+
+def test_too_much_bold_is_a_warning():
+    loud = BRIEF.replace("Median delay fell from 48 to 9 minutes.", "**Median delay fell from 48 to 9 minutes.**").replace("It is not recommended for safety alerts.", "**It is not recommended for safety alerts.**")
+    assert "emphasis" in {i.code for i in check_brief(parse_brief(loud), LEDGER, SRC)}
+
+
+def test_conflict_needs_both_places():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["units"].append({"id": "u08", "tier": "could", "type": "conflict", "text": "They disagree.", "anchors": [{"s": "s0001", "quote": "Median delay fell from 48 to 9 minutes."}]})
+    assert "conflict-anchors" in errors(ledger=ledger)
+
+
+def test_a_sentence_is_used_or_left_out_not_both():
+    ledger = copy.deepcopy(LEDGER)
+    ledger["writeoffs"].append({"ids": ["s0001"], "reason": "detail"})
+    assert "double-booked" in errors(ledger=ledger)
+
+
 def test_numbered_bullets_are_not_numbers():
     assert parse_brief("## A\n1. First point. [u01]\n")[-1]["text"] == "First point."

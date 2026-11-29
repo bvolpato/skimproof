@@ -3,10 +3,10 @@
 ## Answer
 
 This article is fiction. [u01]
-In a 12-week, 36-buoy, one-harbor trial, Lanternfish cut median delay from 48 to 9 minutes. [u02]
+In a 12-week, 36-buoy, one-harbor trial, Lanternfish cut median delay **from 48 to 9 minutes**. [u02]
 Only one radio and one 3-meter tidal range were tried. [u12]
-Storm surge, when the tide table is wrong, is untested. [u11]
-Not recommended for safety alerts. [u03]
+Storm surge, when the tide table is wrong, is **untested**. [u11]
+**Not recommended for safety alerts**. [u03]
 
 ## How it works
 
@@ -20,7 +20,7 @@ eta = window(buoy, n, now) + n.backlog * 2
 
 ## Results
 
-Against signal-strength routing in alternate weeks, one-hour delivery rose from 61% to at least 93% every week; battery use rose about 4%. [u08 u09]
+Against signal-strength routing in alternate weeks, one-hour delivery rose from 61% to **at least 93%** every week; battery use rose about 4%. [u08 u09]
 In week 7 a table refresh failed; delay rose to 70 minutes until noticed. [u13]
 The outer zone improved most. [u10]
 

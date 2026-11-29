@@ -14,7 +14,7 @@ from .ocr import numbers
 from .text import norm
 
 TIERS = ("must", "should", "could")
-TYPES = ("claim", "evidence", "mechanism", "definition", "caveat", "action", "example", "context", "derived")
+TYPES = ("claim", "evidence", "mechanism", "definition", "caveat", "action", "example", "context", "conflict", "derived")
 ROLES = ("evidence", "interpretational", "organizational", "representational", "decorative")
 USES = ("inline", "fold", "drop")
 REASONS = ("boilerplate", "duplicate", "restates", "known", "detail", "navigation", "example", "transition", "caption")
@@ -61,6 +61,11 @@ _CITE = re.compile(r"\[((?:u\d+[a-z]?)(?:[ ,]+u\d+[a-z]?)*)\]\s*$")
 _FIG = re.compile(r"^!\[[^\]]*\]\((f\d+)\)(?:\s*(.*))?$")
 
 
+def plain(text: str) -> str:
+    """Without bold and code marks. They are layout, so they do not change what a sentence claims."""
+    return re.sub(r"`([^`]+)`", r"\1", re.sub(r"\*\*(.+?)\*\*", r"\1", text))
+
+
 def parse_brief(text: str) -> list[dict]:
     """One sentence per line, with citations at the end. Figures are ![reading](f03) on their own line."""
     out: list[dict] = []
@@ -98,7 +103,7 @@ def parse_brief(text: str) -> list[dict]:
         low = section.lower()
         kind = "recall" if low.startswith(("check yourself", "recall")) else "pointer" if low.startswith("read the source") else "sentence"
         out.append({"kind": kind,
-                    "text": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "line": n, "bullet": bullet})
+                    "text": plain(body), "rich": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "line": n, "bullet": bullet})
     return out
 
 
@@ -255,6 +260,8 @@ def check_ledger(L: dict, src: dict, blind: dict | None = None) -> list[Issue]:
                 err("link", uid, f"shows points to a missing figure {t}")
         if u.get("type") == "caveat" and not u.get("limits"):
             err("caveat-target", uid, "a caveat needs limits: the units that it limits")
+        if u.get("type") == "conflict" and len(u.get("anchors", [])) < 2:
+            err("conflict-anchors", uid, "a conflict needs two anchors: the two places that disagree")
         if u.get("type") == "evidence" and not u.get("supports"):
             warn("evidence-target", uid, "evidence should name what it supports")
         ev, t = norm(evidence(u, src)), norm(u.get("text", ""))
@@ -281,6 +288,8 @@ def check_ledger(L: dict, src: dict, blind: dict | None = None) -> list[Issue]:
             text = sents[s]["text"]
             if kind not in ("restates", "duplicate", "boilerplate", "navigation", "caption") and sents[s]["kind"] != "code" and (NEGATION.search(text) or any(_has(g, text) for g in ("scope", "partial"))) and not w.get("checked"):
                 warn("risky-writeoff", s, f"a limit or negation is written off as {kind}: {text[:80]!r}. Keep it, or set checked: true.")
+    for sid in sorted(used & set(offs)):
+        err("double-booked", sid, "a unit uses this sentence, and a write-off says that it was left out")
     for sid, s in sents.items():
         if s["kind"] in PROSE and sid not in used and sid not in offs:
             err("unaccounted", sid, s["text"][:90])
@@ -413,6 +422,13 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
     for fid, e in figs.items():
         if e.get("use") == "inline" and fid not in placed:
             err("figure", fid, "the ledger says inline, but the brief does not show it")
+    bold = [x for b in body for x in re.findall(r"\*\*(.+?)\*\*", b.get("rich", ""))]
+    words = sum(len(b["text"].split()) for b in body)
+    if words and sum(len(x.split()) for x in bold) > 0.15 * words:
+        warn("emphasis", "brief", "more than 15% of the words are bold, so nothing stands out")
+    for x in bold:
+        if len(x.split()) > 10:
+            warn("emphasis", "brief", f"bold a few key words, not a clause: {x[:60]!r}")
     budget = L.get("budget_words")
     n = brief_words(brief)
     if budget and n > budget:

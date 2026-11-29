@@ -6,6 +6,7 @@ import base64
 import html
 import io
 import json
+import re
 from importlib import resources
 from pathlib import Path
 from urllib.parse import quote
@@ -40,26 +41,52 @@ def _minutes(words: int) -> str:
     return f"{m:.0f} min" if m >= 3 else f"{m:.1f} min"
 
 
+CUT_NAMES = {
+    "detail": "Details", "restates": "Repeats something in the brief", "duplicate": "Repeats itself", "example": "Examples", "known": "Already known to the reader",
+    "navigation": "Links and navigation", "boilerplate": "Boilerplate", "caption": "Captions", "transition": "Transitions",
+}
+TAGS = {
+    "caveat": ("Limit", "A condition or a caveat that the source states"),
+    "conflict": ("Source conflict", "Two places in the source disagree"),
+}
+
+
+def _rich(text: str) -> str:
+    """Escape, then allow bold and code. Nothing else from a brief becomes markup."""
+    out = html.escape(text)
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+
+
 def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
+    from .verify import _items
+
     src, L = load(d), json.loads((d / "ledger.json").read_text(encoding="utf-8"))
     brief = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
     units = {u["id"]: u for u in L["units"]}
-    sents = {s["id"]: s for s in src["sentences"]}
     figs = {f["id"]: f for f in src["figures"]}
     lfig = {f["id"]: f for f in L.get("figures", [])}
     url = src["meta"].get("url") or ""
     e = html.escape
+    prose = [s for s in src["sentences"] if s["kind"] in PROSE]
+    number = {s["id"]: i for i, s in enumerate(prose, 1)}
+    verdicts: dict[int, dict] = {}
+    if (d / "verify.json").exists():
+        v = {x["key"]: x for x in json.loads((d / "verify.json").read_text(encoding="utf-8"))}
+        verdicts = {x["line"]: v[x["key"]] for x in _items(brief, L, src) if x["key"] in v}
 
     def where(a: dict) -> str:
         if a.get("s"):
-            label = a["s"]
+            label = f"sentence {number[a['s']]}" if a["s"] in number else "the original"
             if url.startswith("http"):
-                frag = quote(" ".join(a["quote"].split()[:8]))
-                return f'<a href="{e(url)}#:~:text={frag}">{label}</a>'
-            return label
-        return f"{a['fig']} {a.get('layer', '')}"
+                return f'<a href="{e(url)}#:~:text={quote(" ".join(a["quote"].split()[:8]))}">{label}</a>'
+            return f"<span>{label}</span>"
+        layer = {"svg": "drawn text", "caption": "caption", "alt": "alt text", "vision": "read from the image"}.get(a.get("layer", ""), "text in the image")
+        return f"<span>figure, {layer}</span>"
 
     body, section, end = [], None, ""
+    cited = {c for b in brief for c in b.get("cites", []) if b["kind"] != "recall"}
+    used: set[str] = set()
     for b in brief:
         if b["kind"] == "heading":
             if section is not None:
@@ -73,18 +100,27 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 body.append(f'<section class="{"answer" if section.lower() in ("answer", "bottom line") else ""}"><h2>{e(section)}</h2>')
         elif b["kind"] in ("sentence", "pointer"):
             cs = [units[c] for c in b["cites"] if c in units]
-            ids = " ".join(dict.fromkeys(a["s"] for u in cs for a in u.get("anchors", []) if a.get("s")))
-            limit = " limit" if any(u["type"] == "caveat" for u in cs) else ""
-            rows = "".join(
-                f"<p><q>{e(a.get('quote', ''))}</q> {where(a)}</p>" for u in cs for a in u.get("anchors", [])
-            ) + "".join(f"<p>{e(u['derived']['expr'])} = {e(str(u['derived']['value']))}</p>" for u in cs if u.get("type") == "derived")
-            body.append(f'<details class="s{limit}" data-u="{" ".join(b["cites"])}" data-s="{ids}"><summary>{e(b["text"])}</summary><div class="src">{rows}</div></details>')
+            ids = list(dict.fromkeys(a["s"] for u in cs for a in u.get("anchors", []) if a.get("s")))
+            used.update(ids)
+            kind = next((t for t in TAGS if any(u["type"] == t for u in cs)), "")
+            tag = f'<span class="tag" title="{TAGS[kind][1]}">{TAGS[kind][0]}</span> ' if kind else ""
+            rows = "".join(f"<p><q>{e(a.get('quote', ''))}</q> {where(a)}</p>" for u in cs for a in u.get("anchors", []))
+            rows += "".join(f"<p>{e(u['derived']['expr'])} = {e(str(u['derived']['value']))}</p>" for u in cs if u.get("type") == "derived")
+            v = verdicts.get(b["line"])
+            if v:
+                word = {"SUPPORTED": "supported", "NEIGHBOR": "supported by the sentences next to it", "SCOPE": "broader than the source", "UNSUPPORTED": "not supported"}.get(v["verdict"], v["verdict"].lower())
+                rows += f'<p class="v">An independent reader: {word}.</p>'
+            body.append(f'<details class="s" data-u="{" ".join(b["cites"])}" data-s="{" ".join(ids)}"><summary>{tag}{_rich(b.get("rich", b["text"]))}</summary><div class="src">{rows}</div></details>')
         elif b["kind"] == "figure" and figs.get(b["fig"], {}).get("view"):
             f, m = figs[b["fig"]], lfig.get(b["fig"], {})
+            # A figure in the brief carries the units that it shows, and so their sentences.
+            used.update(a["s"] for c in m.get("links", []) if c in units for a in units[c].get("anchors", []) if a.get("s"))
+            cited.update(m.get("links", []))
             native = (f.get("native") or {}).get("url") or ""
-            link = f' <a href="{e(native)}">native file</a>' if native.startswith("http") else ""
+            link = f' <a href="{e(native)}">original file</a>' if native.startswith("http") else ""
             body.append(f'<figure data-u="{" ".join(m.get("links", []))}"><img src="{_img(d, f["view"], embed)}" alt="{e(b["text"])}" loading="lazy"><figcaption><b>{e(b["text"])}</b>{link}</figcaption></figure>')
         elif b["kind"] == "code":
+            used.update(a["s"] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s"))
             body.append(f'<pre data-u="{" ".join(b["cites"])}"><code>{e(b["text"])}</code></pre>')
         elif b["kind"] == "recall":
             q, _, a = b["text"].partition("=>")
@@ -92,42 +128,60 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     if section is not None:
         body.append(end)
 
-    rank = {"must": 3, "should": 2, "could": 1}
-    best: dict[str, str] = {}
-    for u in L["units"]:
-        for a in u.get("anchors", []):
-            if a.get("s") and rank[u["tier"]] > rank.get(best.get(a["s"], ""), 0):
-                best[a["s"]] = u["tier"]
-    prose = [s for s in src["sentences"] if s["kind"] in PROSE]
-    strip = "".join(f'<i class="{best.get(s["id"], "")}" data-s="{s["id"]}" title="{s["id"]}: {best.get(s["id"], "written off")}"></i>' for s in prose)
+    # The map: one mark for each sentence of the original, in order.
+    why = {s: w["reason"] for w in L.get("writeoffs", []) for s in expand(w["ids"])}
 
-    groups: dict[str, list[str]] = {}
+    def reason(sid: str) -> str:
+        kind, _, note = why.get(sid, "").partition(":")
+        note = note.strip()
+        name = CUT_NAMES.get(kind, kind).lower()
+        if not kind:
+            return "kept in the notes, not in the brief"
+        return name if not note or note in units or note in number else f"{name}: {note}"
+
+    strip = "".join(f'<i class="{"k" if s["id"] in used else ""}" data-s="{s["id"]}"></i>' for s in prose)
+    marks = {s["id"]: [number[s["id"]], (s["text"] if len(s["text"]) <= 260 else s["text"][:250].rsplit(" ", 1)[0] + "…"), "" if s["id"] in used else reason(s["id"])] for s in prose}
+
+    groups: dict[str, list[tuple[str, str]]] = {}
     for w in L.get("writeoffs", []):
-        groups.setdefault(w["reason"].split(":")[0], []).extend(expand(w["ids"]))
-    cut = "".join(
-        f"<details><summary>{e(k)}: {len(v)} sentences</summary>" + "".join(f"<p>{s}: {e(sents[s]['text'][:220])}</p>" for s in v if s in sents) + "</details>"
-        for k, v in sorted(groups.items(), key=lambda x: -len(x[1]))
-    )
-    folded = "".join(f"<p>{f['id']}, {e(f.get('use', ''))}: {e(f.get('reason', ''))}</p>" for f in L.get("figures", []) if f.get("use") != "inline")
-    if folded:
-        cut += f"<details><summary>figures not shown: {sum(f.get('use') != 'inline' for f in L['figures'])}</summary>{folded}</details>"
-    left = [u for u in L["units"] if u["id"] not in {c for b in brief for c in b.get("cites", [])}]
+        kind, _, note = w["reason"].partition(":")
+        for sid in expand(w["ids"]):
+            if sid in number and sid not in used:
+                groups.setdefault(kind, []).append((sid, "" if note.strip() in units or note.strip() in number else note.strip()))
+    text = {s["id"]: s["text"] for s in prose}
+
+    def lines(v: list[tuple[str, str]]) -> str:
+        out, last = [], None
+        for sid, note in v:
+            if note and note != last:
+                out.append(f'<p class="note">{e(note[0].upper() + note[1:])}</p>')
+            last = note
+            out.append(f"<p><b>{number[sid]}</b> {e(text[sid])}</p>")
+        return "".join(out)
+
+    cut = "".join(f"<details><summary>{e(CUT_NAMES.get(k, k))} <span>{len(v)}</span></summary>{lines(v)}</details>" for k, v in sorted(groups.items(), key=lambda x: -len(x[1])))
+    hidden = [f for f in L.get("figures", []) if f.get("use") != "inline"]
+    if hidden:
+        cut += f"<details><summary>Figures not shown <span>{len(hidden)}</span></summary>" + "".join(f"<p>{e(f.get('reason', ''))}</p>" for f in hidden) + "</details>"
+    left = [u for u in L["units"] if u["id"] not in cited]
     if left:
-        cut += f"<details><summary>kept in the ledger, not in the brief: {len(left)} units</summary>" + "".join(f"<p>{e(u['text'])}</p>" for u in left) + "</details>"
-    conf = "".join(f"<p>{e(c['note'])}</p>" for c in L.get("conflicts", []))
-    n = brief_words(brief)
-    w = src["meta"]["words"]
+        cut += f"<details><summary>Noted, but not in the brief <span>{len(left)}</span></summary>" + "".join(f"<p>{e(u['text'])}</p>" for u in left) + "</details>"
+    conf = "".join(f"<p>{e(re.sub(r' ?' + chr(92) + '((?:s' + chr(92) + 'd+|f' + chr(92) + 'd+)' + chr(92) + ')', '', c['note']))}</p>" for c in L.get("conflicts", []))
+    n, w = brief_words(brief), src["meta"]["words"]
+    kept = sum(s["id"] in used for s in prose)
     title = L.get("title") or src["meta"].get("title") or "Brief"
     srcline = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>' if url.startswith("http") else e(Path(src["meta"].get("path", "")).name)
     doc = f"""<!doctype html><html lang="{e(src['meta'].get('lang') or 'en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} | skimproof brief</title><style>{_asset('brief.css')}</style><main>
-<h1>{e(title)}</h1><p class="meta">{srcline}. {w:,} words to {n:,} ({n / max(1, w):.0%}), about {_minutes(w)} to {_minutes(n)} of text at {WPM} words per minute. Select a sentence to see its source.</p>
-<div class="strip" role="img" aria-label="Source map: one tick per source sentence, in order">{strip}</div>
-<div class="legend"><span style="--c:var(--must)">must keep</span><span style="--c:var(--should)">should keep</span><span style="--c:var(--could)">on request</span><span style="--c:var(--off)">written off, listed below</span><span style="--c:var(--limit)">source of the selected sentence</span></div>
+<h1>{e(title)}</h1><p class="meta">{srcline}<br>{w:,} words to {n:,} ({n / max(1, w):.0%}). About {_minutes(w)} of text to {_minutes(n)}, at {WPM} words per minute.</p>
+<div class="map"><div class="mh"><b>The original, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept})</span><span class="key"><i></i>left out ({len(prose) - kept})</span></div>
+<div class="strip" tabindex="0" role="slider" aria-label="Sentences of the original. Use the arrow keys to read them." aria-valuemin="1" aria-valuemax="{len(prose)}" aria-valuenow="1">{strip}</div>
+<p class="readout" aria-live="polite">Select a sentence in the brief to see where it comes from, or a mark above to read the original.</p></div>
 {''.join(body)}
 {f'<h2>Where the source disagrees with itself</h2><div class="cut">{conf}</div>' if conf else ''}
-<h2>What was cut</h2><div class="cut">{cut or '<p>Nothing.</p>'}</div>
-<footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Amber bars mark limits.</footer></main><script>{_asset('brief.js')}</script></html>"""
+<h2>What was left out</h2><div class="cut">{cut or '<p>Nothing.</p>'}</div>
+<footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each sentence rests on quotes from the original.</footer></main>
+<script type="application/json" id="marks">{json.dumps(marks, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script><script>{_asset('brief.js')}</script></html>"""
     out = out or d / "brief.html"
     out.write_text(doc, encoding="utf-8")
     return out

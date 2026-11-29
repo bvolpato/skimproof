@@ -15,9 +15,9 @@
   "why": "Quotes give one radio tried and a single harbor with a 3-meter range."
  },
  {
-  "key": "70cfb80fd746",
+  "key": "747ea774f2c5",
   "verdict": "SUPPORTED",
-  "why": "Paraphrases the quote; 'its' for 'the' is awkward but keeps the meaning."
+  "why": "Quote says storm surge, when the tide table is wrong, has not been tested; the sentence restates it."
  },
  {
   "key": "55469db6fcbd",
@@ -78,10 +78,5 @@
   "key": "56865fc1ae54",
   "verdict": "SUPPORTED",
   "why": "Quote gives failed refresh and 70 minutes until the authors noticed."
- },
- {
-  "key": "747ea774f2c5",
-  "verdict": "SUPPORTED",
-  "why": "Quote says storm surge, when the tide table is wrong, has not been tested; the sentence restates it."
  }
 ]

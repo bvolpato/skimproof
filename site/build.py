@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -61,7 +62,8 @@ def example(d: Path) -> dict:
             rows.append({**base, "k": "f", "t": b["text"], "src": views[b["fig"]], "f": [b["fig"]], "s": [a["s"] for u in linked for a in u["anchors"] if a.get("s")],
                          "proof": [{"u": "figure", "q": uses[b["fig"]]["reason"], "at": b["fig"]}]})
         elif b["kind"] in ("sentence", "code"):
-            rows.append({**base, "k": "c" if b["kind"] == "code" else "s", "t": b["text"], "limit": any(u["type"] == "caveat" for u in cs)})
+            tag = next((x for t, x in (("caveat", "Limit"), ("conflict", "Source conflict")) if any(u["type"] == t for u in cs)), "")
+            rows.append({**base, "k": "c" if b["kind"] == "code" else "s", "t": b.get("rich", b["text"]), "tag": tag})
     return {
         "title": src["meta"]["title"],
         "stats": {**stats(d), "pairs": len(verdict), "supported": sum(v["verdict"] == "SUPPORTED" for v in verdict.values())},
@@ -84,7 +86,8 @@ def minimap(d: Path) -> dict:
 def catches(d: Path) -> list[dict]:
     """Break the demo brief on purpose and record what the tool prints."""
     src, L, _, blind = read(d)
-    text = (d / "brief.md").read_text(encoding="utf-8")
+    # Bold is layout. The cards show and change the plain sentence.
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", (d / "brief.md").read_text(encoding="utf-8"))
 
     def run(brief_text: str, ledger: dict) -> list:
         b = parse_brief(brief_text)

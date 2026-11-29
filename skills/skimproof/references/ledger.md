@@ -26,7 +26,7 @@
 
 ## Units
 
-- `type` is `claim`, `evidence`, `mechanism`, `definition`, `caveat`, `action`, `example`, `context`, or `derived`.
+- `type` is `claim`, `evidence`, `mechanism`, `definition`, `caveat`, `action`, `example`, `context`, `conflict`, or `derived`. The page labels a `caveat` "Limit" and a `conflict` "Source conflict".
 - `tier` is `must`, `should`, or `could`. A `must` unit has to be in the brief. Ask: if this unit is absent, would the reader decide or act wrongly? Main points come before quotable details.
 - Quote the whole sentence. Short clips hide limits, and checkers judge whole sentences better.
 - Keep a qualifier in the same unit as the claim that it changes. Do not split "fast in synthetic tests" into two units.
@@ -38,7 +38,7 @@
 - `supports`: this evidence supports that unit.
 - `limits`: this caveat limits that unit. A caveat must have a target.
 - `depends`: that unit must be read first.
-- `contradicts`: the source disagrees with itself. Add a `conflicts` note too.
+- `contradicts`: the source disagrees with itself. Add a `conflicts` note too. If the reader needs it in the brief, use a `conflict` unit with the two places as anchors. A conflict is not a limit.
 - `shows`: this figure shows the unit.
 
 ## Write-offs
@@ -48,5 +48,7 @@
 A `duplicate` reason can name a sentence, for example `duplicate:s0012`.
 
 Do not change a tier or a type, or cut an anchor, only to clear a warning. Change it only if the unit was wrong.
+
+A sentence is in a unit or in a write-off, never in both.
 
 Look hard at the last third of the source. Authors put their limits there.

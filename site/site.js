@@ -80,16 +80,16 @@
       nodes.set(q.id, n); p.append(n);
       if (ex.figures.some((f) => f.after === q.id)) { figure(q.id); p = null; }
     }
-    const clear = () => { lines.replaceChildren(); $$('.on', stage).forEach((n) => { n.classList.remove('on'); if (n.tagName !== 'BUTTON') n.classList.remove('lim'); }); };
+    const clear = () => { lines.replaceChildren(); $$('.on', stage).forEach((n) => n.classList.remove('on')); };
     function cut(q) { clear(); last = null; proof.replaceChildren(el('p', '', 'Not in the brief.'), (() => { const e = el('p'); e.append(el('q', '', q.t)); return e; })(), (() => { const e = el('p', '', `Reason: ${q.off.replace(/^(\w+):(\S)/, '$1: $2')} `); e.append(el('span', 'at', q.id)); return e; })()); }
     let last = null;
     function show(row, btn) {
       clear(); btn.classList.add('on'); last = [row, btn];
-      const box = stage.getBoundingClientRect(), b = btn.getBoundingClientRect(), color = `var(--${row.limit ? 'limit' : 'keep'})`;
+      const box = stage.getBoundingClientRect(), b = btn.getBoundingClientRect(), color = 'var(--keep)';
       lines.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
       for (const id of new Set([...row.s, ...row.f])) {
         const n = nodes.get(id); if (!n) continue;
-        n.classList.add('on'); if (row.limit) n.classList.add('lim');
+        n.classList.add('on');
         const rs = n.getClientRects(), r = rs[rs.length - 1] || n.getBoundingClientRect();
         const x1 = r.right - box.left + 5, y1 = r.top + r.height / 2 - box.top, x2 = b.left - box.left - 5, y2 = b.top + b.height / 2 - box.top, m = x1 + (x2 - x1) * .55;
         const path = svg('path', { d: `M${x1} ${y1} C${m} ${y1} ${m} ${y2} ${x2} ${y2}` }); path.style.stroke = color; lines.append(path);
@@ -104,12 +104,12 @@
     let first = null;
     for (const r of ex.brief) {
       if (r.k === 'h') { if (!/check yourself/i.test(r.t)) rows.append(el('div', 'h', r.t)); continue; }
-      const b = el('button', r.limit ? 'lim' : ''); b.type = 'button';
+      const b = el('button'); b.type = 'button'; if (r.tag) b.append(el('span', 'tag', r.tag), ' ');
       if (r.k === 'c') b.append(el('code', '', r.t));
       else if (r.k === 'f') { b.classList.add('fig'); const i = el('img'); i.src = r.src; i.alt = ''; b.append(i, el('span', '', r.t)); }
-      else b.textContent = r.t;
+      else for (const [i, x] of r.t.split(/\*\*/).entries()) b.append(i % 2 ? el('strong', '', x) : x);
       for (const ev of ['mouseenter', 'focus', 'click']) b.addEventListener(ev, () => show(r, b));
-      rows.append(b); if (!first && r.k === 's' && r.limit) first = [r, b];
+      rows.append(b); if (!first && r.k === 's' && r.tag) first = [r, b];
     }
     Promise.all($$('img', stage).map((i) => i.decode().catch(() => {}))).then(() => first && show(...first));
     addEventListener('resize', () => last && show(...last));

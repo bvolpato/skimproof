@@ -15,27 +15,27 @@
   "why": "RFC role and both RFC statuses are quoted."
  },
  {
-  "key": "4aa8e71e815f",
+  "key": "2eddeae4ebbb",
   "verdict": "SUPPORTED",
   "why": "Graph shows core, store, adapters, and cli each pointing to ir."
  },
  {
-  "key": "0c6897af33d9",
+  "key": "e7f995a355e5",
   "verdict": "SUPPORTED",
   "why": "Graph has only core to ir; roles listed."
  },
  {
-  "key": "1073b009145c",
+  "key": "ee769a50dd06",
   "verdict": "SUPPORTED",
   "why": "Graph has only store to ir; roles listed."
  },
  {
-  "key": "8efdacc4348e",
+  "key": "189154195a0e",
   "verdict": "SUPPORTED",
   "why": "Graph and role text match."
  },
  {
-  "key": "9c4e6b1dc125",
+  "key": "37939ee993b2",
   "verdict": "SUPPORTED",
   "why": "Graph shows cli to all four crates; roles listed."
  },
@@ -95,7 +95,7 @@
   "why": "'Everything is synthetic' supports only; prohibition is verbatim."
  },
  {
-  "key": "02e6c37de560",
+  "key": "637102633481",
   "verdict": "SUPPORTED",
   "why": "Same checks and timing."
  },
@@ -140,12 +140,12 @@
   "why": "Flowchart success path matches."
  },
  {
-  "key": "56ce4c7e1e2b",
+  "key": "fb2f5b9260e1",
   "verdict": "SUPPORTED",
   "why": "Flowchart rollback branches match."
  },
  {
-  "key": "f3774fc3289b",
+  "key": "25a5ef293ec0",
   "verdict": "SUPPORTED",
   "why": "Both statements are in the quote."
  },
@@ -155,7 +155,7 @@
   "why": "Quote ties native target import to RFC 007."
  },
  {
-  "key": "2740c938b42d",
+  "key": "ecbeb6f43a7b",
   "verdict": "SUPPORTED",
   "why": "Minimum and newer-version condition match for gated writers."
  },
@@ -165,34 +165,34 @@
   "why": "Close paraphrase; gate means version gate."
  },
  {
-  "key": "9231b3298115",
+  "key": "1f9549935e55",
   "verdict": "SUPPORTED",
   "why": "Private-format writers check schemas before any write."
  },
  {
-  "key": "84fb24f9547e",
+  "key": "028017ca603a",
   "verdict": "SUPPORTED",
   "why": "Verbatim match."
  },
  {
-  "key": "c69ab886bfe0",
+  "key": "6f22642c1833",
   "verdict": "SUPPORTED",
   "why": "Same instruction."
  },
  {
-  "key": "659844226be4",
+  "key": "c955f9ac9c2e",
   "verdict": "SUPPORTED",
   "why": "Independence, full visible history, omissions, and non-publication are quoted."
  },
  {
-  "key": "defa536093cb",
+  "key": "a4cff97a6025",
   "verdict": "SUPPORTED",
   "why": "Close paraphrase."
  },
  {
-  "key": "869578da1c31",
+  "key": "ebc7008707a1",
   "verdict": "SUPPORTED",
-  "why": "Interval, flag, and finishing work match."
+  "why": "Quote states the same window, the flag-only first Ctrl+C, and that writes and read-back finish."
  },
  {
   "key": "775cf28ac603",
@@ -200,12 +200,12 @@
   "why": "Checkpoint actions and status 130 match."
  },
  {
-  "key": "fc9d3a54639d",
+  "key": "4567088c7618",
   "verdict": "SUPPORTED",
   "why": "Launch failure after commit preserves target and binding."
  },
  {
-  "key": "24b8ca86a549",
+  "key": "d1bc9e0459cb",
   "verdict": "SUPPORTED",
   "why": "RFC number and command preference are quoted."
  },
@@ -220,7 +220,7 @@
   "why": "Quote states Windows keeps only this deletion."
  },
  {
-  "key": "e9bf21cdf1f9",
+  "key": "fec217285927",
   "verdict": "SUPPORTED",
   "why": "Picker and both example commands are quoted."
  },
@@ -230,7 +230,7 @@
   "why": "Both quotes match."
  },
  {
-  "key": "d030dc825882",
+  "key": "386cb147b15f",
   "verdict": "SUPPORTED",
   "why": "Quote states query_only reads."
  },
@@ -240,7 +240,7 @@
   "why": "Quote states the limit."
  },
  {
-  "key": "e75eb929bd84",
+  "key": "e906eb81ee18",
   "verdict": "SUPPORTED",
   "why": "Codex shared rules and Pi same-file selection are quoted."
  },
@@ -270,12 +270,12 @@
   "why": "Codex, Hermes, and other-adapter rules are quoted."
  },
  {
-  "key": "685d83d423f3",
+  "key": "6d658fad4666",
   "verdict": "SUPPORTED",
   "why": "Exclusions and imported refresh are quoted."
  },
  {
-  "key": "e87af29e7cdf",
+  "key": "3886e324c8b3",
   "verdict": "SUPPORTED",
   "why": "Close paraphrase."
  },
@@ -290,9 +290,9 @@
   "why": "Close paraphrase of the second quote."
  },
  {
-  "key": "d0001ad84d3e",
-  "verdict": "SCOPE",
-  "why": "'Managed settings' is general; the quote limits the override to a Unix managed_config.toml."
+  "key": "91ff587d3d0e",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give path selection and sqlite_home precedence in the same order, ending at CODEX_SQLITE_HOME or Codex home."
  },
  {
   "key": "83a12917b6f9",
@@ -320,17 +320,17 @@
   "why": "Close paraphrase."
  },
  {
-  "key": "3aa192a43ccb",
+  "key": "81c5380395cd",
   "verdict": "SUPPORTED",
   "why": "Condition and both options are quoted."
  },
  {
-  "key": "3fd204c4b31b",
+  "key": "143766837f81",
   "verdict": "SUPPORTED",
   "why": "Trust override condition and flag are quoted."
  },
  {
-  "key": "6227bb180b49",
+  "key": "98041d4b3b36",
   "verdict": "SUPPORTED",
   "why": "'Can' covers the restored-metadata case; command matches."
  },
@@ -345,9 +345,9 @@
   "why": "Quotes state a shared 64 MiB budget across files."
  },
  {
-  "key": "4872cdcc022d",
-  "verdict": "SCOPE",
-  "why": "Quote bounds one reconstruction pass; sentence bounds all reconstruction. AROUND allows a second pass."
+  "key": "4f364b74c071",
+  "verdict": "SUPPORTED",
+  "why": "Both 4 GiB per-pass limits and 16 alternates per damaged ancestor match; bookmarked-prefix limit is left-out detail."
  },
  {
   "key": "f17eeaee80ec",
@@ -355,7 +355,7 @@
   "why": "Both limits and the fallback are quoted."
  },
  {
-  "key": "326934b23bd3",
+  "key": "1f56beeb5c55",
   "verdict": "SUPPORTED",
   "why": "Outputs, source of truth, and drift check are quoted."
  },
@@ -368,20 +368,5 @@
   "key": "5d444a6e825d",
   "verdict": "SUPPORTED",
   "why": "81 cells, 72 paths, no credentials, and opt-in probes are quoted."
- },
- {
-  "key": "0254f76c8dfd",
-  "verdict": "SUPPORTED",
-  "why": "Quote states the same window, the flag-only first Ctrl+C, and that writes and read-back finish."
- },
- {
-  "key": "62234909eddb",
-  "verdict": "SUPPORTED",
-  "why": "Quotes give path selection and sqlite_home precedence in the same order, ending at CODEX_SQLITE_HOME or Codex home."
- },
- {
-  "key": "4f364b74c071",
-  "verdict": "SUPPORTED",
-  "why": "Both 4 GiB per-pass limits and 16 alternates per damaged ancestor match; bookmarked-prefix limit is left-out detail."
  }
 ]

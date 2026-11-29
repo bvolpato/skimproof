@@ -36,6 +36,8 @@ Leave out a section that has nothing in it.
 - If the source does not answer an obvious question of the reader, say that the source does not say. Use a unit for what it does say.
 - Use `## Read the source for` to name the parts where this brief is not enough.
 - If you do not know that the reader knows the background, add a closed `## Background` section when the budget allows.
+- Put the few words that would change a decision in `**bold**`: a size, a limit, or a rule. Use at most one phrase in a sentence, and under 15% of all words. If much is bold, nothing stands out.
+- Use `code` marks for commands and identifiers. Bold and code are layout, so they do not make a verdict invalid.
 - End with 3 to 5 recall questions for a later day, about main points and limits. Give each answer its unit.
 - Keep the source open while you prove the draft. Do not add facts without a unit.
 

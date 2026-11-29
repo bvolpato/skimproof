@@ -41,7 +41,7 @@ So a skimproof brief is as complete and as accurate as a careful fresh review, a
 ## Install
 
 ```bash
-uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.1.0" skimproof --help
+uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.2.0" skimproof --help
 uvx playwright install chromium-headless-shell   # one time
 ```
 

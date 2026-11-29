@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "skimproof"
-version = "0.1.0"
+version = "0.2.0"
 description = "Condense long technical reading into a brief that keeps its proof: every sentence is anchored, every omission is listed."
 readme = "README.md"
 requires-python = ">=3.12"
