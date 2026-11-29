@@ -126,7 +126,8 @@ def main() -> None:
         if (ROOT / "site" / name).exists():
             shutil.copy(ROOT / "site" / name, OUT / name)
     shutil.copytree(ROOT / "site" / "fonts", OUT / "fonts", dirs_exist_ok=True)
-    shutil.copy(ROOT / "assets" / "mark.svg", OUT / "mark.svg")
+    for name in ("mark.svg", "mark-dark.svg"):
+        shutil.copy(ROOT / "assets" / name, OUT / name)
     for d in sorted(p for p in (ROOT / "demos").iterdir() if (p / "ledger.json").exists()):
         shutil.copytree(d, OUT / "demos" / d.name, dirs_exist_ok=True)
         render(d, OUT / "demos" / f"{d.name}.html")

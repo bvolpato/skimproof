@@ -16,15 +16,15 @@
 <meta property="og:url" content="https://bvolpato.github.io/skimproof/">
 <meta property="og:image" content="https://bvolpato.github.io/skimproof/og.png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The skimproof mark: an arc that skips over faded text and lands on two kept words">
+<meta property="og:image:alt" content="The skimproof mark: a skimmer, the bird, with its bill on the one kept line">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
 <a class="skip" href="#example">Skip to the example</a>
 <header class="top wrap">
-  <a class="brand" href="./"><img src="mark.svg" width="38" height="38" alt=""><span>skimproof</span></a>
-  <nav aria-label="Main"><a href="#example">Example</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Results</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
+  <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="52" height="48" alt=""></picture><span>skimproof</span></a>
+  <nav aria-label="Main"><a href="#example">Example</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
 </header>
 
 <main>
@@ -44,7 +44,7 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
     <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file.</p>
   </div>
   <figure class="map">
-    <svg viewBox="0 0 520 470" role="img" aria-label="Each bar is one sentence of a technical document. An arc skips from kept sentence to kept sentence."></svg>
+    <svg viewBox="0 0 520 470" role="img" aria-label="Each bar is one sentence of a technical document. A skimmer flies along the lines and marks the sentences that the brief rests on."></svg>
     <figcaption><span class="count"></span> <button type="button" class="replay">Replay</button></figcaption>
   </figure>
 </div>
@@ -89,13 +89,8 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
 
 <section id="tested" class="band">
   <div class="wrap">
-    <h2>We tested the first design, and it lost</h2>
-    <p class="intro">The plan was written first. Fresh model readers answered 90 questions from each brief, with a blind grader and a blind audit of each sentence. Writing the brief from a ledger of quotes was clean, but it left out too much. Drafting first and proving the draft kept the coverage.</p>
-    <div class="charts">
-      <figure class="chart" data-run="1"><figcaption>Run 1: the planned comparison</figcaption></figure>
-      <figure class="chart" data-run="2"><figcaption>Run 2: draft first, exploratory</figcaption></figure>
-    </div>
-    <p class="note">Compare errors only inside one run, because the auditors differ. Three documents, one model family for each role, model readers instead of people. This does not show that people read faster or remember more. <a href="https://github.com/bvolpato/skimproof/blob/main/evals/RESULTS.md">Results and costs</a>, <a href="https://github.com/bvolpato/skimproof/blob/main/evals/PREREGISTRATION.md">the plan and its deviations</a>.</p>
+    <h2>Evidence</h2>
+    <p class="intro">A test of this design on fresh public documents is running. Its <a href="https://github.com/bvolpato/skimproof/blob/main/evals/CONFIRM.md">plan</a> and its <a href="https://github.com/bvolpato/skimproof/tree/main/evals/confirm">90 questions</a> were published before any brief existed. The results will be here, whatever they are.</p>
   </div>
 </section>
 
@@ -115,7 +110,7 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hi
 </section>
 </main>
 
-<footer class="wrap"><img src="mark.svg" width="30" height="30" alt=""><span>MIT license. Your text goes only where your agent sends it.</span><a href="https://github.com/bvolpato/skimproof">Source</a></footer>
+<footer class="wrap"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="44" height="40" alt=""></picture><span>A skimmer flies low and cuts the water with its long lower bill. MIT license.</span><a href="https://github.com/bvolpato/skimproof">Source</a></footer>
 <script src="site.js" defer></script>
 </body>
 </html>

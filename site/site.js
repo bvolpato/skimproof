@@ -17,34 +17,47 @@
 
   const data = await (await fetch('data.json')).json();
 
-  // Hero: one bar for each sentence of a real document. The arc lands only on sentences the brief rests on.
+  // Hero: one bar for each sentence of a real document. The bird flies along the lines and marks what the brief rests on.
   (() => {
-    const root = $('.map svg'), W = 520, gap = 4, lh = 11.6; let x = 0, y = 34, block = null; const kept = [];
-    for (const [words, keep, b] of data.map.bars) {
+    const root = $('.map svg'), W = 520, gap = 4, lh = 11.6, scale = .4, tip = [118, 99]; let x = 0, y = 46; const lines = [];
+    for (const [words, keep] of data.map.bars) {
       const w = Math.max(5, words * 1.75);
       if (x + w > W) { x = 0; y += lh; }
       const r = svg('rect', { x, y, width: w, height: 5, rx: 2.5, class: 'b' + (keep ? ' k' : '') });
-      root.append(r); if (keep) kept.push({ r, cx: x + w / 2, cy: y }); x += w + gap; block = b;
+      root.append(r);
+      if (keep) { if (lines.at(-1)?.y !== y) lines.push({ y, bars: [] }); lines.at(-1).bars.push({ r, x1: x, x2: x + w }); }
+      x += w + gap;
     }
     root.setAttribute('viewBox', `0 0 ${W} ${Math.ceil(y + 14)}`);
     const n = data.map.stats;
     $('.map .count').textContent = `${n.source_words.toLocaleString('en')} words to ${n.brief_words}. The brief rests on ${data.map.kept} of ${data.map.bars.length} sentences of omnisession's architecture document.`;
-    const stone = svg('ellipse', { rx: 6.5, ry: 4.6, class: 'stone' });
-    // Every third landing keeps the flight readable.
-    const stops = kept.filter((_, i) => i % 3 === 0 || i === kept.length - 1);
-    let run = 0;
+    const bird = svg('g', { class: 'bird' });
+    const part = (d, cls, parent = bird) => parent.append(svg('path', { d, class: cls }));
+    const body = svg('g', {}), far = svg('g', { class: 'wing' }), near = svg('g', { class: 'wing' });
+    part('M63 57C65 37 74 20 92 9C93 32 88 49 78 61Z', 'far', far); part('M73 65C64 41 43 21 9 13C18 37 31 57 51 70Z', 'ink', near);
+    body.append(far, near);
+    part('M3 69L24 67.5C39 59.5 57 54 75 54.5C87 55 96 59.5 97.500 67C98 71.5 94.500 75 89 76.5C68 82.5 44 81 24 73.5L5 78.5L13 73.2Z', 'ink', body);
+    part('M27 74.3C46 81.3 69 82.3 89 76.5C93.5 75.2 96.8 72.8 97.5 69.5C80 73.5 50 77 27 74.3Z', 'belly', body);
+    body.append(svg('circle', { cx: 88, cy: 63.8, r: 2.6, class: 'eye' }));
+    part('M96.8 70.5C106 75 113.5 84.5 118 99C108.5 90.5 100.5 82.5 91.5 76Z', 'bill', body); part('M96.6 63.2C104.5 65.3 111.5 69.8 116 76.5C108.5 75 102 73.5 97.2 71Z', 'bill', body);
+    bird.append(body); root.append(bird);
+    const put = (px, py, tilt = 0) => bird.setAttribute('transform', `translate(${px - tip[0] * scale} ${py - tip[1] * scale}) scale(${scale}) rotate(${tilt} ${tip[0]} ${tip[1]})`);
+    const all = lines.flatMap((l) => l.bars); let run = 0;
+    const rest = () => { const l = lines.at(-1), e = l.bars.at(-1); bird.classList.add('rest'); bird.style.opacity = 1; put(e.x2, l.y); };
     const play = () => {
-      const me = ++run; $$('.hop', root).forEach((p) => p.remove()); kept.forEach((k) => k.r.classList.remove('on')); root.append(stone);
-      if (calm) { kept.forEach((k) => k.r.classList.add('on')); stone.setAttribute('cx', kept.at(-1).cx); stone.setAttribute('cy', kept.at(-1).cy - 5); return; }
-      const total = 5200, per = total / (stops.length - 1), t0 = performance.now(); let drawn = -1, lit = 0;
-      const at = (i, f) => { const a = stops[i], b = stops[i + 1], h = 16 + Math.min(34, Math.abs(b.cx - a.cx) * .12); const mx = (a.cx + b.cx) / 2, my = Math.min(a.cy, b.cy) - h; const q = 1 - f; return [q * q * a.cx + 2 * q * f * mx + f * f * b.cx, q * q * a.cy + 2 * q * f * my + f * f * b.cy, mx, my]; };
+      const me = ++run; all.forEach((k) => k.r.classList.remove('on')); bird.classList.remove('rest');
+      if (calm) { all.forEach((k) => k.r.classList.add('on')); rest(); return; }
+      // Each pass covers the part of a line that has kept sentences, and a little before and after it.
+      const speed = .62; let t = 0;
+      const legs = lines.map((l) => { const x1 = Math.max(-6, l.bars[0].x1 - 46), x2 = Math.min(W + 8, l.bars.at(-1).x2 + 26), d = Math.max(170, (x2 - x1) / speed); const leg = { ...l, x1, x2, t0: t, d }; t += d + 60; return leg; });
+      const t0 = performance.now();
       const tick = (now) => {
         if (me !== run) return;
-        const p = Math.max(0, Math.min((now - t0) / per, stops.length - 1 - 1e-6)), i = Math.floor(p), [sx, sy] = at(i, p - i);
-        stone.setAttribute('cx', sx); stone.setAttribute('cy', sy - 4);
-        while (drawn < i) { drawn++; const [, , mx, my] = at(drawn, .5), a = stops[drawn], b = stops[drawn + 1]; const hop = svg('path', { d: `M${a.cx} ${a.cy} Q${mx} ${my} ${b.cx} ${b.cy}`, class: 'hop' }); root.insertBefore(hop, stone); }
-        const limit = kept.indexOf(stops[i]); while (lit <= limit) kept[lit++].r.classList.add('on');
-        if (now - t0 < total) requestAnimationFrame(tick); else { kept.forEach((k) => k.r.classList.add('on')); }
+        const at = now - t0, leg = legs.findLast((l) => at >= l.t0) || legs[0], f = Math.max(0, Math.min(1, (at - leg.t0) / leg.d)), px = leg.x1 + (leg.x2 - leg.x1) * f;
+        bird.style.opacity = at > leg.t0 + leg.d || f > .97 ? 0 : 1;
+        put(px, leg.y - 7 * Math.pow(Math.abs(2 * f - 1), 6), (2 * f - 1) ** 5 * -8);
+        for (const l of legs) { if (l.t0 > at) break; for (const k of l.bars) if (l !== leg || px >= k.x1) k.r.classList.add('on'); }
+        if (at < t) requestAnimationFrame(tick); else { all.forEach((k) => k.r.classList.add('on')); rest(); }
       };
       requestAnimationFrame(tick);
     };
@@ -111,17 +124,6 @@
       const out = el('div', 'out'); out.append(el('b', '', `ERROR ${c.code}`), ` ${c.where}: ${c.says}`);
       card.append(el('h3', '', c.title), p, out, el('div', 'how', c.by === 'script' ? 'Found by a script.' : 'No script can see this. The edit made the old verdict invalid, so the brief cannot ship until a fresh reader judges it.'));
       $('.cards').append(card);
-    }
-  })();
-
-  // Results. One measure for each group of bars, one shared scale for each measure.
-  (() => {
-    const runs = { 1: [['One-shot', 77.2, 4.7], ['Rules only', 64.4, 2.1], ['Ledger first', 55.6, 0]], 2: [['One-shot', 76.7, 13.7], ['Draft, then prove', 76.7, 0, 'us']] };
-    for (const f of $$('.chart')) {
-      for (const [i, name, max, unit] of [[1, 'Questions answered, of 100', 100, ''], [2, 'Errors for 100 sentences', 15, '']]) {
-        f.append(el('h4', '', name));
-        for (const r of runs[f.dataset.run]) { const row = el('div', 'row' + (r[3] ? ' us' : '')); row.title = `${r[0]}: ${r[i]}${unit}`; const t = el('div', 'track'), bar = el('i'), v = el('em', '', r[i].toFixed(1)); bar.style.width = v.style.left = `${100 * r[i] / max}%`; t.append(bar, v); row.append(el('span', '', r[0]), t); f.append(row); }
-      }
     }
   })();
 })();

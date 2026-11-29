@@ -1,5 +1,5 @@
-:root{--bg:#fbfaf7;--ink:#1c1b19;--soft:#6a665f;--line:#e4e0d8;--card:#fff;--must:#0f6e56;--should:#7fb8a6;--could:#c9ddd5;--off:#e4e0d8;--limit:#b4540a;--hit:#fff1cf}
-@media (prefers-color-scheme:dark){:root{--bg:#171614;--ink:#ebe8e1;--soft:#a09a8f;--line:#35322d;--card:#1f1d1a;--must:#4fc3a1;--should:#2f7561;--could:#2a4a40;--off:#35322d;--limit:#f0a35e;--hit:#3d3216}}
+:root{--bg:#fbfaf7;--ink:#1c1b19;--soft:#6a665f;--line:#e4e0d8;--card:#fff;--must:#0b6474;--should:#79b3bd;--could:#c7dde1;--off:#e4e0d8;--limit:#b4540a;--hit:#fff1cf}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--ink:#ebe8e1;--soft:#a09a8f;--line:#35322d;--card:#1f1d1a;--must:#62c4d2;--should:#2c6f7b;--could:#25474e;--off:#35322d;--limit:#f0a35e;--hit:#3d3216}}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.62 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
 main{max-width:43rem;margin:0 auto;padding:3rem 1.2rem 5rem}

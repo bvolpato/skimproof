@@ -28,13 +28,9 @@ A summary that reads well can still drop a limit, attach a number to the wrong n
 - Each figure is read before its caption, and facts that only the figure holds are listed. A frame from the middle of an animation is not a result.
 - An independent agent judges each sentence against its quotes and the sentences around them.
 
-## What we found by testing it
+## Evidence
 
-The first design wrote the brief from a ledger of quotes. It had no errors that a blind audit found, but at equal length it answered only 55.6% of 90 questions, against 77.2% for a plain one-shot brief. The rule written before the test rejected it.
-
-The default is now **draft first, then prove**: write a dense draft, anchor it, check it, list what the draft left out, and repair. It kept the coverage of one-shot (76.7 against 76.7) and had no errors in a blind audit that found 26 in the one-shot drafts. Details, weaknesses, and the plan: [evals/RESULTS.md](evals/RESULTS.md).
-
-The test used model readers. Nothing here shows that people read faster or remember more. The [research page](docs/RESEARCH.md) says what is and is not known.
+A test of this design on fresh public documents is running. The [plan](evals/CONFIRM.md) and the [questions](evals/confirm) were published before any brief existed. Earlier tests, with the designs that they rejected, are in [evals/RESULTS.md](evals/RESULTS.md). The [research page](docs/RESEARCH.md) gives the source of each rule and what it does not show.
 
 ## Install
 
