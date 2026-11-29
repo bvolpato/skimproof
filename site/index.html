@@ -4,97 +4,118 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>skimproof: skim the text, keep the proof</title>
-<meta name="description" content="Turn long technical reading into a short brief in which every sentence is anchored to the source and every omission is listed.">
-<meta name="theme-color" content="#0f6e56">
+<meta name="description" content="Turn a long article, paper, or chapter into a short brief. Each sentence rests on a word-for-word quote, figures that carry facts stay, and everything left out is listed.">
+<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151412" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://bvolpato.github.io/skimproof/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 <meta property="og:title" content="skimproof: skim the text, keep the proof">
-<meta property="og:description" content="Briefs in which every sentence is anchored to the source and every omission is listed.">
+<meta property="og:description" content="Briefs in which each sentence rests on a quote and everything left out is listed. A skill and a tool for coding agents.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://bvolpato.github.io/skimproof/">
+<meta property="og:image" content="https://bvolpato.github.io/skimproof/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The skimproof mark: an arc that skips over faded text and lands on two kept words">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
-<header class="wrap top"><b>skimproof</b><a href="#how">How</a><a href="#tested">Tested</a><a href="#figures">Figures</a><a href="demos/lanternfish.html">Demos</a><a href="https://github.com/bvolpato/skimproof">GitHub</a></header>
+<a class="skip" href="#example">Skip to the example</a>
+<header class="top wrap">
+  <a class="brand" href="./"><img src="mark.svg" width="38" height="38" alt=""><span>skimproof</span></a>
+  <nav aria-label="Main"><a href="#example">Example</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Results</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
+</header>
 
 <main>
-<div class="wrap">
-  <div class="hero">
-    <h1>Skim the text. Keep the proof.</h1>
-    <p>Turn a long article, paper, or chapter into a short brief. Every sentence cites a word-for-word quote, and everything left out is listed.</p>
-    <pre class="cmd">uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.1.0" skimproof --help</pre>
+<div class="hero wrap">
+  <div>
+    <h1>Skim the text.<br>Keep the proof.</h1>
+    <p class="lede">skimproof turns a long article, paper, or chapter into a short brief. Each sentence rests on a word-for-word quote. Figures that carry facts stay. Everything left out is listed.</p>
+    <div class="install" role="group" aria-label="Install">
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="claude">Claude Code</button><button role="tab" aria-selected="false" data-tab="agent">Other agents</button><button role="tab" aria-selected="false" data-tab="cli">Command line</button>
+      </div>
+      <div class="cmd"><pre data-panel="claude">claude plugin marketplace add bvolpato/skimproof
+claude plugin install skimproof@skimproof</pre><pre data-panel="agent" hidden>git clone https://github.com/bvolpato/skimproof
+cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><pre data-panel="cli" hidden>uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.1.0" \
+  skimproof ingest https://example.com/article -o article.skim</pre><button class="copy" type="button">Copy</button></div>
+    </div>
+    <p class="ask">Then ask your agent: <em>&ldquo;Brief me on this article&rdquo;</em> with a link or a file.</p>
   </div>
-
-  <div class="galley" aria-label="Source and brief, linked">
-    <div class="col"><h3>Source: a toy article about harbor sensors</h3><div class="src"></div></div>
-    <div class="col brf"><h3>Brief</h3></div>
-    <svg aria-hidden="true"></svg>
-  </div>
-  <p class="key">Choose a sentence in the brief. It shows the source sentences it rests on. Green marks what the brief keeps. Faded text was written off, with a reason.</p>
+  <figure class="map">
+    <svg viewBox="0 0 520 470" role="img" aria-label="Each bar is one sentence of a technical document. An arc skips from kept sentence to kept sentence."></svg>
+    <figcaption><span class="count"></span> <button type="button" class="replay">Replay</button></figcaption>
+  </figure>
 </div>
 
-<section id="how">
+<section id="example">
   <div class="wrap">
-    <h2>How it works</h2>
-    <p>The agent reads, and the tool does what must not be left to judgment. A draft comes first, then the proof.</p>
-    <div class="scroll"><table>
-      <tr><th>Step</th><th>What happens</th></tr>
-      <tr><td>1. Capture</td><td>A headless browser renders the page. Duplicate text, sticky headers, and code line numbers go. Figures keep their native format.</td></tr>
-      <tr><td>2. Look</td><td>The agent reads each image alone, before any caption or label text. Text beside an image changes what a model reports.</td></tr>
-      <tr><td>3. Draft</td><td>One dense brief, inside a word budget.</td></tr>
-      <tr><td>4. Prove</td><td>Each sentence gets quotes. Numbers, bounds, negation, and scope are checked by script.</td></tr>
-      <tr><td>5. Account</td><td>Each source sentence is quoted or written off with a reason. Uncovered limits come first.</td></tr>
-      <tr><td>6. Verify</td><td>An independent agent judges each sentence against its quotes and the sentences around them.</td></tr>
-      <tr><td>7. Render</td><td>The brief, the sources, what was cut, conflicts, and recall questions for later.</td></tr>
-    </table></div>
+    <h2>An example, with every claim traced</h2>
+    <p class="intro">Choose a sentence in the brief to see what it rests on. Choose a faded sentence in the source to see why it was cut. The article is fiction, written to contain the traps that summaries fall into.</p>
+    <ul class="facts"></ul>
+    <div class="stage">
+      <div class="col source"><h3>Source</h3><div class="src"></div></div>
+      <div class="col"><div class="brf"><h3>Brief</h3><div class="rows"></div><div class="proof" aria-live="polite"></div></div></div>
+      <svg class="threads" aria-hidden="true"></svg>
+    </div>
+    <p class="after"><a href="demos/lanternfish.html">Open this brief as a page</a>, or a brief of a real document: <a href="demos/omnisession-architecture.html">omnisession architecture</a>.</p>
   </div>
 </section>
 
-<section id="tested">
+<section id="catch" class="band">
   <div class="wrap">
-    <h2>What we tested, and what we changed because of it</h2>
-    <p>90 questions on three documents, answered from each brief by fresh model readers and graded blind. Errors come from a blind audit of each sentence. The first design lost, so the default changed.</p>
-    <div class="scroll"><table>
-      <tr><th>Design</th><th>Answers, 0 to 100</th><th>Errors for 100 sentences</th></tr>
-      <tr><td>Plain one-shot brief</td><td class="n">77.2</td><td class="n">4.7</td></tr>
-      <tr><td>First design: write the brief from a ledger of quotes</td><td class="n">55.6</td><td class="n">0.0</td></tr>
-      <tr><td>Draft first, then prove</td><td class="n">76.7</td><td class="n">0.0</td></tr>
-      <tr><td>One-shot, read again in the same run as draft first</td><td class="n">76.7</td><td class="n">13.7</td></tr>
-    </table></div>
-    <p>The first two rows are from one run and the last two from another, with different auditors. Compare errors only inside one run. The one-shot drafts were written by the same model as the checker. Model readers are not people: this says nothing about reading speed or memory. Plan, deviations, and costs: <a href="https://github.com/bvolpato/skimproof/blob/main/evals/RESULTS.md">results</a> and <a href="https://github.com/bvolpato/skimproof/blob/main/evals/PREREGISTRATION.md">preregistration</a>.</p>
+    <h2>We broke the brief on purpose</h2>
+    <p class="intro">Each card changes the example above. The message is what the tool printed when this page was built.</p>
+    <div class="cards"></div>
   </div>
 </section>
 
 <section id="figures">
   <div class="wrap">
-    <h2>A frame from the middle is not a result</h2>
-    <p>Many diagrams move. A screenshot at the wrong moment gives a false number. The capture looks at several points of the loop and keeps the frame with the most visible text.</p>
+    <h2>Figures are evidence</h2>
+    <p class="intro">The agent looks at each image before it reads any text about it. The native file stays, with each text layer kept apart: alt text, caption, drawn text, and OCR.</p>
     <div class="pair">
-      <figure><img src="demos/lanternfish/figures/f02/frame-1.png" alt="An earlier frame of the animation, with 27 of 40 delivered" loading="lazy"><figcaption><b>Not the result.</b> An earlier frame says 27 of 40.</figcaption></figure>
-      <figure><img src="demos/lanternfish/figures/f02/frame-2.png" alt="The last frame of the animation, with 38 of 40 delivered" loading="lazy"><figcaption><b>The end state.</b> The view the brief uses: 38 of 40. Those numbers are only in the drawing.</figcaption></figure>
+      <figure><img src="demos/lanternfish/figures/f02/frame-1.png" width="1440" height="520" alt="Frame from the middle of the animation: 27 of 40 delivered, rising" loading="lazy"><figcaption><b>A frame from the middle.</b> A screenshot at this moment would report 27.</figcaption></figure>
+      <figure class="good"><img src="demos/lanternfish/figures/f02/frame-2.png" width="1440" height="520" alt="Last state of the animation: 38 of 40 delivered, high tide" loading="lazy"><figcaption><b>The end state.</b> The capture samples the loop and keeps the frame with the most visible text.</figcaption></figure>
     </div>
-    <p>Each figure keeps its file and its text layers, with their source:</p>
-    <pre class="layers">figure f02 svg  animated: frames at 50, 75, 90, and 97% of the loop; view is frame 2 of 2
-  alt:     Animated relay of 40 messages
-  caption: Figure 1. Messages move from the outer buoys to shore over one tide.
-  svg:     Relay over one tide / 38 of 40 delivered / high tide / 2 messages expired at the breakwater
-  numbers that no sentence contains: 38, 40</pre>
+    <pre class="layers">f02  svg  animated: view is frame 2 of 2
+     alt      Animated relay of 40 messages
+     caption  Figure 1. Messages move from the outer buoys to shore over one tide.
+     drawn    Relay over one tide / 38 of 40 delivered / high tide / 2 messages expired at the breakwater
+     <mark>numbers that no sentence contains: 38, 40</mark></pre>
   </div>
 </section>
 
-<section>
+<section id="tested" class="band">
   <div class="wrap">
-    <h2>Read a brief</h2>
-    <div class="gallery">
-      <a href="demos/lanternfish.html"><b>Lanternfish</b><span>A toy article about harbor sensors, with an animation and a chart</span></a>
-      <a href="demos/omnisession-architecture.html"><b>omnisession architecture</b><span>A public technical document of about 5,800 words, 920 words in the brief</span></a>
+    <h2>We tested the first design, and it lost</h2>
+    <p class="intro">The plan was written first. Fresh model readers answered 90 questions from each brief, with a blind grader and a blind audit of each sentence. Writing the brief from a ledger of quotes was clean, but it left out too much. Drafting first and proving the draft kept the coverage.</p>
+    <div class="charts">
+      <figure class="chart" data-run="1"><figcaption>Run 1: the planned comparison</figcaption></figure>
+      <figure class="chart" data-run="2"><figcaption>Run 2: draft first, exploratory</figcaption></figure>
     </div>
-    <p><a href="https://github.com/bvolpato/skimproof">Install it, read the research, and see the code</a>. The papers behind each rule, with what they do not show, are on the <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a>.</p>
+    <p class="note">Compare errors only inside one run, because the auditors differ. Three documents, one model family for each role, model readers instead of people. This does not show that people read faster or remember more. <a href="https://github.com/bvolpato/skimproof/blob/main/evals/RESULTS.md">Results and costs</a>, <a href="https://github.com/bvolpato/skimproof/blob/main/evals/PREREGISTRATION.md">the plan and its deviations</a>.</p>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>The agent reads. The tool checks.</h2>
+    <ol class="steps">
+      <li><b>Capture</b><span>A headless browser renders the page. Hidden copies, sticky headers, and code line numbers go. Figures keep their native format.</span></li>
+      <li><b>Look</b><span>Each image is read alone, before its caption. Text beside an image changes what a model reports.</span></li>
+      <li><b>Draft</b><span>One dense brief, inside a word budget.</span></li>
+      <li><b>Prove</b><span>Each sentence gets its quotes. Scripts compare numbers, bounds, negation, and scope.</span></li>
+      <li><b>Account</b><span>Each source sentence is used or written off with a reason. Uncovered limits come first.</span></li>
+      <li><b>Verify</b><span>A fresh agent judges each sentence. An edit makes its old verdict invalid.</span></li>
+    </ol>
+    <p class="note">The rules come from 63 papers and reviews, 51 of them read in full. The <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a> lists what each one shows, what it does not, and where our first design cited it wrong.</p>
   </div>
 </section>
 </main>
 
-<footer class="wrap">MIT license. Built with the tool itself. The toy article is fiction.</footer>
-<script src="site.js"></script>
+<footer class="wrap"><img src="mark.svg" width="30" height="30" alt=""><span>MIT license. Your text goes only where your agent sends it.</span><a href="https://github.com/bvolpato/skimproof">Source</a></footer>
+<script src="site.js" defer></script>
 </body>
 </html>

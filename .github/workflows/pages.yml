@@ -2,7 +2,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "demos/**", "src/skimproof/render.py", "src/skimproof/assets/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "demos/**", "src/**", "pyproject.toml", "uv.lock", "uv.toml", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read

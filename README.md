@@ -1,10 +1,23 @@
-# skimproof
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/wordmark-dark.svg">
+    <img src="assets/wordmark.svg" width="340" alt="skimproof">
+  </picture>
+</p>
 
-*Skim the text. Keep the proof.*
+<p align="center"><strong>Skim the text. Keep the proof.</strong></p>
+
+<p align="center">
+  <a href="https://bvolpato.github.io/skimproof/"><b>Site and live example</b></a> ·
+  <a href="evals/RESULTS.md">Results</a> ·
+  <a href="docs/RESEARCH.md">Research</a>
+</p>
 
 `skimproof` turns a long technical document into a short brief in which every sentence is anchored to the source, the figures that matter are kept, and every omission is listed. It is a command-line tool and a skill for coding agents: the agent reads, and the tool does the deterministic work.
 
-Site and live demo: <https://bvolpato.github.io/skimproof/>
+<p align="center">
+  <a href="https://bvolpato.github.io/skimproof/#example"><img src="assets/example.png" width="820" alt="A source on the left and its brief on the right. Two threads join a limit in the brief to the source sentences that it rests on, with the verdict of an independent reader below."></a>
+</p>
 
 ## Why
 
