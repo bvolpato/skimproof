@@ -25,6 +25,67 @@ def load(d: Path) -> dict:
 def save(d: Path, src: dict) -> None:
     (d / "source.json").write_text(json.dumps(src, indent=1, ensure_ascii=False), encoding="utf-8")
     (d / "source.md").write_text(to_agent_markdown(src), encoding="utf-8")
+    # One reading copy for each document, so that several readers can share the work.
+    for x in src["meta"].get("docs", []):
+        (d / x["id"]).mkdir(exist_ok=True)
+        (d / x["id"] / "source.md").write_text(to_agent_markdown(src, {x["id"]}), encoding="utf-8")
+
+
+def only(src: dict, docs: set[str]) -> dict:
+    """The part of a set that belongs to these documents, with the same IDs."""
+    return {"meta": {**src["meta"], "docs": [x for x in src["meta"].get("docs", []) if x["id"] in docs]},
+            "sentences": [s for s in src["sentences"] if s.get("doc") in docs], "figures": [f for f in src["figures"] if f.get("doc") in docs]}
+
+
+def load_ledger(d: Path, part: str = "") -> dict:
+    """ledger.json plus the parts in ledger.d. Several readers can each write one part."""
+    if part:
+        return _settle(json.loads((d / "ledger.d" / f"{part}.json").read_text(encoding="utf-8")))
+    L = json.loads((d / "ledger.json").read_text(encoding="utf-8")) if (d / "ledger.json").exists() else {}
+    own = {a["s"] for u in L.get("units", []) for a in u.get("anchors", []) if a.get("s")}
+    for p in sorted((d / "ledger.d").glob("*.json")):
+        x = json.loads(p.read_text(encoding="utf-8"))
+        # A unit of the whole brief takes back a sentence that a part wrote off.
+        for w in x.get("writeoffs", []):
+            if own & set(expand(w.get("ids", []))):
+                w["ids"] = [s for s in expand(w["ids"]) if s not in own]
+        for k in ("units", "writeoffs", "figures", "conflicts"):
+            L[k] = [*L.get(k, []), *x.get(k, [])]
+    L.setdefault("units", [])
+    # The writer of the whole brief has the last word on what a part called a must, and on which figures to show.
+    for k, field, rows in (("tiers", "tier", L["units"]), ("figure_use", "use", L.get("figures", []))):
+        for x in rows:
+            if x.get("id") in L.get("override", {}).get(k, {}):
+                x[field] = L["override"][k][x["id"]]
+    return _settle(L)
+
+
+def expand(ids: list[str] | str) -> list[str]:
+    out: list[str] = []
+    for part in [ids] if isinstance(ids, str) else ids:
+        m = re.fullmatch(r"(s)(\d+)-s?(\d+)", part)
+        out += [f"s{n:0{len(m[2])}d}" for n in range(int(m[2]), int(m[3]) + 1)] if m else [part]
+    return out
+
+
+def _settle(L: dict) -> dict:
+    """A write-off with rest covers the sentences of its range that no unit and no other write-off uses."""
+    taken = {a["s"] for u in L.get("units", []) for a in u.get("anchors", []) if a.get("s")}
+    taken |= {s for w in L.get("writeoffs", []) if not w.get("rest") for s in expand(w.get("ids", []))}
+    for w in L.get("writeoffs", []):
+        if w.get("rest"):
+            w["ids"] = [s for s in expand(w.get("ids", [])) if s not in taken]
+            w["rest"] = False
+            taken |= set(w["ids"])
+    return L
+
+
+def load_blind(d: Path) -> dict:
+    out: dict = {}
+    for p in [d / "blind.json", *sorted((d / "blind.d").glob("*.json"))]:
+        if p.exists():
+            out.update(json.loads(p.read_text(encoding="utf-8")))
+    return out
 
 
 def build(meta: dict, blocks: list[Block], figures: list[dict]) -> dict:
@@ -65,13 +126,15 @@ def build(meta: dict, blocks: list[Block], figures: list[dict]) -> dict:
             f["after"] = ""
             f.setdefault("flags", []).append("unplaced")
     meta = {**meta, "schema": SCHEMA, "captured": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}
-    meta["words"] = sum(len(s["text"].split()) for s in sentences if s["kind"] in ("para", "item", "quote"))
+    meta["words"] = sum(len(s["text"].split()) for s in sentences if s["kind"] in ("para", "item", "quote", "row"))
     meta["duplicate_blocks_dropped"] = dropped
     return {"meta": meta, "sentences": sentences, "figures": figures}
 
 
 def doc_name(target: str, src: dict) -> str:
-    """A short name for a document: its file name, or the title of a page that has none."""
+    """A short name for a document: its title if a fetch tool saved it with one, its file name, or the title of a page that has none."""
+    if src["meta"].get("named") and src["meta"].get("title"):
+        return src["meta"]["title"]
     last = unquote(re.sub(r"[?#].*$", "", target).rstrip("/").rsplit("/", 1)[-1])
     return last if re.search(r"\.\w{1,5}$", last) or len(last) > 3 else (src["meta"].get("title") or target)[:40]
 
@@ -82,9 +145,13 @@ def merge(parts: list[tuple[str, str, dict]]) -> dict:
     figures: list[dict] = []
     docs: list[dict] = []
     names: dict[str, int] = {}
+    empty: list[str] = []
     block = 0
     for sub, target, src in parts:
         name = doc_name(target, src)
+        if not src["figures"] and not any(s["kind"] != "heading" for s in src["sentences"]):
+            empty.append(name)
+            continue
         names[name] = names.get(name, 0) + 1
         if names[name] > 1:
             name = f"{name} ({names[name]})"
@@ -106,10 +173,11 @@ def merge(parts: list[tuple[str, str, dict]]) -> dict:
             g["links"] = [{**x, "s": new[x["s"]]} for x in f.get("links", []) if x["s"] in new]
             figures.append(g)
         m = src["meta"]
-        docs.append({"id": sub, "name": name, "title": m.get("title", ""), "url": m.get("url", ""), "path": m.get("path", ""), "words": m["words"], "kind": m["kind"], "extractor": m.get("extractor", ""), "figures": len(src["figures"])})
+        docs.append({"id": sub, "name": name, "title": m.get("title", ""), "url": m.get("url", ""), "path": m.get("path", ""), "words": m["words"], "kind": m["kind"], "extractor": m.get("extractor", ""), "figures": len(src["figures"]),
+                     "group": m.get("group", ""), "updated": m.get("updated", ""), "skipped_visuals": m.get("skipped_visuals", {})})
     first_meta = parts[0][2]["meta"]
     meta = {"title": f"{len(docs)} documents", "url": "", "path": "", "lang": first_meta.get("lang", ""), "kind": "set", "docs": docs, "words": sum(x["words"] for x in docs), "ocr": first_meta.get("ocr", []),
-            "schema": SCHEMA, "captured": first_meta["captured"], "extractor": "", "duplicate_blocks_dropped": sum(p[2]["meta"]["duplicate_blocks_dropped"] for p in parts)}
+            "schema": SCHEMA, "captured": first_meta["captured"], "empty": empty, "extractor": "", "duplicate_blocks_dropped": sum(p[2]["meta"]["duplicate_blocks_dropped"] for p in parts)}
     return {"meta": meta, "sentences": sentences, "figures": figures}
 
 
@@ -122,12 +190,23 @@ def figure_text(f: dict) -> dict[str, str]:
     return {k: (v if isinstance(v, str) else "\n".join(v)) for k, v in out.items()}
 
 
-def to_agent_markdown(src: dict) -> str:
+def to_agent_markdown(src: dict, docs_only: set[str] | None = None) -> str:
     """The reading copy for agents: IDs inline, figures in place and in native image form."""
+    if docs_only:
+        src = only(src, docs_only)
     m = src["meta"]
     docs = {x["id"]: x for x in m.get("docs", [])}
     if docs:
-        out = ["# " + m["title"], "", *(f"- {x['id']}: {x['name']}, {x['words']} words. {x['url'] or x['path']}" for x in docs.values()), ""]
+        out = ["# " + (m["title"] if not docs_only else ", ".join(x["name"] for x in docs.values())), ""]
+        group = None
+        for x in docs.values():
+            if x.get("group") and x["group"] != group:
+                group = x["group"]
+                out += ["", f"Group: {group}", ""]
+            out.append(f"- {x['id']}: {x['name']}, {x['words']} words" + (f", changed {x['updated']}" if x.get("updated") else "") + f". {x['url'] or x['path']}")
+        if m.get("empty") and not docs_only:
+            out += ["", "Empty documents: " + ", ".join(m["empty"])]
+        out.append("")
     else:
         out = [f"# {m.get('title') or 'Source'}", "", f"Source: {m.get('url') or m.get('path')}", ""]
     after: dict[str, list[dict]] = {}
@@ -172,3 +251,38 @@ def to_agent_markdown(src: dict) -> str:
         for f in after.get(s["id"], []):
             emit(f)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)) + "\n"
+
+
+def load_verdicts(d: Path) -> dict[str, dict]:
+    """Verdicts by key. Several checkers can each write one file in verify.d."""
+    out: dict[str, dict] = {}
+    for p in [d / "verify.json", *sorted((d / "verify.d").glob("*.json"))]:
+        if p.exists():
+            out.update({v["key"]: v for v in json.loads(p.read_text(encoding="utf-8"))})
+    return out
+
+
+def outline(d: Path) -> list[str]:
+    """Documents and headings with sentence ranges and words, to plan the reading and the sections."""
+    src = load(d)
+    docs = {x["id"]: x for x in src["meta"].get("docs", [])}
+    out: list[str] = []
+    rows: list[list] = []
+    group = doc = None
+    for s in src["sentences"]:
+        if s.get("doc") != doc:
+            doc = s.get("doc")
+            x = docs.get(doc or "", {})
+            if x.get("group") and x["group"] != group:
+                group = x["group"]
+                rows.append(["", "", 0, f"# {group}"])
+            if x:
+                rows.append([s["id"], s["id"], 0, f"{x['id']} {x['name']}, {x['words']} words, {x['figures']} figures" + (f", changed {x['updated']}" if x.get("updated") else "")])
+        if s["kind"] == "heading":
+            rows.append([s["id"], s["id"], 0, "  " * s["level"] + s["text"]])
+        elif rows:
+            rows[-1][1] = s["id"]
+            rows[-1][2] += len(s["text"].split())
+    for a, b, n, text in rows:
+        out.append(text if not a else f"{a}-{b} {n or '':>6} {text}")
+    return out

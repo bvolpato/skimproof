@@ -2,7 +2,16 @@
 
 ## Format
 
-One sentence on each line, with its unit IDs at the end. Figures are on their own line. A code example is a fence with its unit on the fence.
+One sentence on each line, with its unit IDs at the end. Figures are on their own line. A code example is a fence with its unit on the fence. `##` starts a section, and `###` starts a topic in it. A line that starts with `- ` is a list item.
+
+When the facts are a grid, use a table. Each row is one statement, with its unit IDs after the last cell. The checks and the independent reader read a row as "Header: cell; Header: cell".
+
+```markdown
+| Release | Questions | Status |
+|---|---|---|
+| spring-01 | 1,200 | Published, no test split | [u12]
+| spring-02 | 3,400 | Published | [u13 u14]
+```
 
 ````markdown
 # Title
@@ -31,6 +40,7 @@ Leave out a section that has nothing in it.
 - Start with `## Answer`: the result, its size, and the limit that most changes it.
 - Spend the budget on facts. In step 1, a dense one-pass brief covered 13 points more than a brief that followed more style rules at the same length. Bullets and short sentences are fine.
 - Put a limit in the same section as the claim that it limits.
+- A brief over about 1,200 words needs categories: 4 to 10 `##` sections that name what the reader looks for, such as "Status", "How data is made", "Rules", or "Open decisions". Use `###` only when a section has two or more topics. Do not use a heading for one sentence.
 - For several documents, order the sections by the questions of the reader, not by document. Name a document only when the reader needs to know which one says it.
 - Put a figure next to the sentence that uses it. In the brackets, say what to see.
 - For a procedure, command, API, or configuration, keep one exact example from the source, for experts also.
@@ -66,4 +76,4 @@ Keep bounds on numbers: at least, up to, nearly, about, so far. Do not round a b
 
 ## Length and density
 
-Default budget: 20% of the source words, from 150 to 900 words, or to 1,500 words for several documents. Prose and code count. Figures, headings, and recall questions do not. Use most of the budget. If the `must` units do not fit, raise the budget and tell the user. Do not pack them into fewer sentences. Aim for one or two units in each sentence and under 30 words.
+Default budget: 20% of the source words, from 150 to 900 words, or to 1,500 words for several documents. For a set of more than 30,000 words, use 4% to 6% and tell the user the reading time. Prose and code count. Figures, headings, and recall questions do not. Use most of the budget. If the `must` units do not fit, raise the budget and tell the user. Do not pack them into fewer sentences. Aim for one or two units in each sentence and under 30 words.

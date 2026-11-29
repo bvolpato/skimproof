@@ -38,7 +38,7 @@
 - `supports`: this evidence supports that unit.
 - `limits`: this caveat limits that unit. A caveat must have a target.
 - `depends`: that unit must be read first.
-- `contradicts`: the source disagrees with itself. Add a `conflicts` note too. If the reader needs it in the brief, use a `conflict` unit with the two places as anchors. A conflict is not a limit.
+- `contradicts`: the source disagrees with itself. Add a `conflicts` note too. If the reader needs it in the brief, use a `conflict` unit with the two places as anchors, and give the note `"unit": "u45"` so that the page does not show it two times. A conflict is not a limit. Notes and figure reasons are shown to the reader: put sentence IDs in parentheses, for example `(s0230)`, which become links, and do not name units.
 - `shows`: this figure shows the unit.
 
 ## Write-offs
@@ -49,6 +49,6 @@ A `duplicate` reason can name a sentence, for example `duplicate:s0012`.
 
 Do not change a tier or a type, or cut an anchor, only to clear a warning. Change it only if the unit was wrong.
 
-A sentence is in a unit or in a write-off, never in both.
+A sentence is in a unit or in a write-off, never in both. A write-off with `"rest": true` covers only what is left in its range, for example `{"ids": ["s0100-s0240"], "reason": "detail: template catalog", "rest": true}`. Write it last.
 
 Look hard at the last third of the source. Authors put their limits there.

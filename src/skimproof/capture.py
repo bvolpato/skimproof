@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 import shutil
+import sys
 from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
@@ -13,7 +14,7 @@ from urllib.parse import unquote, urlparse
 from . import figures as F
 from . import links, ocr
 from .bundle import build, merge, save
-from .text import FIGURE_URL, Block, parse_markdown
+from .text import FIGURE_URL, Block, front_matter, parse_markdown, split_documents
 
 SEEK = (0.5, 0.75, 0.9, 0.97)
 
@@ -34,25 +35,63 @@ def browser():
             b.close()
 
 
+READABLE = (".html", ".htm", ".md", ".markdown", ".txt", ".pdf")
+
+
+def _sources(targets: list[str], out: Path) -> list[tuple[str, str]]:
+    """Each input as (target, group). A folder gives all its documents, and each folder in it is a group. "-" reads standard input."""
+    found: list[tuple[str, str]] = []
+
+    def add(target: str, group: str) -> None:
+        p = Path(target).expanduser()
+        if target != "-" and not (p.suffix.lower() in (".md", ".markdown", ".txt") and p.is_file()):
+            found.append((target, group))
+            return
+        docs = split_documents(sys.stdin.read() if target == "-" else p.read_text(encoding="utf-8"))
+        if target != "-" and len(docs) < 2:
+            found.append((target, group))
+            return
+        (out / "input").mkdir(parents=True, exist_ok=True)
+        for d in docs:
+            f = out / "input" / f"{len(found) + 1:03d}-{'stdin' if target == '-' else p.stem}.md"
+            f.write_text(d, encoding="utf-8")
+            found.append((str(f), group))
+
+    for t in targets:
+        p = Path(t).expanduser()
+        if t == "-" or re.match(r"https?://", t) or not p.is_dir():
+            add(t, "")
+            continue
+        files = sorted(x for x in p.rglob("*") if x.suffix.lower() in READABLE and x.is_file() and not any(y.startswith(".") for y in x.relative_to(p).parts))
+        if not files:
+            raise SystemExit(f"No documents in {t}. Looked for {', '.join(READABLE)}.")
+        for x in files:
+            add(str(x), x.relative_to(p).parts[0].replace("-", " ") if len(x.relative_to(p).parts) > 1 else "")
+    return found
+
+
 def ingest(targets: str | list[str], out: Path, *, run_ocr: bool = True, storage_state: str | None = None, force: bool = False) -> dict:
     """Capture one or more documents into one bundle."""
     targets = [targets] if isinstance(targets, str) else targets
     if out.exists() and any(out.iterdir()):
-        ours = {"source.json", "source.md", "figures", "ledger.json", "draft.md", "brief.md", "pairs.md", "verify.json", "brief.html", "blind.json"}
+        ours = {"source.json", "source.md", "figures", "input", "ledger.json", "ledger.d", "draft.md", "brief.md", "pairs.md", "verify.json", "verify.d", "brief.html", "blind.json", "blind.d"}
         # A folder such as d1 is ours only in a bundle.
-        parts_of = [x for x in out.iterdir() if (out / "source.json").exists() and re.fullmatch(r"d\d+", x.name)]
+        parts_of = [x for x in out.iterdir() if (out / "source.json").exists() and re.fullmatch(r"d\d+|pairs-\d+\.md", x.name)]
         if not force or {x.name for x in out.iterdir()} - ours - {x.name for x in parts_of}:
             raise SystemExit(f"{out} is not empty. Choose a new directory, or pass --force to replace a bundle.")
-        for old in [out / "figures", *parts_of]:
+        for old in [out / "figures", out / "input", *(x for x in parts_of if x.is_dir())]:
             shutil.rmtree(old, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
-    if len(targets) == 1:
-        src = _one(targets[0], out, run_ocr, storage_state)
+    found = _sources(targets, out)
+    if len(found) == 1:
+        src = _one(found[0][0], out, run_ocr, storage_state)
     else:
         parts = []
-        for n, t in enumerate(targets, 1):
+        for n, (t, group) in enumerate(found, 1):
             (out / f"d{n}").mkdir(exist_ok=True)
-            parts.append((f"d{n}", t, _one(t, out / f"d{n}", run_ocr, storage_state)))
+            one = _one(t, out / f"d{n}", run_ocr, storage_state)
+            one["meta"]["group"] = one["meta"].get("group") or group
+            parts.append((f"d{n}", t, one))
         src = merge(parts)
     save(out, src)
     return src
@@ -126,7 +165,7 @@ def _web(url: str, out: Path, storage_state: str | None) -> dict:
     _attach_captions(blocks, figs)
     local = url.startswith("file:")
     meta = {
-        "title": info["title"], "url": "" if local else info["url"], "path": Path(unquote(urlparse(url).path)).name if local else "", "lang": info["lang"], "kind": "web",
+        "title": info["title"], "url": info["canonical"] if local else info["url"], "named": local and bool(info["canonical"]), "group": info["group"] if local else "", "updated": info["updated"], "path": Path(unquote(urlparse(url).path)).name if local else "", "lang": info["lang"], "kind": "web",
         "extractor": used, "skipped_visuals": info["skipped"],
     }
     return build(meta, blocks, figs)
@@ -288,7 +327,8 @@ def _sample(page, loc, out: Path, f: dict, live: bool = False, shoot=None) -> No
 
 
 def _markdown(path: Path, out: Path) -> dict:
-    blocks = parse_markdown(re.sub(r"\A---\n.*?\n---\n", "", path.read_text(encoding="utf-8"), flags=re.DOTALL))
+    front, text = front_matter(path.read_text(encoding="utf-8"))
+    blocks = parse_markdown(text)
     figs: list[dict] = []
     seen: dict[str, str] = {}
     with browser() as b:
@@ -320,8 +360,11 @@ def _markdown(path: Path, out: Path) -> dict:
                 refs.append(FIGURE_URL + seen[src] + "\x00" + alt)
             bl.figures = refs
         ctx.close()
-    title = next((b.text for b in blocks if b.kind == "heading"), path.stem)
-    return build({"title": title, "path": path.name, "url": "", "kind": "markdown", "extractor": "markdown-it"}, blocks, figs)
+    title = front.get("title") or next((b.text for b in blocks if b.kind == "heading"), path.stem)
+    url = next((front[k] for k in ("url", "source", "link") if re.match(r"https?://", front.get(k, ""))), "")
+    updated = next((front[k][:10] for k in ("updated", "modified", "last_modified", "last-modified", "date") if re.match(r"\d{4}-\d\d-\d\d", front.get(k, ""))), "")
+    group = next((front[k] for k in ("group", "category") if front.get(k)), "")
+    return build({"title": title, "path": path.name, "url": url, "named": bool(front.get("title")), "group": group, "updated": updated, "kind": "markdown", "extractor": "markdown-it"}, blocks, figs)
 
 
 _CAPTION = re.compile(r"^\s*((?:Figure|Fig\.|Table)\s*\d+[.:].{5,})", re.IGNORECASE | re.MULTILINE)

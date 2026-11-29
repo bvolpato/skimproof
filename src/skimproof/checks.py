@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .bundle import figure_text, load
+from .bundle import expand, figure_text, load, load_blind, load_ledger, only
 from .ocr import numbers
 from .text import norm
 
@@ -47,14 +47,6 @@ class Issue:
         return f"{self.level.upper():7} {self.code:18} {self.where}: {self.text}"
 
 
-def expand(ids: list[str] | str) -> list[str]:
-    out: list[str] = []
-    for part in [ids] if isinstance(ids, str) else ids:
-        m = re.fullmatch(r"(s)(\d+)-s?(\d+)", part)
-        out += [f"s{n:0{len(m[2])}d}" for n in range(int(m[2]), int(m[3]) + 1)] if m else [part]
-    return out
-
-
 # ---------------------------------------------------------------- brief parsing
 
 _CITE = re.compile(r"\[((?:u\d+[a-z]?)(?:[ ,]+u\d+[a-z]?)*)\]\s*$")
@@ -66,17 +58,28 @@ def plain(text: str) -> str:
     return re.sub(r"`([^`]+)`", r"\1", re.sub(r"\*\*(.+?)\*\*", r"\1", text))
 
 
+def _cells(line: str) -> list[str]:
+    """The cells of a table row. A pipe in code or after a backslash is text."""
+    hide = re.sub(r"`[^`]*`|\\\|", lambda m: m[0].replace("|", "\x00"), line.strip().strip("|"))
+    return [c.replace("\\\x00", "|").replace("\x00", "|").strip() for c in hide.split("|")]
+
+
 def parse_brief(text: str) -> list[dict]:
-    """One sentence per line, with citations at the end. Figures are ![reading](f03) on their own line."""
+    """One sentence per line, with citations at the end. Figures are ![reading](f03) on their own line.
+
+    ## is a section and ### is a topic in it. A row of a Markdown table is one statement, with its citations after the last cell.
+    """
     out: list[dict] = []
-    section = ""
+    section = topic = ""
+    heads: list[str] | None = None
+    table = 0
     code: dict | None = None
     for n, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if line.startswith("```"):
             if code is None:
                 c = _CITE.search(line)
-                code = {"kind": "code", "text": "", "lang": _CITE.sub("", line).strip("` "), "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "line": n}
+                code = {"kind": "code", "text": "", "lang": _CITE.sub("", line).strip("` "), "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n}
             else:
                 out.append(code)
                 code = None
@@ -88,13 +91,28 @@ def parse_brief(text: str) -> list[dict]:
             continue
         if re.match(r"#\s", line) and not section:
             continue  # the title; the page shows it
+        if not line.startswith("|"):
+            heads = None
         if line.startswith("#"):
-            section = line.lstrip("# ").strip()
-            out.append({"kind": "heading", "text": section, "line": n})
+            deep = line.startswith("###")
+            title = line.lstrip("# ").strip()
+            section, topic = (section, title) if deep else (title, "")
+            out.append({"kind": "heading", "text": title, "level": 3 if deep else 2, "line": n})
+            continue
+        if line.startswith("|"):
+            c = _CITE.search(line.rstrip("| "))
+            row = _cells(line.rstrip("| ")[: c.start()] if c else line)
+            if heads is None:
+                heads, table = row, n
+            elif not all(re.fullmatch(r":?-+:?", x) for x in row if x) or not any(row):
+                row = (row + [""] * len(heads))[: max(len(heads), len([x for x in row if x]))]
+                said = [f"{h}: {x}" if h else x for h, x in zip(heads + [""] * len(row), row, strict=False) if x]
+                out.append({"kind": "sentence", "text": plain("; ".join(said)), "rich": "; ".join(said), "cells": row, "heads": [x for x in heads], "table": table,
+                            "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": False})
             continue
         f = _FIG.match(line)
         if f:
-            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "section": section, "line": n})
+            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "section": section, "topic": topic, "line": n})
             continue
         c = _CITE.search(line)
         body = _CITE.sub("", line).strip() if c else line
@@ -103,7 +121,7 @@ def parse_brief(text: str) -> list[dict]:
         low = section.lower()
         kind = "recall" if low.startswith(("check yourself", "recall")) else "pointer" if low.startswith("read the source") else "sentence"
         out.append({"kind": kind,
-                    "text": plain(body), "rich": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "line": n, "bullet": bullet})
+                    "text": plain(body), "rich": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": bullet})
     return out
 
 
@@ -115,16 +133,19 @@ def evidence(u: dict, src: dict) -> str:
 
 def context(units: dict | list[dict], src: dict, width: int = 2) -> str:
     """The sentences around the anchors, each one time, in source order."""
-    order = [s["id"] for s in src["sentences"]]
-    by = {s["id"]: s for s in src["sentences"]}
+    if "_by" not in src:
+        src["_order"] = [s["id"] for s in src["sentences"]]
+        src["_at"] = {s: i for i, s in enumerate(src["_order"])}
+        src["_by"] = {s["id"]: s for s in src["sentences"]}
+    order, by = src["_order"], src["_by"]
     keep: set[str] = set()
     for u in [units] if isinstance(units, dict) else units:
         for a in u.get("anchors", []):
             if a.get("s") in by:
-                i = order.index(a["s"])
+                i = src["_at"][a["s"]]
                 # Never across documents: the neighbor of a first sentence is not the last one of another text.
                 keep.update(x for x in order[max(0, i - width) : i + width + 1] if by[x].get("doc") == by[a["s"]].get("doc"))
-    return " ".join(by[k]["text"] for k in order if k in keep)
+    return " ".join(by[k]["text"] for k in sorted(keep, key=src["_at"].get))
 
 
 def _has(group: str, s: str) -> str:
@@ -316,6 +337,9 @@ def check_ledger(L: dict, src: dict, blind: dict | None = None) -> list[Issue]:
         left = set(f.get("figure_only_numbers", []))
         if e.get("use") == "drop" and e.get("role") == "evidence" and left and not any(a.get("fig") == fid for u in units.values() for a in u.get("anchors", [])):
             warn("dropped-data", fid, f"it has numbers that no sentence contains: {', '.join(sorted(left)[:10])}")
+    for where, text in [*((f"conflict {i + 1}", c.get("note", "")) for i, c in enumerate(L.get("conflicts", []))), *((str(k), f.get("reason", "")) for k, f in F.items())]:
+        if re.search(r"\bu\d{2,}\b", re.sub(r"\((?:u\d+[a-z]?(?:,| and)?\s*)+\)", "", text)):
+            warn("internal-id", where, "the page shows this text, so do not name a unit in it")
     for fid in F:
         if fid not in figs:
             err("figure-id", str(fid), "no such figure in the source")
@@ -393,7 +417,7 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             warn("scope-drift", w, f"universal word {UNIVERSAL.search(t)[0]!r} is not in the quote")
         if PAST.search(ev) and not PAST.search(t) and any(u["type"] == "evidence" for u in cs) and not re.search(r"\w+ed\b", t):
             warn("scope-drift", w, "the quote reports a past result and the sentence states a general fact")
-        if b["kind"] == "sentence" and (len(t.split()) > 45 or len(b["cites"]) > 6):
+        if b["kind"] == "sentence" and not b.get("cells") and (len(t.split()) > 45 or len(b["cites"]) > 6):
             warn("dense", w, f"{len(t.split())} words, {len(b['cites'])} units. Split it.")
     for uid, u in units.items():
         if u["tier"] == "must" and uid not in cited:
@@ -442,10 +466,12 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
     return E
 
 
-def todo(d: Path) -> list[tuple[float, str, str, str]]:
+def todo(d: Path, part: str = "") -> list[tuple[float, str, str, str]]:
     """Source sentences that no unit and no write-off covers, the riskiest first."""
     src = load(d)
-    L = json.loads((d / "ledger.json").read_text(encoding="utf-8")) if (d / "ledger.json").exists() else {"units": []}
+    L = load_ledger(d, part)
+    if part:
+        src = only(src, set(L.get("docs", [])))
     used = {a["s"] for u in L.get("units", []) for a in u.get("anchors", []) if a.get("s")}
     used |= {s for w in L.get("writeoffs", []) for s in expand(w.get("ids", []))}
     order = [s for s in src["sentences"] if s["kind"] in PROSE]
@@ -465,19 +491,25 @@ def todo(d: Path) -> list[tuple[float, str, str, str]]:
 
 def brief_words(brief: list[dict]) -> int:
     """Prose, pointers, and code. Figures, headings, and recall questions do not count."""
-    return sum(len(b["text"].split()) for b in brief if b["kind"] in ("sentence", "pointer", "code"))
+    return sum(len((" ".join(b["cells"]) if b.get("cells") else b["text"]).split()) for b in brief if b["kind"] in ("sentence", "pointer", "code"))
 
 
-def run(d: Path, stage: str = "final") -> list[Issue]:
+def run(d: Path, stage: str = "final", part: str = "") -> list[Issue]:
     src = load(d)
-    if not (d / "ledger.json").exists():
+    if not (d / "ledger.json").exists() and not list((d / "ledger.d").glob("*.json")):
         return [Issue("error", "missing", "ledger.json", "write the ledger first")]
     try:
-        L = json.loads((d / "ledger.json").read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
-        return [Issue("error", "json", "ledger.json", str(e))]
-    bp = d / "blind.json"
-    E = check_ledger(L, src, json.loads(bp.read_text(encoding="utf-8")) if bp.exists() else {})
+        L = load_ledger(d, part)
+        blind = load_blind(d)
+    except (json.JSONDecodeError, FileNotFoundError) as e:
+        return [Issue("error", "json", part or "ledger.json", str(e))]
+    if part:
+        # A part answers for its own documents only.
+        known = {x["id"] for x in src["meta"].get("docs", [])}
+        if not set(L.get("docs", [])) or not set(L["docs"]) <= known:
+            return [Issue("error", "part-docs", part, 'a part needs docs, for example "docs": ["d1", "d2"]')]
+        return check_ledger(L, only(src, set(L["docs"])), blind)
+    E = check_ledger(L, src, blind)
     if stage == "ledger":
         return E
     if not (d / "brief.md").exists():
@@ -494,8 +526,8 @@ def run(d: Path, stage: str = "final") -> list[Issue]:
 def stats(d: Path) -> dict:
     src = load(d)
     out: dict = {"source_words": src["meta"]["words"], "sentences": len(src["sentences"]), "figures": len(src["figures"])}
-    if (d / "ledger.json").exists():
-        L = json.loads((d / "ledger.json").read_text(encoding="utf-8"))
+    L = load_ledger(d)
+    if L["units"]:
         order = [s["id"] for s in src["sentences"] if s["kind"] in PROSE]
         anch = {a["s"] for u in L["units"] for a in u.get("anchors", []) if a.get("s")}
         third = max(1, len(order) // 3)

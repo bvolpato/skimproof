@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import html
 import io
 import json
@@ -11,24 +12,34 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import quote
 
-from .bundle import load
-from .checks import PROSE, brief_words, expand, parse_brief
+from .bundle import expand, load, load_ledger, load_verdicts
+from .checks import PROSE, brief_words, parse_brief
 
 WPM = 238  # mean silent reading rate for adult English non-fiction, Brysbaert 2019
+e = html.escape
 
 
 def _asset(name: str) -> str:
     return resources.files("skimproof").joinpath("assets", name).read_text(encoding="utf-8")
 
 
-def _img(d: Path, rel: str, embed: bool) -> str:
+def _img(d: Path, f: dict, embed: bool) -> str:
+    """The best still form of a figure. A reader enlarges it, so small text in a diagram must survive."""
+    native = f.get("native") or {}
+    sharp = native.get("path") and native.get("mime") in ("image/png", "image/jpeg", "image/webp") and f.get("state", "").startswith(("static", "wide"))
+    rel = native["path"] if sharp else f["view"]
     if not embed:
         return rel
     from PIL import Image
 
     im = Image.open(d / rel)
-    if im.width > 1500:
-        im = im.resize((1500, round(im.height * 1500 / im.width)), Image.LANCZOS)
+    k = min(1.0, 6000 / im.width, (2_600_000 / (im.width * im.height)) ** 0.5)
+    if im.mode not in ("RGB", "L"):
+        rgba = im.convert("RGBA")
+        im = Image.new("RGB", rgba.size, "white")
+        im.paste(rgba, mask=rgba.split()[-1])
+    if k < 1:
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
     png, jpg = io.BytesIO(), io.BytesIO()
     im.convert("RGB").save(png, "PNG", optimize=True)
     im.convert("RGB").save(jpg, "JPEG", quality=86, optimize=True)
@@ -38,189 +49,381 @@ def _img(d: Path, rel: str, embed: bool) -> str:
 
 def _minutes(words: int) -> str:
     m = words / WPM
+    if m >= 90:
+        return f"{m / 60:.1f} hours"
     return f"{m:.0f} min" if m >= 3 else f"{m:.1f} min"
+
+
+def _day(iso: str) -> str:
+    if "T" in iso:
+        iso = dt.datetime.fromisoformat(iso).astimezone().date().isoformat()
+    y, m, day = iso[:10].split("-")
+    return f"{int(day)} {'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()[int(m) - 1]} {y}"
+
+
+def _slug(text: str, seen: set[str]) -> str:
+    base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "section"
+    s, n = base, 2
+    while s in seen:
+        s, n = f"{base}-{n}", n + 1
+    seen.add(s)
+    return s
 
 
 CUT_NAMES = {
     "detail": "Details", "restates": "Repeats something in the brief", "duplicate": "Repeats itself", "example": "Examples", "known": "Already known to the reader",
     "navigation": "Links and navigation", "boilerplate": "Boilerplate", "caption": "Captions", "transition": "Transitions",
 }
+CUT_NOUNS = {
+    "Details": ("detail", "details"), "Repeats something in the brief": ("repeat of the brief", "repeats of the brief"), "Repeats itself": ("duplicate", "duplicates"), "Examples": ("example", "examples"),
+    "Already known to the reader": ("known fact", "known facts"), "Links and navigation": ("link", "links"), "Boilerplate": ("boilerplate sentence", "boilerplate sentences"), "Captions": ("caption", "captions"),
+    "Transitions": ("transition", "transitions"), "Kept in the notes, not in the brief": ("note that is not in the brief", "notes that are not in the brief"),
+}
 TAGS = {
     "caveat": ("Keep in mind", "Something the source does not do, does not support, or has not tested, or a condition that it sets"),
     "conflict": ("Source contradicts itself", "Two places in the source do not agree"),
 }
 ACROSS = ("Documents disagree", "Two of the documents do not agree")
+DOUBT = ("Not confirmed", "An independent reader did not find this in the quotes")
+VERDICT = {"SUPPORTED": "supported", "NEIGHBOR": "supported by the sentences next to it", "SCOPE": "broader than the source", "UNSUPPORTED": "not supported"}
 
 
 def _rich(text: str) -> str:
     """Escape, then allow bold and code. Nothing else from a brief becomes markup."""
-    out = html.escape(text)
-    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    out = e(text)
+    # A short name with a hyphen stays on one line. "--release" must not become "--" and "release".
+    out = re.sub(r"`([^`]+)`", lambda m: f'<code{" class=k" if len(m[1]) <= 26 and re.search(r"[-/ ]", m[1]) else ""}>{m[1]}</code>', out)
     return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+class _Source:
+    """What the page needs to know about the documents."""
+
+    def __init__(self, src: dict) -> None:
+        self.meta = src["meta"]
+        self.docs = {x["id"]: x for x in src["meta"].get("docs", [])}
+        self.figs = {f["id"]: f for f in src["figures"]}
+        self.all = {s["id"]: s for s in src["sentences"]}
+        self.prose = [s for s in src["sentences"] if s["kind"] in PROSE]
+        self.number: dict[str, int] = {}
+        size: dict[str, int] = {}
+        for s in self.prose:  # A sentence number counts inside its own document.
+            k = s.get("doc", "")
+            size[k] = self.number[s["id"]] = size.get(k, 0) + 1
+        self.size = size
+
+    def doc(self, a: dict) -> str:
+        return (self.all.get(a.get("s", "")) or self.figs.get(a.get("fig", "")) or {}).get("doc", "")
+
+    def url(self, doc: str) -> str:
+        u = self.docs[doc]["url"] if self.docs else (self.meta.get("url") or "")
+        return u if u.startswith("http") else ""
+
+    def link(self, sid: str, text: str = "") -> str:
+        s = self.all[sid]
+        doc = s.get("doc", "")
+        label = f"sentence {self.number[sid]}" if sid in self.number else "a heading" if s["kind"] == "heading" else "the original"
+        if self.docs:
+            label = f"{self.docs[doc]['name']}, {label}"
+        u = self.url(doc)
+        # A bare hyphen ends a prefix in a text fragment, so "--enable-pci" needs %2D.
+        frag = quote(" ".join((text or s["text"]).split()[:8]), safe="").replace("-", "%2D")
+        return f'<a href="{e(u)}#:~:text={frag}">{e(label)}</a>' if u else f"<span>{e(label)}</span>"
+
+    def note(self, text: str) -> str:
+        """A note for a person: IDs become links to the place, and unit IDs go away."""
+        def refs(m: re.Match) -> str:
+            ids = re.findall(r"[sf]\d+", m[1])
+            return " (" + "; ".join(self.link(i) for i in ids if i in self.all) + ")" if any(i in self.all for i in ids) else ""
+        out = e(re.sub(r"\s*\((?:u\d+[a-z]?(?:,| and)?\s*)+\)", "", text))
+        out = re.sub(r"\s*\(((?:[sf]\d+(?:,| and|-)?\s*)+)\)", refs, out)
+        # An ID outside parentheses is also a place or a document, so name it.
+        out = re.sub(r"(?<![\w>/#=-])(s\d{4,})(?![\w<])", lambda m: self.link(m[1]) if m[1] in self.all else m[1], out)
+        return re.sub(r"(?<![\w>/#=-])(d\d{1,3})(?![\w<-])", lambda m: e(self.docs[m[1]]["name"]) if m[1] in self.docs else m[1], out)
+
+
+def _quotes(S: _Source, cs: list[dict], verdict: dict | None) -> str:
+    rows = []
+    for a in (a for u in cs for a in u.get("anchors", [])):
+        if a.get("s"):
+            q, code = a.get("quote", ""), S.all.get(a["s"], {}).get("kind") == "code"
+            body = f'<pre class="qc">{e(q)}</pre>' if code else f"<q>{e(q)}</q>"
+            rows.append(f"<p>{body} {S.link(a['s'], q)}</p>" if not code else f"<div>{body}{S.link(a['s'], q)}</div>")
+        else:
+            layer = {"svg": "drawn text", "caption": "caption", "alt": "alt text", "vision": "read from the image"}.get(a.get("layer", ""), "text in the image")
+            name = S.docs[S.doc(a)]["name"] + ", " if S.docs and S.doc(a) in S.docs else ""
+            rows.append(f'<p><q>{e(a.get("quote", ""))}</q> <a href="#{e(a.get("fig", ""))}">{e(name)}figure, {layer}</a></p>')
+    rows += [f"<p>{e(u['derived']['expr'])} = {e(str(u['derived']['value']))}</p>" for u in cs if u.get("type") == "derived"]
+    if verdict:
+        rows.append(f'<p class="v">An independent reader: {VERDICT.get(verdict["verdict"], verdict["verdict"].lower())}.</p>')
+    return f'<div class="src">{"".join(rows)}</div>'
 
 
 def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     from .verify import _items
 
-    src, L = load(d), json.loads((d / "ledger.json").read_text(encoding="utf-8"))
+    src, L = load(d), load_ledger(d)
     brief = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
+    S = _Source(src)
+    docs, number = S.docs, S.number
     units = {u["id"]: u for u in L["units"]}
-    figs = {f["id"]: f for f in src["figures"]}
     lfig = {f["id"]: f for f in L.get("figures", [])}
-    url = src["meta"].get("url") or ""
-    e = html.escape
-    prose = [s for s in src["sentences"] if s["kind"] in PROSE]
-    docs = {x["id"]: x for x in src["meta"].get("docs", [])}
-    # A sentence number counts inside its own document.
-    number: dict[str, int] = {}
-    size: dict[str, int] = {}
-    for s in prose:
-        k = s.get("doc", "")
-        size[k] = size.get(k, 0) + 1
-        number[s["id"]] = size[k]
-    doc_of = {s["id"]: s.get("doc", "") for s in src["sentences"]}
-    verdicts: dict[int, dict] = {}
-    if (d / "verify.json").exists():
-        v = {x["key"]: x for x in json.loads((d / "verify.json").read_text(encoding="utf-8"))}
-        verdicts = {x["line"]: v[x["key"]] for x in _items(brief, L, src) if x["key"] in v}
+    items = _items(brief, L, src)
+    v = load_verdicts(d)
+    verdicts = {x["line"]: v[x["key"]] for x in items if x["key"] in v}
 
-    def fragment(text: str) -> str:
-        # A bare hyphen ends a prefix in a text fragment, so "--enable-pci" needs %2D.
-        return quote(" ".join(text.split()[:8]), safe="").replace("-", "%2D")
-
-    def source_of(a: dict) -> str:
-        return doc_of.get(a["s"], "") if a.get("s") else (figs.get(a.get("fig", "")) or {}).get("doc", "")
-
-    def where(a: dict) -> str:
-        if a.get("s"):
-            label = f"sentence {number[a['s']]}" if a["s"] in number else "the original"
-            base = url
-            if docs:
-                x = docs[doc_of[a["s"]]]
-                label, base = f"{e(x['name'])}, {label}", x["url"]
-            if base.startswith("http"):
-                return f'<a href="{e(base)}#:~:text={fragment(a["quote"])}">{label}</a>'
-            return f"<span>{label}</span>"
-        layer = {"svg": "drawn text", "caption": "caption", "alt": "alt text", "vision": "read from the image"}.get(a.get("layer", ""), "text in the image")
-        return f"<span>figure, {layer}</span>"
-
-    body, section, end = [], None, ""
     cited = {c for b in brief for c in b.get("cites", []) if b["kind"] != "recall"}
     used: set[str] = set()
-    for b in brief:
-        if b["kind"] == "heading":
-            if section is not None:
-                body.append(end)
-            section = b["text"]
-            closed = section.lower().startswith("background")
-            end = "</details></section>" if closed else "</section>"
-            if closed:
-                body.append(f'<section><details class="bg"><summary><h2>{e(section)} (optional)</h2></summary>')
-            else:
-                body.append(f'<section class="{"answer" if section.lower() in ("answer", "bottom line") else ""}"><h2>{e(section)}</h2>')
+    ids_seen: set[str] = set()
+    sections: list[dict] = []
+    flow: list[tuple[str, str, bool]] = []  # html, label, is a list item
+
+    def close_flow() -> str:
+        """Join statements. A run of statements with one label shows the label one time."""
+        parts, i = [], 0
+        while i < len(flow):
+            label = flow[i][1]
+            j = i
+            while j < len(flow) and flow[j][1] == label and label and not flow[j][2] and not flow[i][2]:
+                j += 1
+            if j - i > 1:
+                tip = next((t for n, t in [*TAGS.values(), ACROSS, DOUBT] if n == label), "")
+                parts.append(f'<div class="run"><p class="rl"><span class="tag" title="{e(tip)}">{e(label)}</span></p>' + "".join(h.replace("\x00TAG\x00", "") for h, _, _ in flow[i:j]) + "</div>")
+                i = j
+                continue
+            if flow[i][2]:
+                j = i
+                while j < len(flow) and flow[j][2]:
+                    j += 1
+                parts.append('<ul class="b">' + "".join(f"<li>{h.replace(chr(0) + 'TAG' + chr(0), _tag(lab))}</li>" for h, lab, _ in flow[i:j]) + "</ul>")
+                i = j
+                continue
+            parts.append(flow[i][0].replace("\x00TAG\x00", _tag(label)))
+            i += 1
+        flow.clear()
+        return "".join(parts)
+
+    def _tag(label: str) -> str:
+        tip = next((t for n, t in [*TAGS.values(), ACROSS, DOUBT] if n == label), "")
+        return f'<span class="tag" title="{e(tip)}">{e(label)}</span> ' if label else ""
+
+    def put(text: str) -> None:
+        if not sections:
+            sections.append({"id": _slug("brief", ids_seen), "title": "", "html": [], "words": 0, "topics": []})
+        sections[-1]["html"].append(text)
+
+    i = 0
+    while i < len(brief):
+        b = brief[i]
+        if b["kind"] not in ("sentence", "pointer") or b.get("cells"):
+            put(close_flow()) if flow else None
+        if b["kind"] == "heading" and b.get("level", 2) == 3 and sections:
+            k = _slug(b["text"], ids_seen)
+            sections[-1]["topics"].append((k, b["text"]))
+            put(f'<h3 id="{k}">{e(b["text"])}</h3>')
+        elif b["kind"] == "heading":
+            sections.append({"id": _slug(b["text"], ids_seen), "title": b["text"], "html": [], "words": 0, "topics": []})
         elif b["kind"] in ("sentence", "pointer"):
-            cs = [units[c] for c in b["cites"] if c in units]
-            ids = list(dict.fromkeys(a["s"] for u in cs for a in u.get("anchors", []) if a.get("s")))
-            used.update(ids)
-            kind = next((t for t in TAGS if any(u["type"] == t for u in cs)), "")
-            name, tip = TAGS.get(kind, ("", ""))
-            if kind == "conflict" and len({source_of(a) for u in cs if u["type"] == "conflict" for a in u.get("anchors", [])}) > 1:
-                name, tip = ACROSS
-            tag = f'<span class="tag" title="{tip}">{name}</span> ' if kind else ""
-            rows = "".join(f"<p><q>{e(a.get('quote', ''))}</q> {where(a)}</p>" for u in cs for a in u.get("anchors", []))
-            rows += "".join(f"<p>{e(u['derived']['expr'])} = {e(str(u['derived']['value']))}</p>" for u in cs if u.get("type") == "derived")
-            v = verdicts.get(b["line"])
-            if v:
-                word = {"SUPPORTED": "supported", "NEIGHBOR": "supported by the sentences next to it", "SCOPE": "broader than the source", "UNSUPPORTED": "not supported"}.get(v["verdict"], v["verdict"].lower())
-                rows += f'<p class="v">An independent reader: {word}.</p>'
-            body.append(f'<details class="s" data-u="{" ".join(b["cites"])}" data-s="{" ".join(ids)}"><summary>{tag}{_rich(b.get("rich", b["text"]))}</summary><div class="src">{rows}</div></details>')
-        elif b["kind"] == "figure" and figs.get(b["fig"], {}).get("view"):
-            f, m = figs[b["fig"]], lfig.get(b["fig"], {})
+            group = [b]
+            while b.get("cells") and i + 1 < len(brief) and brief[i + 1].get("table") == b["table"]:
+                i += 1
+                group.append(brief[i])
+            rows = []
+            for x in group:
+                cs = [units[c] for c in x["cites"] if c in units]
+                ids = list(dict.fromkeys(a["s"] for u in cs for a in u.get("anchors", []) if a.get("s")))
+                used.update(ids)
+                n = sum(len(u.get("anchors", [])) for u in cs)
+                v = verdicts.get(x["line"])
+                kind = next((t for t in TAGS if any(u["type"] == t for u in cs)), "")
+                label = TAGS[kind][0] if kind else ""
+                if kind == "conflict" and len({S.doc(a) for u in cs if u["type"] == "conflict" for a in u.get("anchors", [])}) > 1:
+                    label = ACROSS[0]
+                if v and v["verdict"] in ("SCOPE", "UNSUPPORTED"):
+                    label = DOUBT[0]
+                froms = list(dict.fromkeys(S.doc(a) for u in cs for a in u.get("anchors", [])))
+                tip = f"Show {n} quote{'s' * (n != 1)}" + (f" from {_and([docs[k]['name'] for k in froms if k in docs][:3])}" + (" and others" if len(froms) > 3 else "") if docs and froms else "")
+                attrs = f'data-u="{" ".join(x["cites"])}" data-s="{" ".join(ids)}"'
+                if sections:
+                    sections[-1]["words"] += len((" ".join(x["cells"]) if x.get("cells") else x["text"]).split())
+                if x.get("cells"):
+                    cells = "".join(f"<td>{_tag(label) if c == 0 else ''}{_rich(t)}</td>" for c, t in enumerate(x["cells"]))
+                    rows.append(f'<tr class="s" {attrs}>{cells}<td class="nc"><button class="n" aria-expanded="false" title="{e(tip)}">{n}</button></td></tr><tr class="sr" hidden><td colspan="{len(x["cells"]) + 1}">{_quotes(S, cs, v)}</td></tr>')
+                    continue
+                more = ""
+                if x["kind"] == "pointer" and docs:
+                    more = " " + " ".join(f'<a class="go" href="{e(S.url(k))}">{e(docs[k]["name"])}</a>' for k in froms if k in docs and S.url(k))
+                flow.append((f'<details class="s" {attrs}><summary>\x00TAG\x00{_rich(x.get("rich", x["text"]))}&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details>{more and f"<p class=gos>{more}</p>"}', label, bool(x.get("bullet"))))
+            if rows:
+                heads = group[0]["heads"] + [""] * (len(group[0]["cells"]) - len(group[0]["heads"]))
+                put(f'<div class="tw"><table><thead><tr>{"".join(f"<th>{_rich(h)}</th>" for h in heads)}<th class="nc"><span class="vh">Quotes</span></th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+        elif b["kind"] == "figure" and S.figs.get(b["fig"], {}).get("view"):
+            f, m = S.figs[b["fig"]], lfig.get(b["fig"], {})
             # A figure in the brief carries the units that it shows, and so their sentences.
             used.update(a["s"] for c in m.get("links", []) if c in units for a in units[c].get("anchors", []) if a.get("s"))
             cited.update(m.get("links", []))
+            page = S.url(f.get("doc", ""))
             native = (f.get("native") or {}).get("url") or ""
-            link = f' <a href="{e(native)}">original file</a>' if native.startswith("http") else ""
-            body.append(f'<figure data-u="{" ".join(m.get("links", []))}"><img src="{_img(d, f["view"], embed)}" alt="{e(b["text"])}" loading="lazy"><figcaption><b>{e(b["text"])}</b>{link}</figcaption></figure>')
+            link = native if native.startswith("http") else page
+            origin = f' <a href="{e(link)}">{"original file" if link == native else "in " + e(docs[f["doc"]]["name"]) if docs else "original page"}</a>' if link else ""
+            put(f'<figure id="{e(b["fig"])}" data-u="{" ".join(m.get("links", []))}"><button class="zoom" title="Enlarge"><img src="{_img(d, f, embed)}" alt="{e(b["text"])}" loading="lazy"></button><figcaption><b>{e(b["text"])}</b>{origin}</figcaption></figure>')
         elif b["kind"] == "code":
             used.update(a["s"] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s"))
-            body.append(f'<pre data-u="{" ".join(b["cites"])}"><code>{e(b["text"])}</code></pre>')
+            put(f'<div class="cb"><pre data-u="{" ".join(b["cites"])}"><code>{e(b["text"])}</code></pre><button class="copy">Copy</button></div>')
         elif b["kind"] == "recall":
-            q, _, a = b["text"].partition("=>")
-            body.append(f'<details class="q"><summary>{e(q.strip())}</summary><p>{e(a.strip())}</p></details>')
-    if section is not None:
-        body.append(end)
+            q, _, a = b.get("rich", b["text"]).partition("=>")
+            put(f'<details class="q"><summary>{_rich(q.strip())}</summary><p>{_rich(a.strip())}</p></details>')
+        i += 1
+    if flow:
+        put(close_flow())
 
-    # The map: one mark for each sentence of the original, in order.
+    # ---- the map and the list of what was left out
     why = {s: w["reason"] for w in L.get("writeoffs", []) for s in expand(w["ids"])}
 
     def reason(sid: str) -> str:
         kind, _, note = why.get(sid, "").partition(":")
         note = note.strip()
-        name = CUT_NAMES.get(kind, kind).lower()
+        name = CUT_NAMES.get(kind, kind)
         if not kind:
-            return "kept in the notes, not in the brief"
+            return "Kept in the notes, not in the brief"
         return name if not note or note in units or note in number else f"{name}: {note}"
 
-    def ticks(k: str) -> str:
-        return "".join(f'<i class="{"k" if s["id"] in used else ""}" data-s="{s["id"]}"></i>' for s in prose if s.get("doc", "") == k)
+    data = []
+    for k in [*docs] or [""]:
+        mine = [s for s in S.prose if s.get("doc", "") == k]
+        if mine:
+            data.append({"k": k, "name": docs[k]["name"] if docs else "", "s": [[s["id"], s["text"], "" if s["id"] in used else reason(s["id"])] for s in mine]})
 
-    def one_strip(k: str, name: str) -> str:
-        label = f"Sentences of {name}. Use the arrow keys to read them."
-        return f'<div class="strip" tabindex="0" role="slider" aria-label="{e(label)}" aria-valuemin="1" aria-valuemax="{size[k]}" aria-valuenow="1" data-doc="{e(name)}" style="--n:{size[k]}">{ticks(k)}</div>'
+    def strip(x: dict) -> str:
+        n, stops, i = len(x["s"]), [], 0
+        while i < n:
+            j = i
+            while j < n and (x["s"][j][2] == "") == (x["s"][i][2] == ""):
+                j += 1
+            stops.append(f"var(--{'keep' if x['s'][i][2] == '' else 'off'}) {100 * i / n:.2f}% {100 * j / n:.2f}%")
+            i = j
+        label = f"Sentences of {x['name'] or 'the original'}. Use the arrow keys to read them."
+        return f'<div class="strip" tabindex="0" role="slider" aria-label="{e(label)}" aria-valuemin="1" aria-valuemax="{n}" aria-valuenow="1" data-k="{x["k"]}" style="background-image:linear-gradient(to right,{",".join(stops)})"></div>'
 
-    if docs:
-        longest = max(size.values())
-        strip = '<div class="rows">' + "".join(f'<span class="dn">{e(docs[k]["name"])}</span><div style="width:{max(12, 100 * size[k] / longest):.1f}%">{one_strip(k, docs[k]["name"])}</div>' for k in docs if k in size) + "</div>"
+    kept = sum(not s[2] for x in data for s in x["s"])
+    total = sum(len(x["s"]) for x in data)
+
+    def row(x: dict, longest: int) -> str:
+        u = S.url(x["k"])
+        name = f'<a href="{e(u)}" title="{e(x["name"])}">{e(x["name"])}</a>' if u else f'<span title="{e(x["name"])}">{e(x["name"])}</span>'
+        return f'<span class="dn">{name}</span><div style="width:{max(6, 100 * len(x["s"]) / longest):.1f}%">{strip(x)}</div>'
+
+    by_group: dict[str, list[dict]] = {}
+    for x in data:
+        by_group.setdefault(docs[x["k"]].get("group", "") if docs else "", []).append(x)
+    longest = max(len(x["s"]) for x in data)
+    if not docs:
+        strips = strip(data[0])
+    elif len(by_group) > 1:
+        strips = ""
+        for g, xs in by_group.items():
+            on, n = sum(not s[2] for x in xs for s in x["s"]), sum(len(x["s"]) for x in xs)
+            lone = max(len(x["s"]) for x in xs)
+            strips += f'<details class="grp"><summary><b>{e(g or "Other")}</b> <span>{len(xs)} document{"s" * (len(xs) != 1)}, {on:,} of {n:,} sentences used</span><i style="--p:{100 * on / n:.1f}%"></i></summary><div class="rows">{"".join(row(x, lone) for x in xs)}</div></details>'
     else:
-        strip = one_strip("", "the original")
-    marks = {s["id"]: [number[s["id"]], (s["text"] if len(s["text"]) <= 260 else s["text"][:250].rsplit(" ", 1)[0] + "…"), "" if s["id"] in used else reason(s["id"])] for s in prose}
+        strips = f'<div class="rows">{"".join(row(x, longest) for x in data)}</div>'
 
-    groups: dict[str, list[tuple[str, str]]] = {}
-    for w in L.get("writeoffs", []):
-        kind, _, note = w["reason"].partition(":")
-        for sid in expand(w["ids"]):
-            if sid in number and sid not in used:
-                groups.setdefault(kind, []).append((sid, "" if note.strip() in units or note.strip() in number else note.strip()))
-    text = {s["id"]: s["text"] for s in prose}
-
-    def lines(v: list[tuple[str, str]]) -> str:
-        out, last = [], None
-        for sid, note in v:
-            if note and note != last:
-                out.append(f'<p class="note">{e(note[0].upper() + note[1:])}</p>')
-            last = note
-            at = f"{e(docs[doc_of[sid]]['name'])} {number[sid]}" if docs else str(number[sid])
-            out.append(f"<p><b>{at}</b> {e(text[sid])}</p>")
-        return "".join(out)
-
-    cut = "".join(f"<details><summary>{e(CUT_NAMES.get(k, k))} <span>{len(v)}</span></summary>{lines(v)}</details>" for k, v in sorted(groups.items(), key=lambda x: -len(x[1])))
+    counts: dict[str, int] = {}
+    for x in data:
+        for s in x["s"]:
+            if s[2]:
+                k = s[2].split(":")[0]
+                counts[k] = counts.get(k, 0) + 1
+    order = sorted(counts.items(), key=lambda x: -x[1])
+    if docs:
+        cut = f'<p class="sum">{_and([f"{n:,} {CUT_NOUNS.get(k, (k, k))[n != 1]}" for k, n in order])}.</p>' if order else ""
+        group = None
+        for x in data:
+            g = docs[x["k"]].get("group", "")
+            left_n = sum(bool(s[2]) for s in x["s"])
+            if len(by_group) > 1 and g != group:
+                group = g
+                cut += f'<p class="gh">{e(g or "Other")}</p>'
+            if left_n:
+                cut += f'<details class="lo" data-k="{x["k"]}"><summary>{e(x["name"])} <span>{left_n:,} of {len(x["s"]):,}</span></summary></details>'
+    else:
+        cut = "".join(f'<details class="lo" data-k="" data-kind="{e(k)}"><summary>{e(k)} <span>{n:,}</span></summary></details>' for k, n in order)
     hidden = [f for f in L.get("figures", []) if f.get("use") != "inline"]
-    if hidden:
-        cut += f"<details><summary>Figures not shown <span>{len(hidden)}</span></summary>" + "".join(f"<p>{e(f.get('reason', ''))}</p>" for f in hidden) + "</details>"
     left = [u for u in L["units"] if u["id"] not in cited]
+    if docs and (hidden or left) and len(by_group) > 1:
+        cut += '<p class="gh">Also</p>'
+    if hidden:
+        cut += f"<details><summary>Figures not shown <span>{len(hidden)}</span></summary>" + "".join(f"<p>{e(docs[S.figs[f['id']]['doc']]['name']) + ': ' if docs and f['id'] in S.figs else ''}{S.note(f.get('reason', ''))}</p>" for f in hidden) + "</details>"
     if left:
-        cut += f"<details><summary>Noted, but not in the brief <span>{len(left)}</span></summary>" + "".join(f"<p>{e(u['text'])}</p>" for u in left) + "</details>"
-    conf = "".join(f"<p>{e(re.sub(r' ?' + chr(92) + '((?:s' + chr(92) + 'd+|f' + chr(92) + 'd+)' + chr(92) + ')', '', c['note']))}</p>" for c in L.get("conflicts", []))
+        rows_, last = [], None
+        for u in left:
+            home_ = next((S.doc(a) for a in u.get("anchors", []) if S.doc(a)), "")
+            if docs and home_ != last:
+                last = home_
+                rows_.append(f'<p class="note">{e(docs[home_]["name"]) if home_ in docs else "Other"}</p>')
+            rows_.append(f"<p>{e(u['text'])}</p>")
+        cut += f'<details><summary>Noted, but not in the brief <span>{len(left):,}</span></summary>{"".join(rows_)}</details>'
+    # A conflict that the brief already shows is not listed again.
+    notes = [f"<p>{S.note(c['note'])}</p>" for c in L.get("conflicts", []) if c.get("unit") not in cited]
+    home = next((x for x in sections if re.search(r"conflict|disagree|contradict|inconsisten", x["title"], re.IGNORECASE)), None)
+    if home and notes:
+        home["html"].append(f'<div class="cut"><details><summary>Also inconsistent <span>{len(notes)}</span></summary>{"".join(notes)}</details></div>')
+        notes = []
+    conf = "".join(notes)
+
     n, w = brief_words(brief), src["meta"]["words"]
-    kept = sum(s["id"] in used for s in prose)
     title = L.get("title") or src["meta"].get("title") or "Brief"
+    judged = [verdicts[x["line"]]["verdict"] for x in items if x["line"] in verdicts]
+    good = sum(v in ("SUPPORTED", "NEIGHBOR") for v in judged)
+    trust = f"An independent reader confirmed {good:,} of {len(items):,} statements." if judged else "No independent reader checked this brief yet."
+    days = sorted(x["updated"] for x in docs.values() if x.get("updated")) or ([src["meta"]["updated"]] if src["meta"].get("updated") else [])
+    fresh = f"Captured {_day(src['meta']['captured'])}." if src["meta"].get("captured") else ""
+    if days:
+        fresh += f" {'Pages' if docs else 'Page'} last changed {_day(days[0]) if days[0] == days[-1] else 'between ' + _day(days[0]) + ' and ' + _day(days[-1])}."
     if docs:
-        srcline = "".join(f'<li><a href="{e(x["url"])}">{e(x["name"])}</a> {x["words"]:,} words</li>' if x["url"].startswith("http") else f'<li>{e(x["name"])} {x["words"]:,} words</li>' for x in docs.values())
-        srcline = f'<ul class="docs">{srcline}</ul>'
+        head = f"{len(docs)} documents, {w:,} words"
     else:
-        srcline = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>' if url.startswith("http") else e(Path(src["meta"].get("path", "")).name)
+        url = S.url("")
+        head = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>, {w:,} words' if url else f"{e(Path(src['meta'].get('path', '')).name)}, {w:,} words"
+    ratio = n / max(1, w)
+    meta = f"<p>{head}. Here: {n:,} words ({ratio:.0%}). About {_minutes(w)} of reading becomes {_minutes(n)}.</p><p>{trust} {fresh}</p>"
+
+    figure_map = f"""<section class="map" id="sources"><div class="mh"><b>{"The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept:,})</span><span class="key"><i></i>left out ({total - kept:,})</span></div>
+{strips}
+<p class="readout" aria-live="polite">Select a sentence of the brief to see its quotes. The number after it counts them. Select a mark here to read the original.</p></section>"""
+
+    body = []
+    for x in sections:
+        low = x["title"].lower()
+        if low.startswith("background"):
+            body.append(f'<section id="{x["id"]}"><details class="bg"><summary><h2>{e(x["title"])} (optional)</h2></summary>{"".join(x["html"])}</details></section>')
+        else:
+            cls = ' class="answer"' if low in ("answer", "bottom line") else ""
+            h = f"<h2>{e(x['title'])}</h2>" if x["title"] else ""
+            body.append(f'<section id="{x["id"]}"{cls}>{h}{"".join(x["html"])}</section>')
+    # The answer comes first. The map of the originals follows it.
+    at = 1 if sections and sections[0]["title"].lower() in ("answer", "bottom line") else 0
+    body.insert(at, figure_map)
+    toc = ""
+    named = [x for x in sections if x["title"]]
+    if len(named) >= 4 and n >= 500:
+        rows = "".join(f'<li><a href="#{x["id"]}">{e(x["title"])}</a>' + (f' <span>{_minutes(x["words"])}</span>' if x["words"] >= WPM else "") + (f"<ol>{''.join(f'<li><a href=#{k}>{e(t)}</a></li>' for k, t in x['topics'])}</ol>" if len(x["topics"]) > 1 else "") + "</li>" for x in named)
+        rows += ('<li><a href="#disagree">Disagreements</a></li>' if conf else "") + '<li><a href="#left-out">What was left out</a></li>'
+        toc = f'<nav class="toc" aria-label="Contents"><details><summary>Contents</summary><ol>{rows}</ol></details></nav>'
+    said = "documents" if docs else "source"
+    heading = f"Where the {said} disagree" if docs else "Where the source disagrees with itself"
     doc = f"""<!doctype html><html lang="{e(src['meta'].get('lang') or 'en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(title)} | skimproof brief</title><style>{_asset('brief.css')}</style><main>
-<h1>{e(title)}</h1><div class="meta">{srcline}<p>{w:,} words to {n:,} ({n / max(1, w):.0%}). About {_minutes(w)} of text to {_minutes(n)}, at {WPM} words per minute.</p></div>
-<div class="map"><div class="mh"><b>{"The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept})</span><span class="key"><i></i>left out ({len(prose) - kept})</span></div>
-{strip}
-<p class="readout" aria-live="polite">Select a sentence in the brief to see where it comes from, or a mark above to read the original.</p></div>
+<title>{e(title)} | skimproof brief</title><style>{_asset('brief.css')}</style>{toc}<main>
+<h1>{e(title)}</h1><div class="meta">{meta}</div>
 {''.join(body)}
-{f'<h2>Where the {"documents disagree" if docs else "source disagrees with itself"}</h2><div class="cut">{conf}</div>' if conf else ''}
-<h2>What was left out</h2><div class="cut">{cut or '<p>Nothing.</p>'}</div>
-<footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each sentence rests on quotes from the original.</footer></main>
-<script type="application/json" id="marks">{json.dumps(marks, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script><script>{_asset('brief.js')}</script></html>"""
+{f'<section id="disagree"><h2>{heading}</h2><div class="cut">{conf}</div></section>' if conf else ''}
+<section id="left-out"><h2>What was left out</h2><div class="cut">{cut or '<p>Nothing.</p>'}</div></section>
+<footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each statement rests on quotes from the original.</footer></main><dialog id="zoom"><form method="dialog"><button>Close</button></form><div><img alt=""></div></dialog>
+<script type="application/json" id="data">{json.dumps(data, ensure_ascii=False).replace("</", "<" + chr(92) + "/").replace("<!--", "<" + chr(92) + "u0021--")}</script><script>{_asset('brief.js')}</script></html>"""
     out = out or d / "brief.html"
     out.write_text(doc, encoding="utf-8")
     return out

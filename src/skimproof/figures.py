@@ -80,10 +80,30 @@ def raster_views(d: Path, f: dict, data: bytes) -> None:
         f["view"] = frames[-1]
         f["state"] = "animated: view is the last frame"
     else:
-        f["view"] = save_png(d, f["id"], "view", im)
-        f["state"] = "static"
+        rows = stack(im)
+        f["view"] = save_png(d, f["id"], "view", rows or im)
+        f["state"] = f"wide: the view is cut into {round(im.width / rows.width)} rows, left to right, then down" if rows else "static"
+        if rows and rows.width <= MAX_EDGE:
+            return
     if max(im.size) > MAX_EDGE:
         f.setdefault("flags", []).append("view is downscaled, native is larger")
+
+
+def stack(im: Image.Image) -> Image.Image | None:
+    """A very wide drawing becomes unreadable when it is scaled down. Cut it into rows with a small overlap."""
+    w, h = im.size
+    if w <= MAX_EDGE or w < 6 * h:
+        return None
+    n = min(8, -(-w // 2400))
+    step, lap = -(-w // n), 60
+    rgba = im.convert("RGBA")
+    out = Image.new("RGB", (step + lap, n * h + (n - 1) * 24), "#d0d0d0")
+    for i in range(n):
+        tile = rgba.crop((i * step, 0, min(w, (i + 1) * step + lap), h))
+        white = Image.new("RGB", (step + lap, h), "white")
+        white.paste(tile, mask=tile.split()[-1])
+        out.paste(white, (0, i * (h + 24)))
+    return out
 
 
 def svg_text(data: bytes) -> list[str]:

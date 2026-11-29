@@ -55,3 +55,18 @@ def test_force_never_removes_a_folder_that_is_not_in_a_bundle(tmp_path):
     with pytest.raises(SystemExit):
         ingest(str(tmp_path / "a.md"), d, run_ocr=False, force=True)
     assert (d / "d1" / "mine.txt").read_text() == "keep"
+
+
+def test_the_same_sentence_in_two_documents_keeps_both_names(tmp_path):
+    import json
+
+    for n in "ab":
+        (tmp_path / f"{n}.md").write_text(f"# {n}\n\nStatus is green. More about {n}.")
+    d = tmp_path / "set"
+    src = ingest([str(tmp_path / "a.md"), str(tmp_path / "b.md")], d, run_ocr=False)
+    both = [{"s": s["id"], "quote": s["text"]} for s in src["sentences"] if s["text"] == "Status is green."]
+    (d / "ledger.json").write_text(json.dumps({"title": "T", "units": [{"id": "u01", "tier": "must", "type": "claim", "text": "Both are green.", "anchors": both}]}))
+    (d / "brief.md").write_text("# T\n## Answer\nBoth pages say that the status is green. [u01]\n")
+    write_pairs(d)
+    pairs = (d / "pairs.md").read_text()
+    assert "QUOTE (a.md): Status is green." in pairs and "QUOTE (b.md): Status is green." in pairs

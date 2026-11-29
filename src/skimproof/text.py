@@ -19,6 +19,28 @@ def norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def front_matter(text: str) -> tuple[dict[str, str], str]:
+    """Simple front matter: scalar keys, also one level down. Returns it and the text after it."""
+    m = re.match(r"\A\ufeff?---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", text, re.DOTALL)
+    if not m:
+        return {}, text
+    out: dict[str, str] = {}
+    for line in m[1].splitlines():
+        kv = re.match(r"\s*([\w-]+):\s+(.+?)\s*$", line)
+        if kv:
+            v = kv[2]
+            out.setdefault(kv[1].lower(), v[1:-1] if len(v) > 1 and v[0] == v[-1] and v[0] in "\"'" else v)
+    return out, text[m.end():]
+
+
+_NEXT = re.compile(r"^[ \t]*<!--\s*(?:[\w-]+:)?next-doc\s*-->[ \t]*$", re.MULTILINE)
+
+
+def split_documents(text: str) -> list[str]:
+    """A fetch tool can print several documents in one stream, with <!-- next-doc --> between them."""
+    return [x.strip() + "\n" for x in _NEXT.split(text) if x.strip()]
+
+
 def split_sentences(text: str) -> list[str]:
     text = re.sub(r"\s+", " ", text).strip()
     if not text:

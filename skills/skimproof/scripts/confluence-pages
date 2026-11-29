@@ -1,0 +1,149 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""Save Confluence pages with their images as HTML files that `skimproof ingest` reads.
+
+    confluence-pages -o pages <url-or-id> ["<url-or-id>/**" ...]
+
+`/**` adds all pages below that page. Each target is one group, with the title of its page.
+Set CONFLUENCE_EMAIL and CONFLUENCE_TOKEN (or CONFLUENCE_API_TOKEN). Set CONFLUENCE_URL if you give IDs only.
+The rendered form keeps images, excerpts from other pages, and status labels, which a Markdown export often loses.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import html
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+
+class Wiki:
+    def __init__(self, base: str) -> None:
+        email = os.environ.get("CONFLUENCE_EMAIL", "")
+        token = os.environ.get("CONFLUENCE_TOKEN") or os.environ.get("CONFLUENCE_API_TOKEN") or ""
+        if not email or not token:
+            raise SystemExit("Set CONFLUENCE_EMAIL and CONFLUENCE_TOKEN.")
+        self.base = base.rstrip("/")
+        self.auth = "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()
+
+    def get(self, url: str) -> bytes:
+        # The sign-in goes to the wiki host only. urllib drops no header on a redirect, so do not follow one to another host.
+        host = urllib.parse.urlparse(self.base).netloc
+
+        class SameHost(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                new = super().redirect_request(req, fp, code, msg, headers, newurl)
+                if new and urllib.parse.urlparse(newurl).netloc != host:
+                    new.remove_header("Authorization")
+                return new
+
+        req = urllib.request.Request(url, headers={"Authorization": self.auth} if urllib.parse.urlparse(url).netloc == host else {})
+        with urllib.request.build_opener(SameHost).open(req, timeout=90) as r:
+            return r.read()
+
+    def api(self, path: str) -> dict:
+        return json.loads(self.get(f"{self.base}/wiki/rest/api{path}"))
+
+    def image(self, src: str) -> bytes:
+        url = urllib.parse.urljoin(self.base + "/wiki/", src)
+        m = re.search(r"/download/(?:attachments|thumbnails)/(\d+)/([^?]+)", url)
+        if m:
+            # The link in a page needs a browser session. The link of the attachment takes a token.
+            found = self.api(f"/content/{m[1]}/child/attachment?filename={urllib.parse.quote(urllib.parse.unquote_plus(m[2]))}")["results"]
+            if found:
+                url = self.base + "/wiki" + found[0]["_links"]["download"]
+        return self.get(url)
+
+    def below(self, pid: str) -> list[str]:
+        out, start = [], 0
+        while True:
+            page = self.api(f"/content/{pid}/descendant/page?limit=50&start={start}")
+            out += [x["id"] for x in page["results"]]
+            if len(page["results"]) < 50:
+                return out
+            start += 50
+
+
+def slug(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "page"
+
+
+def save(wiki: Wiki, pid: str, folder: Path, group: str, n: int) -> str:
+    page = wiki.api(f"/content/{pid}?expand=body.export_view,version,history")
+    body = page["body"]["export_view"]["value"]
+    body = re.sub(r'<img[^>]*class="[^"]*(?:expand-control-image|emoticon)[^"]*"[^>]*>', "", body)
+    lost: list[str] = []
+    count = 0
+
+    def local(m: re.Match) -> str:
+        nonlocal count
+        src = html.unescape(m[2])
+        try:
+            data = wiki.image(src)
+        except (urllib.error.URLError, ValueError) as e:
+            lost.append(f"{src.split('?')[0].rsplit('/', 1)[-1]} ({e})")
+            return m[0]
+        count += 1
+        name = re.sub(r"[^\w.-]+", "-", urllib.parse.unquote(src.split("?")[0].rsplit("/", 1)[-1]))
+        (folder / "images").mkdir(parents=True, exist_ok=True)
+        (folder / "images" / f"{pid}-{name}").write_bytes(data)
+        return f'{m[1]}images/{urllib.parse.quote(f"{pid}-{name}")}{m[3]}'
+
+    body = re.sub(r'(<img\b[^>]*\bsrc=")([^"]+)(")', local, body)
+    words = len(re.sub(r"<[^>]+>", " ", body).split())
+    title = page["title"]
+    if words < 3 and not count:
+        return f"  empty        {title}"
+    e = html.escape
+    url = wiki.base + "/wiki" + page["_links"]["webui"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{n:02d}-{slug(title)}.html").write_text(
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{e(title)}</title><link rel="canonical" href="{e(url)}">'
+        f'<meta name="group" content="{e(group)}"><meta name="last-modified" content="{page["version"]["when"][:10]}"></head>'
+        f"<body><main><h1>{e(title)}</h1>\n{body}</main></body></html>\n", encoding="utf-8")
+    return f"  {words:6} words {title}" + (f", {count} images" if count else "") + (f", LOST: {', '.join(lost)}" if lost else "")
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("targets", nargs="+")
+    p.add_argument("-o", "--out", type=Path, required=True)
+    ns = p.parse_args()
+    if ns.out.exists() and any(ns.out.iterdir()):
+        raise SystemExit(f"{ns.out} is not empty. Choose a new directory.")
+    seen: set[str] = set()
+    for g, target in enumerate(ns.targets, 1):
+        deep = target.rstrip("/").endswith("/**")
+        m = re.search(r"/pages/(\d+)|pageId=(\d+)|^(\d+)", target)
+        if not m:
+            raise SystemExit(f"No page ID in {target}")
+        pid = next(x for x in m.groups() if x)
+        host = re.match(r"https?://[^/]+", target)
+        base = host[0] if host else os.environ.get("CONFLUENCE_URL", "")
+        if not base:
+            raise SystemExit("Set CONFLUENCE_URL, or give full URLs.")
+        wiki = Wiki(base)
+        group = wiki.api(f"/content/{pid}")["title"]
+        ids = [pid, *(wiki.below(pid) if deep else [])]
+        print(f"{group}: {len(ids)} pages")
+        for n, x in enumerate(ids, 1):
+            if x in seen:
+                print(f"  already saved {x}")
+                continue
+            seen.add(x)
+            print(save(wiki, x, ns.out / f"{g:02d}-{slug(group)}", group, n))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

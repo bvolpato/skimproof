@@ -83,7 +83,9 @@
       if (e.closest('nav,footer,[role=navigation]')) continue;
       if (!visible(e)) { hidden++; e.setAttribute('data-skimproof-hidden', ''); continue; }
       const r = e.getBoundingClientRect();
-      if (r.width < 100 || r.height < 60) { small++; continue; }
+      // A very wide diagram is only a few pixels high on the page, and it is not an icon.
+      const strip = r.width >= 400 && (e.naturalHeight || 0) >= 150;
+      if (r.width < 100 || (r.height < 60 && !strip)) { small++; continue; }
       const src = e.currentSrc || e.src || e.data || e.querySelector('source')?.src || '';
       const key = src ? src.split('?')[0] : '';
       if (key && seen.has(key)) { dup++; e.setAttribute('data-skimproof-hidden', ''); continue; }
@@ -100,7 +102,9 @@
         markup: e.tagName.toLowerCase() === 'svg' ? e.outerHTML.slice(0, 2_000_000) : '',
       });
     }
-    return { figures: out, skipped: { small, hidden, duplicate: dup }, title: document.title, lang: document.documentElement.lang || '', url: location.href };
+    const meta = (...names) => names.map((n) => document.querySelector(`meta[name="${n}"],meta[property="${n}"]`)?.content || '').find(Boolean) || '';
+    const when = meta('last-modified', 'article:modified_time', 'article:published_time').slice(0, 10);
+    return { figures: out, skipped: { small, hidden, duplicate: dup }, title: document.title, canonical: document.querySelector('link[rel="canonical"][href^="http"]')?.getAttribute('href') || '', group: meta('group'), updated: /^\d{4}-\d\d-\d\d$/.test(when) ? when : '', lang: document.documentElement.lang || '', url: location.href };
   }
 
   // Remove sticky headers, banners, and dialogs that would cover a figure in a screenshot.

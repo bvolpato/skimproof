@@ -182,3 +182,12 @@ def test_numbered_bullets_are_not_numbers():
 def test_unbalanced_bold_is_a_warning():
     stray = BRIEF.replace("48 to 9 minutes", "48 to 9** minutes")
     assert any("no partner" in str(i) for i in check_brief(parse_brief(stray), LEDGER, SRC))
+
+
+def test_topics_tables_and_lists_are_statements():
+    b = parse_brief("# T\n## Answer\nX. [u01]\n## Kernels\n### Host\n| Kernel | Until |\n|---|---|\n| `6.1\\|x` | 2025 | [u02]\n| 6.18 | 2028 | [u02 u03] |\n- One item. [u01]\n")
+    rows = [x for x in b if x.get("cells")]
+    assert [r["text"] for r in rows] == ["Kernel: 6.1|x; Until: 2025", "Kernel: 6.18; Until: 2028"]
+    assert [r["cites"] for r in rows] == [["u02"], ["u02", "u03"]] and rows[0]["topic"] == "Host" and rows[0]["section"] == "Kernels"
+    assert [x["level"] for x in b if x["kind"] == "heading"] == [2, 2, 3]
+    assert b[-1]["bullet"] and b[-1]["text"] == "One item."
