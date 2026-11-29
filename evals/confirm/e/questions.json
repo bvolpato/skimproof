@@ -1,0 +1,393 @@
+[
+ {
+  "id": "e01",
+  "category": "main",
+  "question": "Why was the test-aware graph and anchor retrieval change kept?",
+  "answer": "It recovered both labeled test misses (test recall .000 to 1.000) and no task regressed.",
+  "accept": "Test recall rose from 0 to 1.0 (or recall .75 to .81944) with no task regression.",
+  "partial": "Only the recall gain or recovered test misses, or only that nothing regressed.",
+  "source": [
+   "s0008"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e02",
+  "category": "main",
+  "question": "What did the report decide about the M16/add64 neural graph, and on what grounds?",
+  "answer": "Discarded it: public-task nDCG and MRR fell and latency rose, which overrode higher recall.",
+  "accept": "Discarded, because public task quality and latency outweigh synthetic ANN recall. Naming lower ranking quality plus higher latency or enhancement time is right.",
+  "partial": "Discarded with no reason or only one of quality or latency.",
+  "source": [
+   "s0025",
+   "s0050",
+   "s0051",
+   "s0056",
+   "s0058"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e03",
+  "category": "main",
+  "question": "What did the report decide about eager hash enhancement, and why?",
+  "answer": "Discarded it and kept deferred enhancement: ready time tripled and index size doubled, with unchanged quality.",
+  "accept": "Discarded or kept lexical-first background enhancement, because it was slower to ready and/or had a larger index while exact-corpus quality did not change.",
+  "partial": "Decision with no reason, or a cost with no mention of unchanged quality.",
+  "source": [
+   "s0028",
+   "s0068",
+   "s0070",
+   "s0071",
+   "s0075"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e04",
+  "category": "main",
+  "question": "Across the real-agent screen as a whole, how did candidate context compare with native discovery on expected files found and total input?",
+  "answer": "Candidate found 8 of 8 expected files versus 7, and used 61.0% less input.",
+  "accept": "Recall 1.000 versus .875 with about 61% less input (645,778 to 251,827).",
+  "partial": "Only the file or recall comparison, or only the input reduction; or both directions without values.",
+  "source": [
+   "s0040",
+   "s0041"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e05",
+  "category": "main",
+  "question": "What was wrong with the deterministic context budget estimate, and what does its calibration gain?",
+  "answer": "It overestimated tokens (median about 1.8 times actual); calibration puts more source inside real budgets.",
+  "accept": "Estimate was too high by about 1.817x on o200k_base; now 1.092 with no underestimates, so more source fits for the same selected paths.",
+  "partial": "Only that it overestimated, or only that more source fits.",
+  "source": [
+   "s0009"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e06",
+  "category": "main",
+  "question": "What can evaluators mark as relevant with curated relevance labels that they could not mark before?",
+  "answer": "Relevant unchanged files, pinned to a base tree; before, labels had to be changed files.",
+  "accept": "Files that the historical change did not modify.",
+  "partial": "Says it enables expert-labeled cross-project tasks, without unchanged files.",
+  "source": [
+   "s0011"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e07",
+  "category": "mechanism",
+  "question": "How does the final incremental index keep its vector-key count correct for a small change, and what does it do for a large one?",
+  "answer": "It tracks initial/final key presence through 512 touched keys; beyond that it stops probing and uses one full count.",
+  "accept": "Presence probes or exact key delta up to 512 distinct keys, then falls back to full COUNT(DISTINCT).",
+  "partial": "Describes the probe-then-full-count switch without the 512 limit, or gives 512 with only one of the two methods.",
+  "source": [
+   "s0013",
+   "s0080"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e08",
+  "category": "mechanism",
+  "question": "How does the retained Merkle root computation avoid the baseline's large temporary allocation, and what happens to the digest?",
+  "answer": "It feeds the sequence incrementally through Xxh3::update instead of concatenating first; the digest stays byte-compatible.",
+  "accept": "Streams entries into the hash with O(1) extra memory; same digest, so existing snapshots stay valid.",
+  "partial": "Only streaming or incremental hashing, or only the unchanged digest.",
+  "source": [
+   "s0014",
+   "s0083",
+   "s0084"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e09",
+  "category": "mechanism",
+  "question": "In the neural-resume benchmark, how did the faster arm's data reads differ from the slower arm's?",
+  "answer": "It scanned keys, then point-fetched only the missing blobs; the slower arm read every (vector_key, text) row.",
+  "accept": "Key-first scan plus point fetches for only the 20,000 missing entries, instead of reading all rows with text.",
+  "partial": "Says only that it read less data or only missing rows, with no key scan first.",
+  "source": [
+   "s0086"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e10",
+  "category": "mechanism",
+  "question": "In the real-agent screen, what tool-use rules applied to the context arms?",
+  "answer": "One required ig context call (hash, budget 8000) and at most three extra reads.",
+  "accept": "One required ig context call plus a maximum of three further reads; the flags are optional.",
+  "partial": "Only the required call or only the three-read cap.",
+  "source": [
+   "s0036"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e11",
+  "category": "mechanism",
+  "question": "What two tests, in order, did the neural profile screen use to study denser graphs?",
+  "answer": "A 20,000-vector random screen of exact-neighbor recall, then a three-run public task matrix.",
+  "accept": "Synthetic random-vector recall check first, then public task runs measuring product outcomes; sizes optional.",
+  "partial": "Names only one test, or both in the wrong order.",
+  "source": [
+   "s0049"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e12",
+  "category": "mechanism",
+  "question": "With the retained search-cache rules, when does an indexing run evict cached results, and which entries does it remove?",
+  "answer": "Only when files were indexed or deleted; it removes only entries whose keys contain the changed workspace.",
+  "accept": "Evicts on real changes only, and only queries that include the changed workspace, including multi-workspace queries.",
+  "partial": "Only the trigger or only the scope of eviction.",
+  "source": [
+   "s0016",
+   "s0017",
+   "s0089",
+   "s0091"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e13",
+  "category": "number",
+  "question": "With adaptive debounce, what quiet wait was measured after one watcher event, and what wait applies to bursts?",
+  "answer": "About 251 ms after one event; 750 ms for bursts.",
+  "accept": "250 ms policy or 251.4 ms measured (87.5% below 2.009 s), and 750 ms for bursts.",
+  "partial": "Only one of the two values.",
+  "source": [
+   "s0018",
+   "s0093",
+   "s0094"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e14",
+  "category": "number",
+  "question": "What results must a future weighted daemon admission candidate show to be kept?",
+  "answer": "At least 20% search-p95 improvement, zero errors, and under 10% freshness-lag regression.",
+  "accept": "All three thresholds in any wording.",
+  "partial": "Two of the three thresholds.",
+  "source": [
+   "s0096"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e15",
+  "category": "number",
+  "question": "What effect did score-per-token packing with 15% file novelty have on tokens and on recall?",
+  "answer": "Tokens fell 11.6%; recall fell from .81944 to .75000.",
+  "accept": "Tokens -11.6% and recall down to .75 (or by about .07).",
+  "partial": "Only one value, or both directions without values.",
+  "source": [
+   "s0022"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e16",
+  "category": "number",
+  "question": "What filtered p95 latency did the lexical-ready and eager-hash arms show in the 11,001-chunk readiness screen?",
+  "answer": "0.500 ms for lexical-ready and 11.379 ms for eager hash.",
+  "accept": "About 0.5 ms versus about 11.4 ms.",
+  "partial": "One value, or a correct ratio of roughly 23 times without values.",
+  "source": [
+   "s0073"
+  ],
+  "importance": 1
+ },
+ {
+  "id": "e17",
+  "category": "number",
+  "question": "On which real-agent task did candidate input differ least from native input in percent, and by how much?",
+  "answer": "Improve web result exploration: -27.1% (127,078 to 92,627).",
+  "accept": "The web result exploration task, about 27% less.",
+  "partial": "Only the task or only the percentage.",
+  "source": [
+   "s0038"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e18",
+  "category": "number",
+  "question": "By how much did token use change when the post-role target went from 12 to 14, and over what runs was this seen?",
+  "answer": "Tokens rose 14.7% to 15.9%, across repeated debug and release runs.",
+  "accept": "About +15% to +16%, or the 14.7% to 15.9% range, in repeated debug/release runs.",
+  "partial": "Only the range without the runs, or an increase of about 15% as a single value.",
+  "source": [
+   "s0010"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e19",
+  "category": "limit",
+  "question": "What caveat does the report attach to the input totals in its real-agent screen?",
+  "answer": "They include cached/system context and are a paired cost signal, not a universal token-savings claim.",
+  "accept": "Either that totals include cached and system context plus that the result is not general, or the paired-signal limit with non-universality.",
+  "partial": "Only that cached/system context is included, or only that the claim is not universal.",
+  "source": [
+   "s0044"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e20",
+  "category": "limit",
+  "question": "Can the experimental neural arms be reproduced from the repository, and what do their recorded binary digests provide?",
+  "answer": "No; patches and raw outputs are not tracked. Digests only preserve audit context.",
+  "accept": "Not reproducible from the retained tree; digests and patch shapes serve audit only.",
+  "partial": "Only that they are not reproducible, or only the audit purpose.",
+  "source": [
+   "s0046",
+   "s0047",
+   "s0063",
+   "s0064"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e21",
+  "category": "limit",
+  "question": "Why were the neural reranking router, metadata prefix, and abstention ideas not adopted now?",
+  "answer": "No fit/eval split or labeled negative queries exist, and evaluation data must not be used for tuning.",
+  "accept": "Missing fit/eval split or missing labeled irrelevant/no-answer queries, so tuning would use evaluation data.",
+  "partial": "Says only that data is lacking in general terms, or only names the no-tuning rule.",
+  "source": [
+   "s0031",
+   "s0101"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e22",
+  "category": "limit",
+  "question": "On which platform was watcher latency measured, and which platforms still lack timing data?",
+  "answer": "Measured on Linux; macOS and Windows timing is missing.",
+  "accept": "Linux measured; macOS and Windows not timed, although functional behavior is covered.",
+  "partial": "Only Linux, or only the missing platforms.",
+  "source": [
+   "s0104",
+   "s0105"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e23",
+  "category": "limit",
+  "question": "What can the small exact corpus in the readiness screen not be used to judge, and what is it instead?",
+  "answer": "It cannot judge semantic quality; it is a routing check.",
+  "accept": "Not a semantic-quality benchmark; only a check of routing.",
+  "partial": "Only one of the two parts.",
+  "source": [
+   "s0074"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e24",
+  "category": "limit",
+  "question": "When did the release-built frozen context gate pass relative to the last edits to the branch?",
+  "answer": "It passed before the provenance-only normalization, so no gate run after that edit is reported.",
+  "accept": "Before provenance-only normalization.",
+  "partial": "Says it passed before some final edits, without naming provenance normalization.",
+  "source": [
+   "s0112"
+  ],
+  "importance": 1
+ },
+ {
+  "id": "e25",
+  "category": "relation",
+  "question": "What does the new relevance CI gate require of the frozen suite, and how does that relate to the test-aware retrieval change?",
+  "answer": "It requires test recall 1.0, which protects the level that change reached.",
+  "accept": "The test-role gate locks in the test recall of 1.0 that was previously visible but ungated.",
+  "partial": "Only the 1.0 requirement, or only that it protects the retrieval gain.",
+  "source": [
+   "s0008",
+   "s0012"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e26",
+  "category": "relation",
+  "question": "How does the coverage level at which production selects sparse neural-resume reads compare with the level simulated in the benchmark?",
+  "answer": "Production switches at 75% coverage; the benchmark simulated 90%, so the reported speedup is above the threshold.",
+  "accept": "75% threshold versus 90% measured.",
+  "partial": "Only one of the two levels, or says the threshold is lower without values.",
+  "source": [
+   "s0015",
+   "s0085",
+   "s0087"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e27",
+  "category": "relation",
+  "question": "How did composed recall before the post-role target was raised compare with the test-aware candidate's own recall, and what happened after the raise?",
+  "answer": "Composed recall was lower (.79167 versus .81944); the raise brought it to .81944.",
+  "accept": "Composition lost recall and the target increase restored it to the same level; values optional if the restore is clear.",
+  "partial": "Only the drop or only the recovery.",
+  "source": [
+   "s0008",
+   "s0010"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e28",
+  "category": "relation",
+  "question": "What evidence does the report want before it headlines its local agent-token result, and which limit of the current screen makes this necessary?",
+  "answer": "An expanded, cross-project curated task suite; the current screen has only three ivygrep tasks.",
+  "accept": "More curated or cross-project agent tasks, because there are only three local historical tasks.",
+  "partial": "Only the needed evidence or only the three-task limit.",
+  "source": [
+   "s0032",
+   "s0099",
+   "s0100"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "e29",
+  "category": "relation",
+  "question": "How did global 2x ANN overfetch and the M16/add64 graph each change nDCG and warm p95?",
+  "answer": "Overfetch: nDCG +.00536, p95 +23%. M16/add64: nDCG -.00535, p95 +30%.",
+  "accept": "Overfetch raised nDCG, M16/add64 lowered it, and both raised warm p95; values optional.",
+  "partial": "Both arms right on only one metric, or one arm right on both metrics.",
+  "source": [
+   "s0025",
+   "s0027"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "e30",
+  "category": "relation",
+  "question": "Which listed evidence gap holds back weighted daemon permits, and what harm can guessed weights cause without it?",
+  "answer": "Mixed indexing/search traffic traces; guessed weights can add head-of-line blocking.",
+  "accept": "Missing mixed search/index workload trace; harm may be head-of-line blocking, starvation, or deadlock.",
+  "partial": "Only the gap or only the harm.",
+  "source": [
+   "s0029",
+   "s0095",
+   "s0102"
+  ],
+  "importance": 2
+ }
+]

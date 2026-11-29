@@ -1,0 +1,30 @@
+- e22: On which platform was watcher latency measured, and which platforms still lack timing data?
+- e06: What can evaluators mark as relevant with curated relevance labels that they could not mark before?
+- e16: What filtered p95 latency did the lexical-ready and eager-hash arms show in the 11,001-chunk readiness screen?
+- e30: Which listed evidence gap holds back weighted daemon permits, and what harm can guessed weights cause without it?
+- e08: How does the retained Merkle root computation avoid the baseline's large temporary allocation, and what happens to the digest?
+- e29: How did global 2x ANN overfetch and the M16/add64 graph each change nDCG and warm p95?
+- e10: In the real-agent screen, what tool-use rules applied to the context arms?
+- e01: Why was the test-aware graph and anchor retrieval change kept?
+- e14: What results must a future weighted daemon admission candidate show to be kept?
+- e09: In the neural-resume benchmark, how did the faster arm's data reads differ from the slower arm's?
+- e28: What evidence does the report want before it headlines its local agent-token result, and which limit of the current screen makes this necessary?
+- e23: What can the small exact corpus in the readiness screen not be used to judge, and what is it instead?
+- e27: How did composed recall before the post-role target was raised compare with the test-aware candidate's own recall, and what happened after the raise?
+- e15: What effect did score-per-token packing with 15% file novelty have on tokens and on recall?
+- e24: When did the release-built frozen context gate pass relative to the last edits to the branch?
+- e25: What does the new relevance CI gate require of the frozen suite, and how does that relate to the test-aware retrieval change?
+- e20: Can the experimental neural arms be reproduced from the repository, and what do their recorded binary digests provide?
+- e07: How does the final incremental index keep its vector-key count correct for a small change, and what does it do for a large one?
+- e17: On which real-agent task did candidate input differ least from native input in percent, and by how much?
+- e26: How does the coverage level at which production selects sparse neural-resume reads compare with the level simulated in the benchmark?
+- e19: What caveat does the report attach to the input totals in its real-agent screen?
+- e12: With the retained search-cache rules, when does an indexing run evict cached results, and which entries does it remove?
+- e04: Across the real-agent screen as a whole, how did candidate context compare with native discovery on expected files found and total input?
+- e18: By how much did token use change when the post-role target went from 12 to 14, and over what runs was this seen?
+- e03: What did the report decide about eager hash enhancement, and why?
+- e02: What did the report decide about the M16/add64 neural graph, and on what grounds?
+- e21: Why were the neural reranking router, metadata prefix, and abstention ideas not adopted now?
+- e13: With adaptive debounce, what quiet wait was measured after one watcher event, and what wait applies to bursts?
+- e05: What was wrong with the deterministic context budget estimate, and what does its calibration gain?
+- e11: What two tests, in order, did the neural profile screen use to study denser graphs?

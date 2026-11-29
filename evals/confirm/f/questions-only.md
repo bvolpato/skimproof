@@ -1,0 +1,30 @@
+- f09: To which key does the lesson attach immediate user reactions, and to which key does it join delayed outcomes?
+- f03: Which three conditions must all hold before the locked design allows the treatment to ship?
+- f07: When enrollment ramps from 10% to 50% of new traffic, what keeps an active thread in its original arm?
+- f30: What change in human handoffs does the launch forest plot print, and against which limit?
+- f22: If treatment and concurrent control show no latency difference, in which situation does the lesson still call for a halt?
+- f10: What must be checked before any lift metric is inspected, on which IDs, and what should the team do if it fails?
+- f17: Over 2,000 requests with arms at 38% and 42%, roughly what average share of traffic does Thompson Sampling send to the stronger arm?
+- f19: Why must conversations whose treatment call timed out or fell back to another model stay in their assigned arm?
+- f27: In the peeking figure's sample null trial, what z-scores are printed at the false stop and at the last look?
+- f06: Through which two shared resources does the lesson say interference between units enters LLM products?
+- f05: For which goal and which kind of variants does the lesson turn to a multi-armed bandit?
+- f14: How many units per arm does the lesson compute for its locked minimum detectable effect, at a 38% baseline and 80% power?
+- f16: For O'Brien-Fleming spending at alpha = 0.05, what final z threshold does the lesson give with 6 equally spaced looks?
+- f20: How should a session observed for only 8 minutes be classified, and when may it be scored?
+- f11: How do the inline guardrail and the online LLM-as-a-judge differ in timing and in their effect on user latency?
+- f26: In the outcome flowchart, which two paths end in Resolved = 0?
+- f28: In the CUPED figure, what pooled theta value is printed, and what share of outcome variance is kept as residual?
+- f08: Through which four stages, in order, do high-risk LLM changes earn exposure?
+- f02: According to the lesson's closing insight, which three kinds of problem can a statistically significant win on one primary metric never override?
+- f18: When the lesson compared judge labels with human labels on eight examples, what agreement rate and 95% Wilson interval did it report?
+- f12: How should untrusted candidate text be handed to the judge so that it cannot inject instructions?
+- f23: What should happen when cost or safety telemetry reports None or NaN?
+- f13: Which two limits does the locked design place on session cost?
+- f21: Which live measurement does the lesson name as one that must never be a CUPED covariate, and what disqualifies it?
+- f01: What was the launch decision for the lesson's worked experiment with 2,000 queries per arm, and which specific result drove it?
+- f29: In the launch forest plot, does the full resolution-lift interval lie inside the shaded target zone, and what does its gate say?
+- f25: In the request-routing diagram, which unit has two of its requests merged, and how many logged units does each arm end with?
+- f24: When a fixed-horizon test has not passed, which response does the lesson forbid, and which two does it allow?
+- f04: What role does the lesson assign to LLM judges, and as what must they never be treated?
+- f15: In the lesson's simulation of 5,000 zero-effect trials, what false-win rates came from one final look and from 20 peeks?

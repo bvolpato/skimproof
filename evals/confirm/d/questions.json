@@ -1,0 +1,379 @@
+[
+ {
+  "id": "d01",
+  "category": "main",
+  "question": "What does kevala return for each typed question, and what does it avoid doing to produce it?",
+  "answer": "A probability for every option, without autoregressive text generation.",
+  "accept": "Per-option probabilities, with no token-by-token text generation.",
+  "partial": "Only one of the two: per-option probabilities, or no text generation.",
+  "source": [
+   "s0003"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d02",
+  "category": "main",
+  "question": "What criterion decides which functionality belongs in kevala's Rust core?",
+  "answer": "Everything that has to be exact lives there.",
+  "accept": "Anything needing exactness or exact results. Mentioning that it compiles for both native and wasm is optional.",
+  "partial": "Says only that it is the code shared by native and wasm builds, without exactness.",
+  "source": [
+   "s0007",
+   "s0008"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d03",
+  "category": "main",
+  "question": "What makes it possible to split a .kevala pack while it streams, and what does that achieve for workers?",
+  "answer": "Every tensor's offset is in the header; no worker ever holds bytes it does not keep.",
+  "accept": "The header lists tensor offsets, so byte-range layouts can be computed; each worker receives or holds only the bytes it keeps.",
+  "partial": "Only the cause (offsets in the header) or only the benefit (workers hold only what they keep).",
+  "source": [
+   "s0043"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d04",
+  "category": "main",
+  "question": "How does kevala's design let its WebGPU backend run on a device that lacks the optional features it would use?",
+  "answer": "Each optional feature has a kernel path without it, and those paths fit the default limits every WebGPU device has.",
+  "accept": "Alternative kernels without each optional feature, sized to default WebGPU limits.",
+  "partial": "Mentions feature-free kernel paths but not the default limits. CPU fallback alone earns nothing.",
+  "source": [
+   "s0082"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d05",
+  "category": "main",
+  "question": "Which browser deployment requirement does Laya's multi-worker CPU design avoid, and why can it avoid it?",
+  "answer": "Cross-origin isolation, because it works without SharedArrayBuffer.",
+  "accept": "No cross-origin isolation (COOP/COEP) needed since SharedArrayBuffer is not used.",
+  "partial": "Only cross-origin isolation or only no SharedArrayBuffer.",
+  "source": [
+   "s0121",
+   "s0122"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d06",
+  "category": "main",
+  "question": "What does kevala use as the reference for its parity checks, and what does it deliberately not use?",
+  "answer": "The upstream PyTorch code, not another port.",
+  "accept": "Original/upstream PyTorch implementations rather than a different port.",
+  "partial": "Names upstream PyTorch or upstream code only, without saying it is not another port.",
+  "source": [
+   "s0140",
+   "s0141"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d07",
+  "category": "mechanism",
+  "question": "How do specialized WebGPU kernels reach kevala's browser runtime?",
+  "answer": "WGSL sources are compiled into the Rust crate; gpu.rs specializes them, and the WebAssembly binary hands them to the runtime.",
+  "accept": "Kernels are embedded in the Rust crate, specialized by gpu.rs, and supplied by the wasm binary (kevala_wgsl).",
+  "partial": "Says they come from the wasm binary or the Rust crate, without the gpu.rs (Rust-side) specialization step.",
+  "source": [
+   "s0019",
+   "s0034"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d08",
+  "category": "mechanism",
+  "question": "How does the native converter choose a checkpoint's architecture, and which clues does it deliberately ignore?",
+  "answer": "It reads model identifiers in config.json, including nested text configuration; it ignores repository names and parameter counts.",
+  "accept": "config.json model identifiers; not repository name or parameter count. Nested text configuration is optional.",
+  "partial": "Only config.json identifiers, or only the ignored clues.",
+  "source": [
+   "s0058",
+   "s0059"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d09",
+  "category": "mechanism",
+  "question": "Which parts of the Qwen3.5 base does Kev's conversion skip downloading, and how?",
+  "answer": "The vision tower and multi-token-prediction head, by downloading only the byte range that holds the language model.",
+  "accept": "Vision tower and MTP head are skipped through a byte-range download of the language model.",
+  "partial": "Names only one skipped part, or only the byte-range download of the language model.",
+  "source": [
+   "s0072"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d10",
+  "category": "mechanism",
+  "question": "What does kevala do when a browser offers WebGPU to pages but not to workers?",
+  "answer": "load() imports the engine on the page instead and talks to it over a MessagePort.",
+  "accept": "Runs the engine on the page (main thread), communicating over a MessagePort.",
+  "partial": "Engine runs on the page, without the MessagePort.",
+  "source": [
+   "s0084"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d11",
+  "category": "mechanism",
+  "question": "When Laya is split across CPU shard workers, what does each shard hold, and how are their results combined?",
+  "answer": "Each holds a contiguous range of attention heads and MLP columns; its partial residual updates are summed into the full layer update.",
+  "accept": "Contiguous attention-head and MLP-column slices; partial updates are summed. Two exchanges per layer is optional.",
+  "partial": "Only what each shard holds, or only that partial updates are summed.",
+  "source": [
+   "s0121"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d12",
+  "category": "mechanism",
+  "question": "For Kev or SemIf, what does kevala compute when a new request's state extends a cached state?",
+  "answer": "It runs only the new tokens, continuing from the cached carry.",
+  "accept": "Only the appended tokens are processed, starting from the cached state/carry.",
+  "partial": "Says the cache is reused, without saying that only new tokens run.",
+  "source": [
+   "s0133",
+   "s0130"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d13",
+  "category": "number",
+  "question": "At what granularity does the Q8 tensor format store its scales?",
+  "answer": "One f32 scale per 32 weights of a row.",
+  "accept": "One scale for each group of 32 weights within a row. Stating f32 is optional.",
+  "partial": "32 weights without saying within a row, or f32 scales per part of a row without 32.",
+  "source": [
+   "s0040"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d14",
+  "category": "number",
+  "question": "What is the maximum number of choices that SemIf's pinned prompt supports?",
+  "answer": "Up to 16 choices.",
+  "accept": "16, or A through P.",
+  "partial": "None.",
+  "source": [
+   "s0075"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d15",
+  "category": "number",
+  "question": "Above what pass length does the WebGPU backend split a pass into several command buffers, and what problem does this prevent?",
+  "answer": "More than 256 tokens; it prevents a big batch from freezing page rendering.",
+  "accept": "Over 256 tokens; keeps page rendering responsive while the GPU works.",
+  "partial": "Only the 256-token threshold, or only the rendering freeze.",
+  "source": [
+   "s0118"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d16",
+  "category": "number",
+  "question": "Across requests, how many Kev or SemIf states stay resident in the cache, and what state length qualifies?",
+  "answer": "The 4 most recent states, each of 32 to 1024 tokens.",
+  "accept": "4 states; 32-1024 tokens.",
+  "partial": "Only the count or only the token range.",
+  "source": [
+   "s0131"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d17",
+  "category": "number",
+  "question": "On WebGPU, how long does a repeated 512-token state take to answer, and how long without that reuse?",
+  "answer": "28 ms instead of 334 ms.",
+  "accept": "28 ms versus 334 ms. Values must be on the right sides.",
+  "partial": "Only one value correct, or about a 12x speedup without the values.",
+  "source": [
+   "s0135"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d18",
+  "category": "number",
+  "question": "With f32 weights, how closely does the Laya port match its reference, and over which outputs?",
+  "answer": "Within 5e-5 on every logit.",
+  "accept": "Maximum difference 5e-5 (0.00005) across all logits.",
+  "partial": "5e-5 without saying every logit.",
+  "source": [
+   "s0144"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d19",
+  "category": "limit",
+  "question": "Which tensors stay f32 in a .kevala pack even when the matrix weights are stored as Q8 or BF16?",
+  "answer": "Norms, biases, small gate projections, and decision heads.",
+  "accept": "All four groups: norms, biases, small gate projections, decision heads.",
+  "partial": "Two or three of the four groups.",
+  "source": [
+   "s0042"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d20",
+  "category": "limit",
+  "question": "Which models' checkpoints can be converted in the browser, and what rules out bigger ones?",
+  "answer": "Laya and Kev-0.8B; larger outputs exceed the browser's WebAssembly allocation limit and need native conversion.",
+  "accept": "Laya and Kev-0.8B; the WebAssembly memory/allocation limit. Mentioning native conversion is optional.",
+  "partial": "Only the two models, or only the WebAssembly allocation limit.",
+  "source": [
+   "s0051",
+   "s0052"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d21",
+  "category": "limit",
+  "question": "Which two kinds of model checkpoint does the native converter reject, apart from adapter, readout or identifier problems?",
+  "answer": "Prequantized checkpoints and MoE checkpoints.",
+  "accept": "Already-quantized and mixture-of-experts checkpoints.",
+  "partial": "Only one of the two.",
+  "source": [
+   "s0067"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d22",
+  "category": "limit",
+  "question": "If calibration of Qwen projection kernels exhausts its budget, what happens to finished checks, and what do failing candidates use?",
+  "answer": "Completed checks are kept; unsupported, slower, or invalid candidates keep the baseline.",
+  "accept": "Finished results survive; failed candidates stay on the baseline kernel.",
+  "partial": "Only that completed checks survive, or only that failed candidates keep the baseline.",
+  "source": [
+   "s0095",
+   "s0096"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d23",
+  "category": "limit",
+  "question": "Which kind of computation reuse does kevala offer Laya, given that Laya cannot use a KV cache?",
+  "answer": "Only batching: concurrent requests packed into one forward pass, or many states packed explicitly with decideMany.",
+  "accept": "Within-batch packing of requests or states into shared forward passes; either concurrent packing or decideMany is enough.",
+  "partial": "Says 'within a batch' or 'batching' without saying that requests or states share a forward pass.",
+  "source": [
+   "s0125",
+   "s0127",
+   "s0130",
+   "s0137",
+   "s0138"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d24",
+  "category": "limit",
+  "question": "For the checked int8 packs, what does the validation say is preserved on every Laya, Kev, and SemIf fixture, and what can still differ?",
+  "answer": "The argmax is preserved; scores can differ by model.",
+  "accept": "Top choice/argmax kept; score values differ per model, as recorded in model validation.",
+  "partial": "Only the argmax, without score differences.",
+  "source": [
+   "s0145"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d25",
+  "category": "relation",
+  "question": "How does SemIf's way of reading an answer differ from Kev's?",
+  "answer": "SemIf reads direct option label logits from frozen instruction weights; Kev uses a LoRA adapter and pointer head.",
+  "accept": "SemIf: label logits from unmodified/frozen weights, with no adapter. Kev: LoRA adapter plus pointer head.",
+  "partial": "Describes only one side correctly, or omits either the adapter or the pointer head for Kev.",
+  "source": [
+   "s0016",
+   "s0074",
+   "s0075"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d26",
+  "category": "relation",
+  "question": "Which three readouts does the single pack architecture key kev cover?",
+  "answer": "Kev, SemIf, and H2O-Lightning.",
+  "accept": "All three names, or pointer, direct-options, and h2o-lightning.",
+  "partial": "Two of the three with no wrong name.",
+  "source": [
+   "s0062"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d27",
+  "category": "relation",
+  "question": "How do convert-kev, convert-semif, and convert-gemma relate to the kevala convert command?",
+  "answer": "They are compatibility aliases for the same common, validated conversion path.",
+  "accept": "Aliases that run the same conversion path, kept for compatibility.",
+  "partial": "Says they are legacy or not preferred for new scripts, without saying they share the same path.",
+  "source": [
+   "s0048",
+   "s0070",
+   "s0071"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d28",
+  "category": "relation",
+  "question": "On the WebGPU backend, how is model work divided between the coordinator and the GPU?",
+  "answer": "The coordinator embeds tokens and runs the family's head; the GPU runs every transformer layer and returns only needed rows.",
+  "accept": "Coordinator: embedding and head. GPU: all transformer layers. Returning only the rows the head reads is optional.",
+  "partial": "Only one side correct, or the coordinator side misses embedding or the head.",
+  "source": [
+   "s0086"
+  ],
+  "importance": 3
+ },
+ {
+  "id": "d29",
+  "category": "relation",
+  "question": "Storing widened int8 weights as f16 in workgroup memory adds rounding; why does kevala consider the accuracy cost acceptable?",
+  "answer": "The rounding, about 3e-4 relative, is far below the int8 weights' own error.",
+  "accept": "f16 rounding error is much smaller than int8 quantization error. The 3e-4 value is optional.",
+  "partial": "Says the rounding is small (about 3e-4), or that products and sums stay f32, without comparing with int8 error.",
+  "source": [
+   "s0088",
+   "s0089"
+  ],
+  "importance": 2
+ },
+ {
+  "id": "d30",
+  "category": "relation",
+  "question": "Within Clef's joint head, which work can run on WebGPU and which stays in WebAssembly?",
+  "answer": "Its seven large F32 projections can run on WebGPU; normalization, attention, and the final readout stay in WebAssembly.",
+  "accept": "WebGPU: large projections. WebAssembly: normalization, attention, final readout. The count seven is optional.",
+  "partial": "Only one side, or the WebAssembly list has only one or two items.",
+  "source": [
+   "s0106"
+  ],
+  "importance": 2
+ }
+]
