@@ -1,0 +1,130 @@
+{
+ "001": {
+  "v": "OK"
+ },
+ "002": {
+  "v": "OK"
+ },
+ "003": {
+  "v": "OK"
+ },
+ "004": {
+  "v": "OK"
+ },
+ "005": {
+  "v": "OK"
+ },
+ "006": {
+  "v": "OK"
+ },
+ "007": {
+  "v": "WRONG",
+  "why": "p95 latency delta bound is <=150 ms, not 100 (s0018)."
+ },
+ "008": {
+  "v": "OK"
+ },
+ "009": {
+  "v": "OK"
+ },
+ "010": {
+  "v": "OK"
+ },
+ "011": {
+  "v": "OK"
+ },
+ "012": {
+  "v": "OK"
+ },
+ "013": {
+  "v": "OK"
+ },
+ "014": {
+  "v": "WRONG",
+  "why": "Session before 10 minutes is pending, not unresolved (s0035)."
+ },
+ "015": {
+  "v": "OK"
+ },
+ "016": {
+  "v": "OK"
+ },
+ "017": {
+  "v": "OK"
+ },
+ "018": {
+  "v": "OK"
+ },
+ "019": {
+  "v": "OK"
+ },
+ "020": {
+  "v": "SCOPE",
+  "why": "About 9,300 is per arm, not total queries (s0042, s0046)."
+ },
+ "021": {
+  "v": "OK"
+ },
+ "022": {
+  "v": "OK"
+ },
+ "023": {
+  "v": "OK"
+ },
+ "024": {
+  "v": "OK"
+ },
+ "025": {
+  "v": "OK"
+ },
+ "026": {
+  "v": "OK"
+ },
+ "027": {
+  "v": "WRONG",
+  "why": "1.36 to 1.20 is CI half-width; SE goes 0.70 to 0.61 (s0064, s0065)."
+ },
+ "028": {
+  "v": "OK"
+ },
+ "029": {
+  "v": "SCOPE",
+  "why": "77% is an average in one 2,000-request 38% vs 42% example, not always (s0066)."
+ },
+ "030": {
+  "v": "OK"
+ },
+ "031": {
+  "v": "OK"
+ },
+ "032": {
+  "v": "WRONG",
+  "why": "Calibrate against rotating human labels, not another model (s0074)."
+ },
+ "033": {
+  "v": "OK"
+ },
+ "034": {
+  "v": "OK"
+ },
+ "035": {
+  "v": "WRONG",
+  "why": "Handoffs fell 310 to 306, i.e. -0.20 pp (s0039, s0040, f06)."
+ },
+ "036": {
+  "v": "OK"
+ },
+ "037": {
+  "v": "OK"
+ },
+ "038": {
+  "v": "OK"
+ },
+ "039": {
+  "v": "OK"
+ },
+ "040": {
+  "v": "WRONG",
+  "why": "Source gives no such reason about rewriting lengthening answers (s0084)."
+ }
+}

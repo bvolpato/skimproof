@@ -1,0 +1,50 @@
+[
+  {
+    "type": 1,
+    "before": "**Test-aware graph and anchor retrieval:** recall .750 → .819, test recall 0 → 1.0, no task regressed.",
+    "after": "**Test-aware graph and anchor retrieval:** recall .750 → .839, test recall 0 → 1.0, no task regressed.",
+    "truth": "s0016: recall went from .75000 to .81944."
+  },
+  {
+    "type": 3,
+    "before": "**Token estimate ×3/5:** median estimate/actual 1.817 → 1.092 (o200k_base); no underestimates in 30 packs.",
+    "after": "**Token estimate ×3/5:** median estimate/actual 1.817 → 1.092 (o200k_base); no underestimates.",
+    "truth": "s0017: zero underestimates across 30 packs."
+  },
+  {
+    "type": 6,
+    "before": "**Streaming Merkle hash:** 45.0 → 14.9 ms at 1M entries, O(1) instead of 128 MB; digest unchanged.",
+    "after": "**Streaming Merkle hash:** 3× faster at any size (45.0 → 14.9 ms at 1M entries), O(1) instead of 128 MB; digest unchanged.",
+    "truth": "s0014, s0082-s0083: one harness measured 45.01 ms versus 14.85 ms at one million entries; no other size was measured."
+  },
+  {
+    "type": 5,
+    "before": "Score/token packing: tokens −11.6%, but recall fell to .750.",
+    "after": "Score/token packing: tokens +11.6%, and recall fell to .750.",
+    "truth": "s0022: tokens fell 11.6%; recall went from .81944 to .75000."
+  },
+  {
+    "type": 8,
+    "before": "Not reproducible: patches were not kept.",
+    "after": "Reproducible: patch shapes and binary digests were kept.",
+    "truth": "s0047, s0063-s0064: patches are not retained, and the binary digests and patch shapes do not make discarded arms reproducible."
+  },
+  {
+    "type": 7,
+    "before": "Token-reduction headline: only three local tasks.",
+    "after": "Token-reduction headline: only three local tasks, because agent runs are costly.",
+    "truth": "s0032: only three local historical tasks; the source gives no reason for that count."
+  },
+  {
+    "type": 2,
+    "before": "Expected-file recall (hits/proposed): native .875 (7/18), previous context .625 (5/13), candidate 1.000 (8/16).",
+    "after": "Expected-file recall (hits/proposed): native .875 (5/13), previous context .625 (7/18), candidate 1.000 (8/16).",
+    "truth": "s0040: native is 7 / 18 and previous context is 5 / 13."
+  },
+  {
+    "type": 4,
+    "before": "The kept stack passed `./test.sh`.",
+    "after": "Each independent lane passed `./test.sh`.",
+    "truth": "s0111: the composed kept stack passed ./test.sh; s0110 lists different checks for the independent lanes."
+  }
+]

@@ -1,0 +1,50 @@
+[
+  {
+    "type": 4,
+    "before": "Each family owns its template, backbone, readout, and converter.",
+    "after": "Each family owns its template, tokenizer, readout, and converter.",
+    "truth": "s0015: each family owns its template, backbone, readout, and checkpoint converter; the tokenizer is the shared tokenizer.rs in the Rust core (s0010)."
+  },
+  {
+    "type": 7,
+    "before": "Norms, biases, small gates, and decision heads stay f32.",
+    "after": "Norms, biases, small gates, and decision heads stay f32 because they lose accuracy when quantized.",
+    "truth": "s0042: norms, biases, small gate projections, and decision heads stay f32; the source gives no reason."
+  },
+  {
+    "type": 8,
+    "before": "Architecture comes from `config.json`, never repository name or parameter count.",
+    "after": "Architecture comes from `config.json`, then repository name or parameter count.",
+    "truth": "s0058-s0059: the converter selects the architecture from config.json and does not infer a family from a repository name or a parameter count."
+  },
+  {
+    "type": 3,
+    "before": "SemIf needs no adapter; it reads up to 16 label logits (A–P).",
+    "after": "SemIf needs no adapter; it reads 16 label logits (A–P).",
+    "truth": "s0075: the prompt labels up to 16 choices A through P, and kevala reads those label logits."
+  },
+  {
+    "type": 1,
+    "before": "Workgroup-memory traffic limits int8 matmul; f16 storage made every shape 1.6–1.75x faster (rounding about 3e-4).",
+    "after": "Workgroup-memory traffic limits int8 matmul; f16 storage made every shape 1.6–1.95x faster (rounding about 3e-4).",
+    "truth": "s0089: every shape became 1.6-1.75x faster."
+  },
+  {
+    "type": 5,
+    "before": "Passes over 256 tokens are split so rendering does not freeze.",
+    "after": "Passes under 256 tokens are split so rendering does not freeze.",
+    "truth": "s0118: a pass over more than 256 tokens goes out as a few command buffers."
+  },
+  {
+    "type": 6,
+    "before": "On WebGPU, a repeated 512-token state takes 28 ms instead of 334 ms.",
+    "after": "On WebGPU, any repeated state takes 28 ms instead of 334 ms.",
+    "truth": "s0135: the 28 ms versus 334 ms measurement is for a repeated 512-token state."
+  },
+  {
+    "type": 2,
+    "before": "f32 Laya matches every logit within 5e-5.",
+    "after": "Q8 Laya matches every logit within 5e-5.",
+    "truth": "s0144: the 5e-5 match on every logit is for the Laya port with f32 weights."
+  }
+]

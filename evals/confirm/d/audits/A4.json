@@ -1,0 +1,142 @@
+{
+ "001": {
+  "v": "OK"
+ },
+ "002": {
+  "v": "OK"
+ },
+ "003": {
+  "v": "OK"
+ },
+ "004": {
+  "v": "OK"
+ },
+ "005": {
+  "v": "OK"
+ },
+ "006": {
+  "v": "OK"
+ },
+ "007": {
+  "v": "WRONG",
+  "why": "s0015 says template, backbone, readout, and converter; the tokenizer is shared in the Rust core (s0010)."
+ },
+ "008": {
+  "v": "OK"
+ },
+ "009": {
+  "v": "OK"
+ },
+ "010": {
+  "v": "OK"
+ },
+ "011": {
+  "v": "OK"
+ },
+ "012": {
+  "v": "OK"
+ },
+ "013": {
+  "v": "WRONG",
+  "why": "s0042 gives no reason; nothing says they lose accuracy when quantized."
+ },
+ "014": {
+  "v": "OK"
+ },
+ "015": {
+  "v": "OK"
+ },
+ "016": {
+  "v": "OK"
+ },
+ "017": {
+  "v": "OK"
+ },
+ "018": {
+  "v": "OK"
+ },
+ "019": {
+  "v": "OK"
+ },
+ "020": {
+  "v": "WRONG",
+  "why": "s0059 says it does not infer a family from repository name or parameter count."
+ },
+ "021": {
+  "v": "OK"
+ },
+ "022": {
+  "v": "OK"
+ },
+ "023": {
+  "v": "OK"
+ },
+ "024": {
+  "v": "OK"
+ },
+ "025": {
+  "v": "SCOPE",
+  "why": "s0075 says up to 16 choices; the brief drops the bound."
+ },
+ "026": {
+  "v": "OK"
+ },
+ "027": {
+  "v": "OK"
+ },
+ "028": {
+  "v": "OK"
+ },
+ "029": {
+  "v": "OK"
+ },
+ "030": {
+  "v": "WRONG",
+  "why": "s0089 says 1.6-1.75x, not 1.6-1.95x."
+ },
+ "031": {
+  "v": "OK"
+ },
+ "032": {
+  "v": "OK"
+ },
+ "033": {
+  "v": "OK"
+ },
+ "034": {
+  "v": "WRONG",
+  "why": "s0118 says passes over more than 256 tokens, not under."
+ },
+ "035": {
+  "v": "OK"
+ },
+ "036": {
+  "v": "OK"
+ },
+ "037": {
+  "v": "OK"
+ },
+ "038": {
+  "v": "OK"
+ },
+ "039": {
+  "v": "OK"
+ },
+ "040": {
+  "v": "SCOPE",
+  "why": "s0135 gives 28 ms vs 334 ms only for a repeated 512-token state."
+ },
+ "041": {
+  "v": "OK"
+ },
+ "042": {
+  "v": "OK"
+ },
+ "043": {
+  "v": "WRONG",
+  "why": "s0144 gives 5e-5 for f32 weights; int8 packs only keep argmax (s0145)."
+ },
+ "044": {
+  "v": "OK"
+ }
+}

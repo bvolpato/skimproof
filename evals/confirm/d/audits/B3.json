@@ -1,0 +1,143 @@
+{
+ "001": {
+  "v": "OK"
+ },
+ "002": {
+  "v": "OK"
+ },
+ "003": {
+  "v": "OK"
+ },
+ "004": {
+  "v": "OK"
+ },
+ "005": {
+  "v": "OK"
+ },
+ "006": {
+  "v": "OK"
+ },
+ "007": {
+  "v": "WRONG",
+  "why": "Families own template, backbone, readout, converter; tokenizer is a shared core module (s0015, s0010)."
+ },
+ "008": {
+  "v": "OK"
+ },
+ "009": {
+  "v": "OK"
+ },
+ "010": {
+  "v": "OK"
+ },
+ "011": {
+  "v": "OK"
+ },
+ "012": {
+  "v": "OK"
+ },
+ "013": {
+  "v": "WRONG",
+  "why": "Source gives no reason for keeping these f32 (s0042)."
+ },
+ "014": {
+  "v": "OK"
+ },
+ "015": {
+  "v": "OK"
+ },
+ "016": {
+  "v": "OK"
+ },
+ "017": {
+  "v": "OK"
+ },
+ "018": {
+  "v": "OK"
+ },
+ "019": {
+  "v": "OK"
+ },
+ "020": {
+  "v": "WRONG",
+  "why": "Converter does not infer family from repository name or parameter count (s0059)."
+ },
+ "021": {
+  "v": "OK"
+ },
+ "022": {
+  "v": "OK"
+ },
+ "023": {
+  "v": "OK"
+ },
+ "024": {
+  "v": "SCOPE",
+  "why": "Source does not say only; larger outputs need native conversion while they exceed the limit (s0051, s0052)."
+ },
+ "025": {
+  "v": "SCOPE",
+  "why": "Drops bound: up to 16 choices A through P (s0075)."
+ },
+ "026": {
+  "v": "OK"
+ },
+ "027": {
+  "v": "OK"
+ },
+ "028": {
+  "v": "OK"
+ },
+ "029": {
+  "v": "OK"
+ },
+ "030": {
+  "v": "WRONG",
+  "why": "Speedup is 1.6-1.75x, not 1.6-1.95x (s0089)."
+ },
+ "031": {
+  "v": "OK"
+ },
+ "032": {
+  "v": "OK"
+ },
+ "033": {
+  "v": "OK"
+ },
+ "034": {
+  "v": "WRONG",
+  "why": "Passes over 256 tokens are split, not under (s0118)."
+ },
+ "035": {
+  "v": "OK"
+ },
+ "036": {
+  "v": "OK"
+ },
+ "037": {
+  "v": "OK"
+ },
+ "038": {
+  "v": "OK"
+ },
+ "039": {
+  "v": "OK"
+ },
+ "040": {
+  "v": "SCOPE",
+  "why": "28 ms versus 334 ms is for a repeated 512-token state only (s0135)."
+ },
+ "041": {
+  "v": "OK"
+ },
+ "042": {
+  "v": "OK"
+ },
+ "043": {
+  "v": "WRONG",
+  "why": "The 5e-5 match is with f32 weights, not Q8 (s0144)."
+ },
+ "044": {
+  "v": "OK"
+ }
+}

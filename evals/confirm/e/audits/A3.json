@@ -1,0 +1,96 @@
+{
+ "001": {
+  "v": "OK"
+ },
+ "002": {
+  "v": "OK"
+ },
+ "003": {
+  "v": "WRONG",
+  "why": "s0008: candidate recall is .81944 (.819), not .839."
+ },
+ "004": {
+  "v": "OK"
+ },
+ "005": {
+  "v": "OK"
+ },
+ "006": {
+  "v": "OK"
+ },
+ "007": {
+  "v": "OK"
+ },
+ "008": {
+  "v": "OK"
+ },
+ "009": {
+  "v": "OK"
+ },
+ "010": {
+  "v": "SCOPE",
+  "why": "s0014/s0082: speed measured only at 1M entries; \"at any size\" is not supported."
+ },
+ "011": {
+  "v": "OK"
+ },
+ "012": {
+  "v": "OK"
+ },
+ "013": {
+  "v": "OK"
+ },
+ "014": {
+  "v": "OK"
+ },
+ "015": {
+  "v": "WRONG",
+  "why": "s0022: tokens fell 11.6% (-11.6%), not rose."
+ },
+ "016": {
+  "v": "OK"
+ },
+ "017": {
+  "v": "WRONG",
+  "why": "s0064: digests and patch shapes do not make discarded arms reproducible."
+ },
+ "018": {
+  "v": "OK"
+ },
+ "019": {
+  "v": "OK"
+ },
+ "020": {
+  "v": "OK"
+ },
+ "021": {
+  "v": "OK"
+ },
+ "022": {
+  "v": "OK"
+ },
+ "023": {
+  "v": "OK"
+ },
+ "024": {
+  "v": "WRONG",
+  "why": "s0032: reason is only three local tasks; no source says agent runs are costly."
+ },
+ "025": {
+  "v": "WRONG",
+  "why": "s0040: native is 7/18 and previous context is 5/13; the counts are swapped."
+ },
+ "026": {
+  "v": "OK"
+ },
+ "027": {
+  "v": "OK"
+ },
+ "028": {
+  "v": "OK"
+ },
+ "029": {
+  "v": "WRONG",
+  "why": "s0111: the composed kept stack passed ./test.sh; s0110 lists other checks for lanes."
+ }
+}

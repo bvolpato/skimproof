@@ -56,3 +56,27 @@ A claim that fails is reported as failed on the site. If D does not beat R, the 
 Three documents, one run for each cell, one model family for all roles, and model readers. It measures what a reader can answer from a brief and what is wrong in it. It does not measure human memory or speed.
 
 All files of this test, with the questions, briefs, ledgers, answers, grades, and audits, go to `evals/confirm/`.
+
+## Results of the confirmatory test
+
+Added after the runs. Scores, answers, grades, audits, and briefs are in [confirm/](confirm/).
+
+- Answers: O 75.6, R 75.6, D 75.6 of 100 (N 0.0, F 100.0). D - O = 0.0 (95% interval -3.3 to 2.8). D - R = 0.0 (-5.0 to 4.4).
+- Errors, at least one auditor: O 2, R 1, D 0, in about 110 sentences for each arm. Both auditors: O 2, R 0, D 0. No auditor marked a WRONG sentence in O, R, or D.
+- Sensitivity of the auditors: 95.8% of the 24 planted errors. They missed two dropped bounds. The auditors agreed on 99.7% of the sentences.
+- Cost in agent tokens for one document: O about 25,000, R about 51,000, D about 190,000.
+
+Claims: coverage is kept (passes). Fewer errors than one-shot (passes by the written rule). Beats self-review (passes by the written rule). The counts mean something (passes). But 2 against 0 errors is not a significant difference (Fisher exact test, p = 0.50), and 1 against 0 is not either (p = 1.0). One-shot was already clean in these documents, so this test can show that D does no harm and costs more. It cannot show that D removes errors. The next test does that.
+
+## Second test: errors that are known to be there
+
+Written before any run of it.
+
+Each document has 8 planted errors in its one-shot draft (files `Z.md` and `planted.json`, published after the first audits). 24 errors in total.
+
+- **RZ**: a fresh agent that did not write the draft reviews Z.md against the source without the tool, and repairs it.
+- **DZ**: a fresh agent runs the skill from step 4 with Z.md as the draft and the same frozen tool, then independent verification and one repair round.
+
+The same length caps as before. A blind judge, one for each document, sees both repaired briefs under neutral names and the list of planted errors with the true facts, and decides for each brief and error: REMOVED (the false content is gone) or PRESENT.
+
+Claim: the skill beats self-review at fixing known errors if DZ removes at least 10 points more of the 24 than RZ. If RZ is equal or better, the site says so, and the tool is offered as a record, not as a better editor.

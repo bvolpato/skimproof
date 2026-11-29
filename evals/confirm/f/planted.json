@@ -1,0 +1,50 @@
+[
+  {
+    "type": 1,
+    "before": "Ship only if the lift's 95% CI lower bound >0, lift ≥+2.0 pp, and all guardrails pass: grounding-failure delta upper bound <+0.50 pp (non-inferiority); p95 delta ≤150 ms and ≤3,000 ms absolute; session cost delta ≤$0.010 and ≤$0.080 absolute; handoff delta ≤+0.50 pp.",
+    "after": "Ship only if the lift's 95% CI lower bound >0, lift ≥+2.0 pp, and all guardrails pass: grounding-failure delta upper bound <+0.50 pp (non-inferiority); p95 delta ≤100 ms and ≤3,000 ms absolute; session cost delta ≤$0.010 and ≤$0.080 absolute; handoff delta ≤+0.50 pp.",
+    "truth": "s0018: p95 latency delta <= 150 ms."
+  },
+  {
+    "type": 8,
+    "before": "**Maturity:** score only after the full 10 minutes; earlier is pending.",
+    "after": "**Maturity:** score only after the full 10 minutes; earlier is unresolved.",
+    "truth": "s0035: a session observed for only 8 minutes is pending, not unresolved."
+  },
+  {
+    "type": 3,
+    "before": "MDE +2.0 pp at 80% power needs about 9,300 per arm (9,246 shortcut, 9,335 statsmodels); halving MDE quadruples traffic.",
+    "after": "MDE +2.0 pp at 80% power needs about 9,300 queries (9,246 shortcut, 9,335 statsmodels); halving MDE quadruples traffic.",
+    "truth": "s0046: 9,246 and 9,335 are per arm (s0042: sample count n per arm)."
+  },
+  {
+    "type": 2,
+    "before": "Here ρ=0.470 removes 22.1%; CI half-width 1.36 → 1.20 pp.",
+    "after": "Here ρ=0.470 removes 22.1%; SE 1.36 → 1.20 pp.",
+    "truth": "s0065: 1.36 pp to 1.20 pp is the 95% CI half-width; s0064: SE is 0.70 pp to 0.61 pp."
+  },
+  {
+    "type": 6,
+    "before": "**Bandits** (Thompson) minimize regret (about 77% of 2,000 requests to the better arm), but bias naive means and thin guardrail traffic unless you log propensities and use adaptive estimators.",
+    "after": "**Bandits** (Thompson) minimize regret (they always route about 77% of traffic to the better arm), but bias naive means and thin guardrail traffic unless you log propensities and use adaptive estimators.",
+    "truth": "s0066: roughly 77% on average is for one case, 2,000 requests at 38% vs 42%."
+  },
+  {
+    "type": 4,
+    "before": "Randomize order, check length bias, sandbox candidate text, calibrate against humans.",
+    "after": "Randomize order, check length bias, sandbox candidate text, calibrate against another model.",
+    "truth": "s0074: calibrate the pinned judge against rotating human labels."
+  },
+  {
+    "type": 5,
+    "before": "Latency +80 ms, cost +$0.006, and handoffs −0.20 pp pass.",
+    "after": "Latency +80 ms, cost +$0.006, and handoffs +0.20 pp pass.",
+    "truth": "s0039-s0040: handoffs fell from 310 to 306 per 2,000, which is -0.20 pp (also figure f06)."
+  },
+  {
+    "type": 7,
+    "before": "Define TTFT, ITL, and TPOT identically across arms.",
+    "after": "Define TTFT, ITL, and TPOT identically across arms, because rewriting lengthens answers.",
+    "truth": "s0084: pin the metrics to the same client definition across arms; the source does not say that rewriting lengthens answers."
+  }
+]
