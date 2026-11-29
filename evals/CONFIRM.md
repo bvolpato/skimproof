@@ -86,7 +86,7 @@ Claim: the skill beats self-review at fixing known errors if DZ removes at least
 Added after the runs. Files: `RZ/`, `DZ/`, `judge.json`, and `judge-key.json` in [confirm/](confirm/).
 
 - **RZ removed 24 of 24 planted errors. DZ removed 24 of 24.** The blind judge found no false content left in any brief.
-- The skill's drafts then passed independent verification. The repairs before that were two scope findings in f, the only ones of its repair round.
+- Independent verification of the skill's repaired briefs: no UNSUPPORTED sentence. Two SCOPE findings in f went to the repair round. The first version of this page said that all repaired briefs passed. That was wrong: the repair of f changed 8 sentences that nobody had checked, and the final check of the tool failed. An independent agent checked the 8 after the judge had run, and all are SUPPORTED. The judge read the final text, so the count of 24 does not change.
 
 Claim: the skill beats self-review at fixing known errors (fails). A fresh reviewer that reads the whole source did as well, for about a quarter of the cost. The earlier test says the same thing: at equal length, self-review was not worse on coverage, and its error counts are not distinguishable from the skill's.
 
@@ -97,3 +97,12 @@ Claim: the skill beats self-review at fixing known errors (fails). A fresh revie
 - What it adds is a record that a person can check: the quotes behind each sentence, a verdict for each sentence, and the list of what was left out.
 - All roles are one model family. Auditors found 96% of planted errors, but they cannot find errors that they share with the writer.
 - The documents are three public English technical texts of up to 2,500 words. Nothing here covers books, other languages, or what people remember.
+
+## Deviations
+
+- **Self-review arm (R).** The writer used inline Python for one trim, although only `count.py` was allowed. It made the last edits of e after f. To fit the limits it cut some correct material. It listed limits that R still left out.
+- **Unit types.** To clear warnings, the D writers changed units from evidence to claim: 16 units in e and 1 in d. The skill says not to do that. The verdicts of the checker do not depend on the type.
+- **Images.** In f, the checker read some sentences before it opened their images, because both are in one file. The skill asks for images first.
+- **Second test.** The re-check of f above was not in the plan.
+- **Graders' notes.** The grader listed keys that were ambiguous, and how each was graded, in its report. No zero was marked as a wrong answer.
+- **Length.** R and D were up to 3% longer than O, as planned: 513, 390, and 473 words against 499, 379, and 460.
