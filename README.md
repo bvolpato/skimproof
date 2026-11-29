@@ -64,6 +64,15 @@ Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown
 | `skimproof render B` | Write `brief.html` |
 | `skimproof stats B` | Counts |
 
+## Development
+
+```bash
+uv sync --locked --group dev --config-file uv.toml
+uv run --config-file uv.toml pytest -q
+```
+
+Lock with `uv lock --config-file uv.toml`. A plain `uv lock` can copy settings from your own uv config into the lockfile.
+
 ## Privacy
 
 The tool stores nothing outside the bundle directory. Capture uses a browser on your machine and downloads only the page and its images. Local file names are kept, but local paths are not. Your agent decides where the text goes, so use it with documents that your model provider may see.
