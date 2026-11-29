@@ -63,7 +63,7 @@ Added after the runs. Scores, answers, grades, audits, and briefs are in [confir
 
 - Answers: O 75.6, R 75.6, D 75.6 of 100 (N 0.0, F 100.0). D - O = 0.0 (95% interval -3.3 to 2.8). D - R = 0.0 (-5.0 to 4.4).
 - Errors, at least one auditor: O 2, R 1, D 0, in about 110 sentences for each arm. Both auditors: O 2, R 0, D 0. No auditor marked a WRONG sentence in O, R, or D.
-- Sensitivity of the auditors: 95.8% of the 24 planted errors. They missed two dropped bounds. The auditors agreed on 99.7% of the sentences.
+- Sensitivity of the auditors: 46 of 48 judgments, 95.8%. Both auditors missed the same dropped bound. The auditors agreed on 99.7% of the sentences.
 - Cost in agent tokens for one document: O about 25,000, R about 51,000, D about 190,000.
 
 Claims: coverage is kept (passes). Fewer errors than one-shot (passes by the written rule). Beats self-review (passes by the written rule). The counts mean something (passes). But 2 against 0 errors is not a significant difference (Fisher exact test, p = 0.50), and 1 against 0 is not either (p = 1.0). One-shot was already clean in these documents, so this test can show that D does no harm and costs more. It cannot show that D removes errors. The next test does that.
@@ -80,3 +80,20 @@ Each document has 8 planted errors in its one-shot draft (files `Z.md` and `plan
 The same length caps as before. A blind judge, one for each document, sees both repaired briefs under neutral names and the list of planted errors with the true facts, and decides for each brief and error: REMOVED (the false content is gone) or PRESENT.
 
 Claim: the skill beats self-review at fixing known errors if DZ removes at least 10 points more of the 24 than RZ. If RZ is equal or better, the site says so, and the tool is offered as a record, not as a better editor.
+
+## Results of the second test
+
+Added after the runs. Files: `RZ/`, `DZ/`, `judge.json`, and `judge-key.json` in [confirm/](confirm/).
+
+- **RZ removed 24 of 24 planted errors. DZ removed 24 of 24.** The blind judge found no false content left in any brief.
+- The skill's drafts then passed independent verification. The repairs before that were two scope findings in f, the only ones of its repair round.
+
+Claim: the skill beats self-review at fixing known errors (fails). A fresh reviewer that reads the whole source did as well, for about a quarter of the cost. The earlier test says the same thing: at equal length, self-review was not worse on coverage, and its error counts are not distinguishable from the skill's.
+
+## What both tests show, and what they do not
+
+- The skill keeps the coverage of one-shot, and it neither adds nor leaves errors that the auditors find.
+- It does not beat a fresh, careful reviewer at finding errors. A reader that only wants a correct brief can ask a fresh agent to review it.
+- What it adds is a record that a person can check: the quotes behind each sentence, a verdict for each sentence, and the list of what was left out.
+- All roles are one model family. Auditors found 96% of planted errors, but they cannot find errors that they share with the writer.
+- The documents are three public English technical texts of up to 2,500 words. Nothing here covers books, other languages, or what people remember.

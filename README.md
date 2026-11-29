@@ -30,7 +30,13 @@ A summary that reads well can still drop a limit, attach a number to the wrong n
 
 ## Evidence
 
-A test of this design on fresh public documents is running. The [plan](evals/CONFIRM.md) and the [questions](evals/confirm) were published before any brief existed. Earlier tests, with the designs that they rejected, are in [evals/RESULTS.md](evals/RESULTS.md). The [research page](docs/RESEARCH.md) gives the source of each rule and what it does not show.
+Two tests on fresh public documents, planned and published before any brief existed ([evals/CONFIRM.md](evals/CONFIRM.md), [evals/confirm](evals/confirm)):
+
+- **Coverage is kept.** Fresh readers answered 75.6% of 90 questions from a skimproof brief, from a one-shot brief, and from a brief that its writer reviewed. No text scored 0, and the full document scored 100.
+- **Few errors.** 0 errors in about 110 sentences, against 2 for one-shot and 1 for self-review. The auditors found 96% of errors that were planted on purpose. The difference is too small to be meaningful, because all three were already clean.
+- **Planted errors are fixed.** 24 of 24. A fresh reviewer without the tool also fixed 24 of 24.
+
+So a skimproof brief is as complete and as accurate as a careful fresh review, at about four times the cost. It is not a better editor. What it adds is a record that a person can check: the quotes behind each sentence, a verdict for each sentence, and everything that was left out. One model family, three documents, and model readers instead of people. Earlier designs, and why they changed, are in [evals/RESULTS.md](evals/RESULTS.md). The [research page](docs/RESEARCH.md) gives the source of each rule and what it does not show.
 
 ## Install
 

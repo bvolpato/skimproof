@@ -1,0 +1,906 @@
+{
+ "title": "ivygrep optimization A/B report, 2026-07-24",
+ "reader": "A senior software engineer who will read only the brief",
+ "budget_words": 390,
+ "units": [
+  {
+   "id": "u01",
+   "tier": "must",
+   "type": "context",
+   "text": "Each ivygrep candidate was an independent experiment that started from commit 71676d2 in an isolated worktree; rejected changes were removed before the next experiment.",
+   "anchors": [
+    {
+     "s": "s0002",
+     "quote": "This report records independent experiments from ivygrep 71676d2."
+    },
+    {
+     "s": "s0003",
+     "quote": "Each candidate started from the same commit in an isolated worktree."
+    },
+    {
+     "s": "s0004",
+     "quote": "Rejected changes were removed before the next experiment."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u02",
+   "tier": "must",
+   "type": "claim",
+   "text": "The final branch combines only retained changes, and the retained tree requires no vector schema migration.",
+   "anchors": [
+    {
+     "s": "s0005",
+     "quote": "The final branch combines only retained changes."
+    },
+    {
+     "s": "s0065",
+     "quote": "Retained tree requires no vector schema migration."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u03",
+   "tier": "must",
+   "type": "claim",
+   "text": "Test-aware graph and anchor retrieval was kept: recall .75000 to .81944, test recall .000 to 1.000, no task regressed.",
+   "anchors": [
+    {
+     "s": "s0008",
+     "quote": "Area: Context relevance | Candidate: Test-aware graph and anchor retrieval | Baseline: Recall .75000; test recall .000 | Candidate: Recall .81944; test recall 1.000 | Decision: Keep. Both labeled test misses recovered; no task regressed."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u04",
+   "tier": "should",
+   "type": "claim",
+   "text": "Test-role gate was kept in relevance CI: the frozen suite requires test recall 1.0.",
+   "anchors": [
+    {
+     "s": "s0012",
+     "quote": "Area: Relevance CI | Candidate: Test-role gate | Baseline: Test recall visible but ungated | Candidate: Frozen suite requires 1.0 | Decision: Keep. Protects the behavior fixed in this round."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u03"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u05",
+   "tier": "must",
+   "type": "claim",
+   "text": "Calibrating the deterministic token estimate by 3/5 was kept: median estimate/actual 1.817 on o200k_base to 1.092, zero underestimates across 30 packs.",
+   "anchors": [
+    {
+     "s": "s0009",
+     "quote": "Area: Context budget | Candidate: Calibrate deterministic estimate by 3/5 | Baseline: Estimate/actual median 1.817 on o200k_base | Candidate: 1.092; zero underestimates across 30 packs | Decision: Keep. Same selected paths with more source inside real model budgets."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u06",
+   "tier": "must",
+   "type": "claim",
+   "text": "Raising the post-role target from 12 to 14 was kept: composed recall .79167 and primary .77778 to .81944 each, tokens +14.7% to +15.9%, inside budget.",
+   "anchors": [
+    {
+     "s": "s0010",
+     "quote": "Area: Context composition | Candidate: Raise post-role target from 12 to 14 | Baseline: Composed recall .79167; primary .77778 | Candidate: Both .81944 across repeated debug/release runs; tokens +14.7% to +15.9% | Decision: Keep. Prevents test evidence from crowding a primary file while staying inside budget."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u07",
+   "tier": "should",
+   "type": "claim",
+   "text": "Curated relevance labels were kept: relevant unchanged paths can be pinned to a base tree.",
+   "anchors": [
+    {
+     "s": "s0011",
+     "quote": "Area: Context evaluation | Candidate: Curated relevance labels | Baseline: Labels had to be changed files | Candidate: Relevant unchanged paths can be pinned to a base tree | Decision: Keep. Enables expert-labeled cross-project tasks without weakening historical validation."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u08",
+   "tier": "must",
+   "type": "claim",
+   "text": "Exact vector-key delta was kept: 100 keys took 1.05 ms per probe pass versus 47-48 ms warm for COUNT(DISTINCT) at one million rows.",
+   "anchors": [
+    {
+     "s": "s0013",
+     "quote": "Area: Incremental index | Candidate: Exact vector-key delta with crossover | Baseline: Million-row COUNT(DISTINCT) took 47-48 ms warm | Candidate: 100 keys took 1.05 ms per probe pass; changes over 512 keys fall back to full count | Decision: Keep. Collision-aware small deltas win; large changes retain baseline complexity."
+    },
+    {
+     "s": "s0078",
+     "quote": "Vector cardinality: a one-million-row SQLite table with an index on vector_key compared warm COUNT(DISTINCT vector_key) against indexed presence probes."
+    },
+    {
+     "s": "s0079",
+     "quote": "Independent crossover measurements were 1.05 ms for 100 keys, 9.31 ms for 1,000, 93.23 ms for 10,000, and 231.48 ms for 25,000 per pass, versus 47-48 ms for a full count."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u09",
+   "tier": "should",
+   "type": "evidence",
+   "text": "Probing took 93.23 ms per pass for 10,000 keys, versus 47-48 ms for a full count.",
+   "anchors": [
+    {
+     "s": "s0079",
+     "quote": "Independent crossover measurements were 1.05 ms for 100 keys, 9.31 ms for 1,000, 93.23 ms for 10,000, and 231.48 ms for 25,000 per pass, versus 47-48 ms for a full count."
+    }
+   ],
+   "supports": [
+    "u10"
+   ],
+   "limits": [
+    "u08"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u10",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "The final implementation stops probing after 512 distinct touched keys and uses one full count.",
+   "anchors": [
+    {
+     "s": "s0080",
+     "quote": "Final implementation tracks initial/final presence through 512 distinct touched keys, then stops probing and uses one full count."
+    },
+    {
+     "s": "s0013",
+     "quote": "Area: Incremental index | Candidate: Exact vector-key delta with crossover | Baseline: Million-row COUNT(DISTINCT) took 47-48 ms warm | Candidate: 100 keys took 1.05 ms per probe pass; changes over 512 keys fall back to full count | Decision: Keep. Collision-aware small deltas win; large changes retain baseline complexity."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u08"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u11",
+   "tier": "must",
+   "type": "claim",
+   "text": "Streaming the Merkle root hash was kept: 45.01 ms to 14.85 ms at 1M entries, O(1) extra memory instead of a 128 MB temporary buffer, digest byte-compatible.",
+   "anchors": [
+    {
+     "s": "s0014",
+     "quote": "Area: Merkle finalization | Candidate: Stream root hash | Baseline: 45.01 ms and 128 MB temporary buffer at 1M entries | Candidate: 14.85 ms and O(1) extra memory | Decision: Keep. Digest is byte-compatible with existing snapshots."
+    },
+    {
+     "s": "s0083",
+     "quote": "Arm A concatenated all bytes before xxh3_128; arm B fed the identical sequence through Xxh3::update. cargo test ab_streaming_root_hash --lib --release -- --ignored --nocapture measured 45.00667 ms versus 14.851959 ms and a 128,000,000-byte baseline allocation."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u12",
+   "tier": "should",
+   "type": "derived",
+   "text": "Streaming the Merkle root hash was about 3 times as fast at 1M entries.",
+   "anchors": [
+    {
+     "s": "s0083",
+     "quote": "Arm A concatenated all bytes before xxh3_128; arm B fed the identical sequence through Xxh3::update. cargo test ab_streaming_root_hash --lib --release -- --ignored --nocapture measured 45.00667 ms versus 14.851959 ms and a 128,000,000-byte baseline allocation."
+    },
+    {
+     "s": "s0014",
+     "quote": "Area: Merkle finalization | Candidate: Stream root hash | Baseline: 45.01 ms and 128 MB temporary buffer at 1M entries | Candidate: 14.85 ms and O(1) extra memory | Decision: Keep. Digest is byte-compatible with existing snapshots."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u11"
+   ],
+   "contradicts": [],
+   "shows": [],
+   "derived": {
+    "expr": "45.00667/14.851959",
+    "value": "3"
+   }
+  },
+  {
+   "id": "u13",
+   "tier": "should",
+   "type": "claim",
+   "text": "Key-first sparse reads for neural resume were kept: 49.76 ms to 33.06 ms at 200K rows in a fixture with simulated 90% vector coverage; production selects sparse reads at 75% coverage.",
+   "anchors": [
+    {
+     "s": "s0015",
+     "quote": "Area: Neural resume | Candidate: Key-first sparse reads at 75% coverage | Baseline: 49.76 ms at 200K rows, 90% complete | Candidate: 33.06 ms, 33.6% faster | Decision: Keep. Fresh and incomplete stores retain sequential scans."
+    },
+    {
+     "s": "s0085",
+     "quote": "Neural resume: an in-memory SQLite fixture held 200,000 unique keys with 512-byte blobs and simulated 90% vector coverage."
+    },
+    {
+     "s": "s0087",
+     "quote": "Production selects sparse reads at 75% coverage."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u14",
+   "tier": "should",
+   "type": "claim",
+   "text": "Workspace-selective eviction was kept: only keys containing the changed workspace are removed.",
+   "anchors": [
+    {
+     "s": "s0016",
+     "quote": "Area: Search cache | Candidate: Workspace-selective eviction | Baseline: One changed workspace cleared every cached query | Candidate: Only keys containing changed workspace are removed | Decision: Keep. Multi-workspace queries still invalidate correctly."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u15",
+   "tier": "should",
+   "type": "claim",
+   "text": "Preserving the search cache after no-op indexing was kept: zero-change indexes retain results.",
+   "anchors": [
+    {
+     "s": "s0017",
+     "quote": "Area: Search cache | Candidate: Preserve cache after no-op indexing | Baseline: Every index request evicted results | Candidate: Zero-change manual and watcher indexes retain results | Decision: Keep. Real changes still invalidate."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u16",
+   "tier": "should",
+   "type": "claim",
+   "text": "Adaptive watcher debounce was kept: 2.009 s to 251.4 ms for a single event; bursts use 750 ms; starvation is capped at 30 seconds.",
+   "anchors": [
+    {
+     "s": "s0018",
+     "quote": "Area: Watcher | Candidate: Adaptive debounce | Baseline: 2.009 s single-event quiet wait | Candidate: 251.4 ms, 87.5% lower; bursts use 750 ms | Decision: Keep. Bounded 30-second starvation protection remains."
+    },
+    {
+     "s": "s0093",
+     "quote": "Baseline 2-second policy took 2.009468024 s; candidate 250 ms policy took 251.357922 ms."
+    },
+    {
+     "s": "s0094",
+     "quote": "Separate policy coverage keeps bursts at 750 ms and continuous-event starvation capped at 30 seconds."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u17",
+   "tier": "should",
+   "type": "claim",
+   "text": "Expanding the context graph from 12 to 24 relationships and always-on raw or Jaccard co-change edges gave no recall gain and were discarded.",
+   "anchors": [
+    {
+     "s": "s0021",
+     "quote": "Area: Context graph | Candidate: Expand 12 to 24 relationships | Result: No recall gain; tokens +4.5%; p50 +88% | Decision: Discard."
+    },
+    {
+     "s": "s0023",
+     "quote": "Area: Co-change | Candidate: Always-on raw edges | Result: No recall gain; tokens +3.3%; extra Git work | Decision: Discard."
+    },
+    {
+     "s": "s0024",
+     "quote": "Area: Co-change | Candidate: Always-on Jaccard edges | Result: No recall gain; slower than baseline | Decision: Discard."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u18",
+   "tier": "should",
+   "type": "claim",
+   "text": "Score/token packing plus 15% file novelty was discarded: tokens -11.6%, recall .81944 to .75000.",
+   "anchors": [
+    {
+     "s": "s0022",
+     "quote": "Area: Context packing | Candidate: Score/token plus 15% file novelty | Result: Tokens -11.6%; recall .81944 to .75000 | Decision: Discard."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u19",
+   "tier": "must",
+   "type": "claim",
+   "text": "The M16/add64 ANN graph was discarded: recall@20 .790000 to .803333, but nDCG and MRR fell, enhancement rose 740.5 to 1,728.4 ms, warm p95 446.52 to 578.66 ms.",
+   "anchors": [
+    {
+     "s": "s0025",
+     "quote": "Area: Neural ANN | Candidate: M16/add64 quality graph | Result: Recall@20 +.0133, but nDCG -0.00535, MRR -0.00746, enhancement +133%, warm p95 +30% | Decision: Discard. Public task quality and latency override synthetic ANN recall."
+    },
+    {
+     "s": "s0053",
+     "quote": "Metric: Recall@20 | M2/add8 baseline: .790000 | M16/add64: .803333"
+    },
+    {
+     "s": "s0054",
+     "quote": "Metric: Neural enhancement | M2/add8 baseline: 740.5 ms | M16/add64: 1,728.4 ms"
+    },
+    {
+     "s": "s0056",
+     "quote": "Metric: Warm p95 | M2/add8 baseline: 446.52 ms | M16/add64: 578.66 ms"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u20",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Patch shapes and binary digests preserve audit context but do not make discarded neural arms reproducible from the retained tree; candidate patches are not retained.",
+   "anchors": [
+    {
+     "s": "s0063",
+     "quote": "Candidate patches and temporary results are not retained in repository."
+    },
+    {
+     "s": "s0064",
+     "quote": "Binary digests and patch shapes above preserve audit context, but do not make discarded arms reproducible from retained tree."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u19",
+    "u21"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u21",
+   "tier": "should",
+   "type": "claim",
+   "text": "Global 2x ANN overfetch was discarded: nDCG +.00536, recall +.0167, warm p50 +75%.",
+   "anchors": [
+    {
+     "s": "s0027",
+     "quote": "Area: Neural search | Candidate: Global 2x ANN overfetch | Result: nDCG +.00536 and recall +.0167; warm p50 +75%, p95 +23% | Decision: Discard. Cost is global; benefit needs targeted routing."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u22",
+   "tier": "should",
+   "type": "claim",
+   "text": "Eager hash enhancement was discarded: ready time 151.4 to 453.7 ms, index 4.73 to 10.58 MB, exact-corpus quality unchanged.",
+   "anchors": [
+    {
+     "s": "s0028",
+     "quote": "Area: Readiness | Candidate: Eager hash enhancement | Result: Ready time 151.4 to 453.7 ms; index 4.73 to 10.58 MB; exact-corpus quality unchanged | Decision: Discard. Keep deferred enhancement."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u23",
+   "tier": "should",
+   "type": "caveat",
+   "text": "The small exact corpus for readiness is a routing check, not a semantic-quality benchmark.",
+   "anchors": [
+    {
+     "s": "s0074",
+     "quote": "This small exact corpus is a routing check, not a semantic-quality benchmark."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u22"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u24",
+   "tier": "should",
+   "type": "claim",
+   "text": "Batching Git metadata commands was discarded: the tree/status scan dominates.",
+   "anchors": [
+    {
+     "s": "s0030",
+     "quote": "Area: Git state | Candidate: Batch metadata commands | Result: Tree/status scan dominates; batching does not remove it | Decision: Discard."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u25",
+   "tier": "must",
+   "type": "claim",
+   "text": "Weighted daemon permits were deferred: added starvation and deadlock risk, and no mixed search/index trace exists.",
+   "anchors": [
+    {
+     "s": "s0029",
+     "quote": "Area: Daemon scheduling | Candidate: Weighted permits | Result: No representative mixed-load win; added starvation and deadlock risk | Decision: Defer until a mixed search/index trace exists."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u26",
+   "tier": "must",
+   "type": "action",
+   "text": "A future weighted-admission trial must cover 8 and 32 search clients plus one continuous watcher, and keep only a candidate with at least 20% search-p95 improvement, zero errors, and under 10% freshness-lag regression.",
+   "anchors": [
+    {
+     "s": "s0096",
+     "quote": "A future trial must cover 8 and 32 search clients plus one continuous watcher, and keep only a candidate with at least 20% search-p95 improvement, zero errors, and under 10% freshness-lag regression."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u25"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u27",
+   "tier": "should",
+   "type": "claim",
+   "text": "The neural reranking router was deferred: missing fit/eval split or labeled negative queries.",
+   "anchors": [
+    {
+     "s": "s0031",
+     "quote": "Area: Neural reranking | Candidate: Router, metadata prefix, abstention | Result: Missing fit/eval split or labeled negative queries | Decision: Defer. Do not tune against evaluation data."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u28",
+   "tier": "must",
+   "type": "claim",
+   "text": "Publishing local agent-token reduction as a headline was deferred: only three local historical tasks.",
+   "anchors": [
+    {
+     "s": "s0032",
+     "quote": "Area: Marketing | Candidate: Publish local agent-token reduction as headline | Result: Only three local historical tasks | Decision: Defer claim. Keep outcome screen, expand curated suite first."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u29",
+   "tier": "must",
+   "type": "claim",
+   "text": "Candidate expected-file recall was 1.000, versus .875 for native discovery and .625 for previous context behavior.",
+   "anchors": [
+    {
+     "s": "s0041",
+     "quote": "Candidate expected-file recall is 1.000, versus .875 for native discovery and .625 for previous context behavior."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u30",
+   "tier": "must",
+   "type": "evidence",
+   "text": "Aggregate hits/proposed: native 7/18, previous context 5/13, candidate 8/16, in a Codex CLI screen of three ivygrep tasks.",
+   "anchors": [
+    {
+     "s": "s0040",
+     "quote": "Task: Aggregate | Expected: 8 | Native hits / proposed: 7 / 18 | Previous context: 5 / 13 | Candidate context: 8 / 16 | Candidate input delta vs native: 645,778 to 251,827, -61.0%"
+    },
+    {
+     "s": "s0034",
+     "quote": "Codex CLI 0.144.6 ran with user configuration and MCPs disabled, same default model, frozen historical trees, and an explicit no-modification instruction; every evaluation worktree remained clean."
+    },
+    {
+     "s": "s0100",
+     "quote": "Current real-agent screen has three ivygrep tasks."
+    }
+   ],
+   "supports": [
+    "u29"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u31",
+   "tier": "must",
+   "type": "claim",
+   "text": "Aggregate input went from 645,778 native to 251,827 candidate, -61.0%; per task -27.1% to -82.2%.",
+   "anchors": [
+    {
+     "s": "s0040",
+     "quote": "Task: Aggregate | Expected: 8 | Native hits / proposed: 7 / 18 | Previous context: 5 / 13 | Candidate context: 8 / 16 | Candidate input delta vs native: 645,778 to 251,827, -61.0%"
+    },
+    {
+     "s": "s0037",
+     "quote": "Task: Reduce indexing memory and defer neural work | Expected: 3 | Native hits / proposed: 2 / 4 | Previous context: 3 / 5 | Candidate context: 3 / 4 | Candidate input delta vs native: 298,276 to 119,948, -59.8%"
+    },
+    {
+     "s": "s0038",
+     "quote": "Task: Improve web result exploration | Expected: 2 | Native hits / proposed: 2 / 7 | Previous context: 0 / 5 | Candidate context: 2 / 7 | Candidate input delta vs native: 127,078 to 92,627, -27.1%"
+    },
+    {
+     "s": "s0039",
+     "quote": "Task: Speed filtered search and incremental indexing | Expected: 3 | Native hits / proposed: 3 / 7 | Previous context: 2 / 3 | Candidate context: 3 / 5 | Candidate input delta vs native: 220,424 to 39,252, -82.2%"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u32",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Input totals include cached/system context and are not a universal token-savings claim.",
+   "anchors": [
+    {
+     "s": "s0044",
+     "quote": "Input totals include cached/system context and are a paired agent-cost signal, not a universal token-savings claim."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u31"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u33",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Remaining evidence gaps: cross-project tasks, no-answer queries, mixed traffic traces, long-lived cache behavior, macOS and Windows watcher timing (latency measured on Linux), broader neural datasets.",
+   "anchors": [
+    {
+     "s": "s0099",
+     "quote": "Cross-project curated agent tasks."
+    },
+    {
+     "s": "s0101",
+     "quote": "Labeled irrelevant and no-answer queries for abstention and router-regret calibration."
+    },
+    {
+     "s": "s0102",
+     "quote": "Mixed indexing/search traffic traces for weighted admission and tail-latency fairness."
+    },
+    {
+     "s": "s0103",
+     "quote": "Long-lived multi-workspace cache memory and eviction behavior under churn."
+    },
+    {
+     "s": "s0104",
+     "quote": "Watcher timing on macOS and Windows."
+    },
+    {
+     "s": "s0105",
+     "quote": "Functional behavior remains covered cross-platform; latency was measured on Linux."
+    },
+    {
+     "s": "s0106",
+     "quote": "Broader neural datasets before any graph, reranker-depth, or embedding-input migration."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u16",
+    "u25",
+    "u27"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u34",
+   "tier": "must",
+   "type": "claim",
+   "text": "The composed kept stack passed ./test.sh.",
+   "anchors": [
+    {
+     "s": "s0111",
+     "quote": "The composed kept stack passed ./test.sh, including 644 library tests, integration and stress lanes, frontend checks/build, and 155 Python tests."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  }
+ ],
+ "writeoffs": [
+  {
+   "ids": [
+    "s0019",
+    "s0108",
+    "s0110",
+    "s0084",
+    "s0081"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0035",
+    "s0036",
+    "s0042",
+    "s0043"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0026"
+   ],
+   "reason": "detail: other discarded ANN profiles",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0046",
+    "s0047",
+    "s0063"
+   ],
+   "reason": "restates:u20",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0048",
+    "s0049",
+    "s0059",
+    "s0060"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0061",
+    "s0062"
+   ],
+   "reason": "detail: arm definitions",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0050",
+    "s0051",
+    "s0052",
+    "s0055"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0057"
+   ],
+   "reason": "restates:u02",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0058"
+   ],
+   "reason": "restates:u19",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0067",
+    "s0068"
+   ],
+   "reason": "restates:u22"
+  },
+  {
+   "ids": [
+    "s0070",
+    "s0071"
+   ],
+   "reason": "restates:u22"
+  },
+  {
+   "ids": [
+    "s0069",
+    "s0072",
+    "s0073"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0075"
+   ],
+   "reason": "restates:u22"
+  },
+  {
+   "ids": [
+    "s0077"
+   ],
+   "reason": "detail: test harness removal",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0082"
+   ],
+   "reason": "restates:u11"
+  },
+  {
+   "ids": [
+    "s0086"
+   ],
+   "reason": "restates:u13",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0088"
+   ],
+   "reason": "detail: regression fixture setup",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0089"
+   ],
+   "reason": "restates:u14",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0090",
+    "s0091"
+   ],
+   "reason": "restates:u15",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0092"
+   ],
+   "reason": "restates:u16"
+  },
+  {
+   "ids": [
+    "s0095"
+   ],
+   "reason": "restates:u25",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0097"
+   ],
+   "reason": "restates:u24",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0112"
+   ],
+   "reason": "detail: partial reruns after final fixes",
+   "checked": true
+  }
+ ],
+ "figures": [],
+ "conflicts": []
+}

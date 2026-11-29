@@ -1,0 +1,222 @@
+[
+ {
+  "key": "02bf3ecd5720",
+  "verdict": "SUPPORTED",
+  "why": "Quote lists the same models inside a web page."
+ },
+ {
+  "key": "2d6c66bf6955",
+  "verdict": "SUPPORTED",
+  "why": "Same wording as quote."
+ },
+ {
+  "key": "3f95267c907c",
+  "verdict": "SUPPORTED",
+  "why": "Quote states probability for every option without autoregressive generation."
+ },
+ {
+  "key": "c1f146686c39",
+  "verdict": "SUPPORTED",
+  "why": "Verbatim."
+ },
+ {
+  "key": "ce51cbd6ad16",
+  "verdict": "SUPPORTED",
+  "why": "Diagram and index.js quote give this flow and these methods."
+ },
+ {
+  "key": "e52fe5562fcb",
+  "verdict": "NEIGHBOR",
+  "why": "'Each owns its template, readout' lacks its antecedent; the families line is only in AROUND."
+ },
+ {
+  "key": "283b79fab3a2",
+  "verdict": "SUPPORTED",
+  "why": "Quotes name families and say each owns these."
+ },
+ {
+  "key": "2eeb2c07b855",
+  "verdict": "SUPPORTED",
+  "why": "Quotes cover pipeline, plugins, dispatches, no kernel code, WGSL compiled into the crate."
+ },
+ {
+  "key": "0f1f0955739c",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives prefix, JSON header, tokenizer, aligned tensors."
+ },
+ {
+  "key": "5458e75a589f",
+  "verdict": "SUPPORTED",
+  "why": "Quote says offsets allow splitting while streaming; no unneeded bytes held."
+ },
+ {
+  "key": "b017b3adff00",
+  "verdict": "SUPPORTED",
+  "why": "Quote: int8, one f32 scale per 32 weights of a row."
+ },
+ {
+  "key": "48ebdb28ff58",
+  "verdict": "SUPPORTED",
+  "why": "Quote: unquantized, two bytes per value; compressed."
+ },
+ {
+  "key": "62f8fdeae605",
+  "verdict": "SUPPORTED",
+  "why": "Quote matches; gates abbreviates gate projections."
+ },
+ {
+  "key": "6fbf8d6b1893",
+  "verdict": "SUPPORTED",
+  "why": "Quote: load of laya downloads Q8 pack pinned to one commit."
+ },
+ {
+  "key": "5e181d01edec",
+  "verdict": "SUPPORTED",
+  "why": "Quote states BF16 default and q8/f32 options."
+ },
+ {
+  "key": "d7c3bbc00724",
+  "verdict": "SUPPORTED",
+  "why": "Quote: precision is part of each browser cache key."
+ },
+ {
+  "key": "6f29ba952b00",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives six 16 MB ranges, 38 vs about 24 MB/s."
+ },
+ {
+  "key": "1b3b7c044dcc",
+  "verdict": "SUPPORTED",
+  "why": "Quote: reload reads pack from disk in under a second."
+ },
+ {
+  "key": "80f391a67e87",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give command, both adapter forms, LoRA, and aliases."
+ },
+ {
+  "key": "cae401b6a3e2",
+  "verdict": "SUPPORTED",
+  "why": "Both quotes say this."
+ },
+ {
+  "key": "b7b9610d41c9",
+  "verdict": "SUPPORTED",
+  "why": "Quote states direct-options default for plain decoders."
+ },
+ {
+  "key": "180e90435850",
+  "verdict": "SUPPORTED",
+  "why": "Quote says explicit choice must agree with detected architecture and files."
+ },
+ {
+  "key": "3b60a7b5500e",
+  "verdict": "SUPPORTED",
+  "why": "Quote lists the same failures."
+ },
+ {
+  "key": "fed9d0375f51",
+  "verdict": "SUPPORTED",
+  "why": "Both quotes say this with the condition kept."
+ },
+ {
+  "key": "0467e0582804",
+  "verdict": "SUPPORTED",
+  "why": "Quotes: no adapter; label logits for up to 16 choices A through P."
+ },
+ {
+  "key": "4a98606a0b10",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives WebGPU request, CPU fallback, and info.gpuUnavailable."
+ },
+ {
+  "key": "85582a171186",
+  "verdict": "SUPPORTED",
+  "why": "Quote: each optional feature has a path without it; gpuBaseline forces them."
+ },
+ {
+  "key": "6133e948c2e8",
+  "verdict": "SUPPORTED",
+  "why": "Quote says this directly."
+ },
+ {
+  "key": "14c98b055512",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give GPU gathers, seven projections, CPU validation, and cpu control."
+ },
+ {
+  "key": "2c9bd0c22c20",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give limit, f16 storage, 1.6-1.75x, and 3e-4 rounding."
+ },
+ {
+  "key": "62d577803874",
+  "verdict": "SUPPORTED",
+  "why": "Quotes: bounded scratch and deadline; unsupported, slower, invalid keep baseline."
+ },
+ {
+  "key": "f43b0283dcaa",
+  "verdict": "SUPPORTED",
+  "why": "Quote says overrides bypass automatic selection."
+ },
+ {
+  "key": "e322658b3ca6",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give Gated DeltaNet, four lanes, and 3-5x."
+ },
+ {
+  "key": "c1d158f23174",
+  "verdict": "SUPPORTED",
+  "why": "Quote: over 256 tokens goes out as several buffers to avoid freezing."
+ },
+ {
+  "key": "6454f8f5c8ff",
+  "verdict": "NEIGHBOR",
+  "why": "Quotes do not say CPU; the WebAssembly label and CPU mention are only in AROUND."
+ },
+ {
+  "key": "bff8a59ac253",
+  "verdict": "SUPPORTED",
+  "why": "Quote: profile(true) adds milliseconds per kernel."
+ },
+ {
+  "key": "0a7900156e73",
+  "verdict": "SUPPORTED",
+  "why": "Quotes: state runs once; questions share it."
+ },
+ {
+  "key": "c76ee8e3c42b",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give 4 states, 32 to 1024 tokens, repeats and extensions."
+ },
+ {
+  "key": "712087daa466",
+  "verdict": "SUPPORTED",
+  "why": "Quote says both are exact."
+ },
+ {
+  "key": "8360a170b2d6",
+  "verdict": "SUPPORTED",
+  "why": "Same numbers as quote."
+ },
+ {
+  "key": "51e5abbc035f",
+  "verdict": "SUPPORTED",
+  "why": "Encoder cannot cache; other reuse is Kev and SemIf; batch is both."
+ },
+ {
+  "key": "4df8a5c25bfe",
+  "verdict": "SUPPORTED",
+  "why": "Quotes state PyTorch reference, exact ids, tolerance."
+ },
+ {
+  "key": "c618940f43c0",
+  "verdict": "SUPPORTED",
+  "why": "Quote: f32 Laya within 5e-5 on every logit."
+ },
+ {
+  "key": "4e1c2fa4c4cc",
+  "verdict": "SUPPORTED",
+  "why": "Quote says the same."
+ }
+]
