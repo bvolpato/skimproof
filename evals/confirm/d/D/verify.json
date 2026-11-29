@@ -1,0 +1,222 @@
+[
+ {
+  "key": "02bf3ecd5720",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "2d6c66bf6955",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "3f95267c907c",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "8e9bf8be3767",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "0e51d8c3d3a2",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "35fd3f74d5e6",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "283b79fab3a2",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "626798f5acce",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "0f1f0955739c",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "7d3c1ac4d14b",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "b017b3adff00",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "e9b426587d97",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "efedc3304b32",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "6fbf8d6b1893",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "5e181d01edec",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "5d78998ed758",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "a5ab16f73021",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "216d8497177b",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "de2055e8a4d6",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "cae401b6a3e2",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "7fa7d175e0bf",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "d12dd22be195",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "3b60a7b5500e",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "ac8dcadc0204",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "3081208d08d7",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "4a98606a0b10",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "27b865f1e8b0",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "31906b20e2c3",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "e5506620d12c",
+  "verdict": "SCOPE",
+  "why": "\"after CPU validation, else CPU\" drops relaxed-coordinator, CPU tile 0, range, memory conditions that trigger the fallback."
+ },
+ {
+  "key": "4b966345f373",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "31130557caf2",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "c58b8ad6a2fb",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "c1d158f23174",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "97e7e23dfd2b",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "bff8a59ac253",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "0087cd99eee3",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "a771584f99c6",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "46f895e4ee7b",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "f4564e940626",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "94f50a821eb9",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "4df8a5c25bfe",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "1d17130a8ccc",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "af6ed8db8ec3",
+  "verdict": "SUPPORTED",
+  "why": "Each part follows from the quotes."
+ },
+ {
+  "key": "0c24110061d2",
+  "verdict": "SUPPORTED",
+  "why": "Quotes state GPU gathers, seven optional projections, CPU validation, and CPU fallback on the listed conditions."
+ }
+]

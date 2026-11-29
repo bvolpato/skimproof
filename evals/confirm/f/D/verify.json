@@ -1,0 +1,207 @@
+[
+ {
+  "key": "4a3415266c75",
+  "verdict": "SUPPORTED",
+  "why": "Restates the key-insight quote with the same exclusions."
+ },
+ {
+  "key": "edeb5504f610",
+  "verdict": "SUPPORTED",
+  "why": "Quotes give query rewrite before retrieval, +4.0 pp lift, grounding FAIL, and HOLD."
+ },
+ {
+  "key": "4d3dbff1102f",
+  "verdict": "SUPPORTED",
+  "why": "Only the query changes; the pinned list matches."
+ },
+ {
+  "key": "27980dbdde5a",
+  "verdict": "SUPPORTED",
+  "why": "Unit is conversation ID; never randomize individual turns."
+ },
+ {
+  "key": "262fcdf8f895",
+  "verdict": "SUPPORTED",
+  "why": "Same hash key, first-touch persistence, and 10% to 50% ramp."
+ },
+ {
+  "key": "f8a4e071de75",
+  "verdict": "SUPPORTED",
+  "why": "Image shows 3 logged units from 4 requests and the qry-021 retry in control."
+ },
+ {
+  "key": "c45f8c600250",
+  "verdict": "SUPPORTED",
+  "why": "Matches the primary metric row."
+ },
+ {
+  "key": "211d31cae4d8",
+  "verdict": "SUPPORTED",
+  "why": "Matches all three ship-bar conditions."
+ },
+ {
+  "key": "bdc0acc01cd9",
+  "verdict": "SUPPORTED",
+  "why": "Every guardrail limit matches the table rows."
+ },
+ {
+  "key": "e71d0bb424c0",
+  "verdict": "SUPPORTED",
+  "why": "Same four stages in order, with write tools disabled in shadow."
+ },
+ {
+  "key": "1ca19b2217e5",
+  "verdict": "SUPPORTED",
+  "why": "Quote names both interference channels."
+ },
+ {
+  "key": "f5b0d41f61a3",
+  "verdict": "SUPPORTED",
+  "why": "Formula and 2.9x variance example match."
+ },
+ {
+  "key": "7550e1c62448",
+  "verdict": "SUPPORTED",
+  "why": "Quote gives the bias and separate tracking as the remedy."
+ },
+ {
+  "key": "327034ff2627",
+  "verdict": "SUPPORTED",
+  "why": "Matches ITT rule and fabricated lift."
+ },
+ {
+  "key": "86e8a4b76d64",
+  "verdict": "SUPPORTED",
+  "why": "Score after the full window; an 8-minute session is pending."
+ },
+ {
+  "key": "a487e6e830ba",
+  "verdict": "SUPPORTED",
+  "why": "Flowchart reaches Resolved = 1 only by that path."
+ },
+ {
+  "key": "7458f8308ca6",
+  "verdict": "SUPPORTED",
+  "why": "Rates, relative lift, SE, and CI all match."
+ },
+ {
+  "key": "b0b87f0b0c0c",
+  "verdict": "SUPPORTED",
+  "why": "4x rows falsely halve SE, 1.55 to 0.77 pp."
+ },
+ {
+  "key": "605ba3021019",
+  "verdict": "SUPPORTED",
+  "why": "Both rules quoted; the cluster-robust SE option is left-out detail."
+ },
+ {
+  "key": "36d110860dee",
+  "verdict": "SUPPORTED",
+  "why": "Two methods print these sizes under the same stated conditions; MDE rule matches."
+ },
+ {
+  "key": "c2e0f868014b",
+  "verdict": "SUPPORTED",
+  "why": "SRM-first order, counts, chi-square, and halt match."
+ },
+ {
+  "key": "c236fd01ba7a",
+  "verdict": "SUPPORTED",
+  "why": "Quotes state both designs and their properties."
+ },
+ {
+  "key": "ae8695ea56ce",
+  "verdict": "SUPPORTED",
+  "why": "Bonferroni advice quoted; the follow-up-hypotheses option is left-out detail."
+ },
+ {
+  "key": "78449f365c93",
+  "verdict": "SUPPORTED",
+  "why": "Image shows look 5 z=2.39, look 20 z=0.90, and all four rates."
+ },
+ {
+  "key": "4cee599799cd",
+  "verdict": "SUPPORTED",
+  "why": "Covariate frozen before assignment; variance shrinks by rho squared."
+ },
+ {
+  "key": "df8e56a212b3",
+  "verdict": "SCOPE",
+  "why": "Quote limits the bias to post-assignment variables plugged into CUPED; sentence drops that condition."
+ },
+ {
+  "key": "e8d4fb5b923f",
+  "verdict": "SUPPORTED",
+  "why": "Sample size, rho, 22.1% variance cut, and half-widths match."
+ },
+ {
+  "key": "02d387b6239d",
+  "verdict": "SUPPORTED",
+  "why": "Image shows both estimates and intervals, with CUPED narrower."
+ },
+ {
+  "key": "d826ab237cfb",
+  "verdict": "SUPPORTED",
+  "why": "Average 77%, setup, tradeoffs, and the unless clause match."
+ },
+ {
+  "key": "0bc62567efa6",
+  "verdict": "SUPPORTED",
+  "why": "Pairing reduces difference variance; the offline limit is verbatim."
+ },
+ {
+  "key": "02c073a3751b",
+  "verdict": "SUPPORTED",
+  "why": "Timing and roles match the two rows and the triage quote."
+ },
+ {
+  "key": "60b80196dd94",
+  "verdict": "SUPPORTED",
+  "why": "All four judge controls appear in the quote."
+ },
+ {
+  "key": "211889c8992d",
+  "verdict": "SUPPORTED",
+  "why": "Agreement, kappa, CI, missed 80% bar, and recalibration match."
+ },
+ {
+  "key": "49e0c05d96c2",
+  "verdict": "SUPPORTED",
+  "why": "Image shows those gates PASS and grounding crossing the +0.50 pp harm limit."
+ },
+ {
+  "key": "3e228cd57665",
+  "verdict": "SUPPORTED",
+  "why": "All three values match and their checks PASS."
+ },
+ {
+  "key": "103e70d23c5f",
+  "verdict": "SUPPORTED",
+  "why": "Counts, difference, interval, and the +0.50 conclusion match."
+ },
+ {
+  "key": "56ee2ea10764",
+  "verdict": "SUPPORTED",
+  "why": "Restates the quote."
+ },
+ {
+  "key": "8841c1435308",
+  "verdict": "SUPPORTED",
+  "why": "Concurrent control and halt on a shared SLO ceiling breach match."
+ },
+ {
+  "key": "4699fc0c8091",
+  "verdict": "SUPPORTED",
+  "why": "None or NaN cost or safety telemetry pauses exposure."
+ },
+ {
+  "key": "c653e72bd567",
+  "verdict": "SUPPORTED",
+  "why": "Same client definition across arms for all three metrics."
+ },
+ {
+  "key": "e812c98b62f9",
+  "verdict": "SUPPORTED",
+  "why": "Quote says post-assignment variables in CUPED bias the causal effect; the sentence is a fair paraphrase."
+ }
+]

@@ -1,0 +1,1238 @@
+{
+ "title": "How kevala works",
+ "reader": "A senior software engineer who reads only the brief and must understand the document and act on it correctly.",
+ "budget_words": 513,
+ "units": [
+  {
+   "id": "u01",
+   "tier": "must",
+   "type": "claim",
+   "text": "kevala runs System 1 decision models (Laya, Kev, H2O-Lightning, Clef-flash, SemIf, and Gemma 4) inside a web page.",
+   "anchors": [
+    {
+     "s": "s0002",
+     "quote": "kevala runs System 1 decision models (Laya, Kev, H2O-Lightning, Clef-flash, SemIf, and Gemma 4) inside a web page."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u02",
+   "tier": "must",
+   "type": "claim",
+   "text": "A kevala request is a state plus typed questions (noul, choice, score), and the answer is a probability for every option without autoregressive text generation.",
+   "anchors": [
+    {
+     "s": "s0003",
+     "quote": "A request is a state plus typed questions (noul, choice, score), and the answer is a probability for every option without autoregressive text generation."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u03",
+   "tier": "must",
+   "type": "claim",
+   "text": "Nothing leaves the tab that runs kevala.",
+   "anchors": [
+    {
+     "s": "s0004",
+     "quote": "Nothing leaves the tab."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u04",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "The page calls index.js, which posts messages to an engine worker; the engine worker drives a WebAssembly (Rust) coordinator, a WebGPU trunk, and WebAssembly CPU shard workers.",
+   "anchors": [
+    {
+     "s": "s0005",
+     "quote": " page ──► index.js ──postMessage──► engine worker ──► coordinator (WebAssembly, Rust)\n                                        │                tokenizer · request template · readout · response\n                                        │\n                                        ├──► WebGPU trunk and embedding row gathers (WGSL kernels)\n                                        └──► WebAssembly shard workers (tensor parallel, CPU)"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u05",
+   "tier": "should",
+   "type": "definition",
+   "text": "index.js is the public API: Kevala.load, decide, decideMany, dispose.",
+   "anchors": [
+    {
+     "s": "s0028",
+     "quote": "index.js: the public API (Kevala.load, decide, decideMany, dispose)."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u06",
+   "tier": "must",
+   "type": "claim",
+   "text": "The zero-dependency Rust core compiles for native targets and wasm32-unknown-unknown and holds everything that has to be exact; the coordinator covers tokenizer, request template, readout and response, and json.rs covers JSON.",
+   "anchors": [
+    {
+     "s": "s0007",
+     "quote": "Rust core (crates/kevala, zero dependencies)."
+    },
+    {
+     "s": "s0008",
+     "quote": "Everything that has to be exact lives here, and it compiles for native targets and wasm32-unknown-unknown alike:"
+    },
+    {
+     "s": "s0009",
+     "quote": "json.rs: JSON parsing plus a byte-exact Python json.dumps, because Laya serializes states with it."
+    },
+    {
+     "s": "s0010",
+     "quote": "unicode.rs, tokenizer.rs: Hugging Face compatible BPE (NFC normalizer, added tokens, GPT-2 and Qwen2 pre-tokenizer regexes as hand-written scanners, and Gemma's space-split variant with byte fallback)."
+    },
+    {
+     "s": "s0005",
+     "quote": " page ──► index.js ──postMessage──► engine worker ──► coordinator (WebAssembly, Rust)\n                                        │                tokenizer · request template · readout · response\n                                        │\n                                        ├──► WebGPU trunk and embedding row gathers (WGSL kernels)\n                                        └──► WebAssembly shard workers (tensor parallel, CPU)"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u07",
+   "tier": "should",
+   "type": "claim",
+   "text": "Each model family in the Rust core owns its template, backbone, readout, and checkpoint converter.",
+   "anchors": [
+    {
+     "s": "s0014",
+     "quote": "Families, one directory each: laya/ (the engine, model.rs for the encoder and its tensor-parallel shards, sequence.rs for the request template), kev/ (Kev, H2O-Lightning, and SemIf), clef/ (Cloudflare's joint decision head), and gemma4/."
+    },
+    {
+     "s": "s0015",
+     "quote": "Each owns its template, backbone, readout, and checkpoint converter (convert.rs)."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u08",
+   "tier": "should",
+   "type": "claim",
+   "text": "The JavaScript browser runtime holds the family-agnostic pipeline (engine-worker.js), the architecture plugins, and the WebGPU trunks with bind groups and dispatches.",
+   "anchors": [
+    {
+     "s": "s0027",
+     "quote": "Browser runtime (js/src, plain ES modules, no dependencies)."
+    },
+    {
+     "s": "s0029",
+     "quote": "engine-worker.js: family-agnostic pipeline."
+    },
+    {
+     "s": "s0031",
+     "quote": "archs/*.js: architecture plugins."
+    },
+    {
+     "s": "s0033",
+     "quote": "gpu-laya.js, gpu-kev.js, gpu-gemma4.js: the WebGPU trunks: buffers, pipelines built from the binary's kernels, bind groups and dispatches. gpu.js holds what they share (the device, weight upload, the matmul with its split-K reduce, profiling), and gpu-tuning.js and gpu-recur-tuning.js pick kernel variants at load time."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u09",
+   "tier": "should",
+   "type": "caveat",
+   "text": "No kernel code lives in the WebGPU trunk JavaScript files.",
+   "anchors": [
+    {
+     "s": "s0033",
+     "quote": "gpu-laya.js, gpu-kev.js, gpu-gemma4.js: the WebGPU trunks: buffers, pipelines built from the binary's kernels, bind groups and dispatches. gpu.js holds what they share (the device, weight upload, the matmul with its split-K reduce, profiling), and gpu-tuning.js and gpu-recur-tuning.js pick kernel variants at load time."
+    },
+    {
+     "s": "s0034",
+     "quote": "No kernel code lives here."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u08"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u10",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "The WGSL kernels are compiled into the Rust crate, and the WebAssembly binary hands the specialized WGSL to the browser runtime.",
+   "anchors": [
+    {
+     "s": "s0019",
+     "quote": "WebGPU only runs WGSL, so the kernels are WGSL sources compiled into the crate; gpu.rs specializes them (f16 tiles, rows and column groups per workgroup, subgroup use, optionally the matrix shape) and the WebAssembly binary hands the result to the browser runtime (kevala_wgsl). kevala wgsl <kernel> prints one from the command line."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u11",
+   "tier": "must",
+   "type": "definition",
+   "text": "A .kevala file (one for each model) has a 16-byte prefix, a JSON header, a tokenizer blob, and tensors that are 64-byte aligned.",
+   "anchors": [
+    {
+     "s": "s0038",
+     "quote": "One file per model: a 16-byte prefix (KVLA, format version, header length), a JSON header with the model provenance, the family config and a tensor table, the tokenizer blob, then tensors, each 64-byte aligned so a loader can hand them to WebAssembly or WebGPU without reshuffling."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u12",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Because tensor offsets are in the header, a pack can be split while it streams, so no worker ever holds bytes it does not keep.",
+   "anchors": [
+    {
+     "s": "s0043",
+     "quote": "Because every tensor's offset is in the header, a pack can be split while it streams: the runtime computes layouts (lists of byte-range copies) for the coordinator, for a GPU trunk, or for each tensor-parallel shard, and applies them to the stream so no worker ever holds bytes it does not keep."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u13",
+   "tier": "should",
+   "type": "definition",
+   "text": "Q8 uses int8 weights with one f32 scale per 32 weights of a row.",
+   "anchors": [
+    {
+     "s": "s0040",
+     "quote": "Q8 uses int8 row-major weights with one f32 scale per 32 weights of a row (symmetric absmax)."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u14",
+   "tier": "should",
+   "type": "definition",
+   "text": "BF16 stores matrix weights unquantized in two bytes per value.",
+   "anchors": [
+    {
+     "s": "s0041",
+     "quote": "BF16 stores matrix weights unquantized in two bytes per value."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u15",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Norms, biases, small gate projections, and decision heads stay f32.",
+   "anchors": [
+    {
+     "s": "s0042",
+     "quote": "Norms, biases, small gate projections, and decision heads stay f32."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u13",
+    "u14"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u16",
+   "tier": "must",
+   "type": "claim",
+   "text": "Loading model \"laya\" downloads the model's Q8 pack pinned to one commit, and stores it.",
+   "anchors": [
+    {
+     "s": "s0045",
+     "quote": "Kevala.load({ model: \"laya\" }) downloads the model's Q8 pack from bvolpato/kevala-packs, pinned to one commit, stores it in the Origin Private File System and loads it."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u17",
+   "tier": "must",
+   "type": "claim",
+   "text": "The refreshed Kev models, H2O-Lightning, and Clef-flash default to BF16; precision \"q8\" opts into smaller quantized weights and \"f32\" requests f32 matrix weights.",
+   "anchors": [
+    {
+     "s": "s0049",
+     "quote": "The refreshed Kev models, H2O-Lightning, and Clef-flash default to BF16. precision: \"q8\" opts into smaller quantized weights; precision: \"f32\" requests f32 matrix weights through the API and native converter."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u18",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Precision is part of each browser cache key.",
+   "anchors": [
+    {
+     "s": "s0050",
+     "quote": "Precision is part of each browser cache key."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u17"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u19",
+   "tier": "should",
+   "type": "evidence",
+   "text": "Packs and checkpoints download as six 16 MB ranges at a time: a single stream from the Hugging Face CDN ran at about 24 MB/s where parallel ranges reached 38 MB/s on the same connection.",
+   "anchors": [
+    {
+     "s": "s0077",
+     "quote": "Packs and checkpoints download as six 16 MB byte ranges at a time, handed on in order: a single stream from Hugging Face's CDN ran at about 24 MB/s where parallel ranges reached 38 MB/s on the same connection."
+    }
+   ],
+   "supports": [
+    "u16"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u20",
+   "tier": "should",
+   "type": "claim",
+   "text": "Only the converted pack is stored; switching backend or reloading the page reads it back from disk in under a second.",
+   "anchors": [
+    {
+     "s": "s0078",
+     "quote": "Only the converted pack is stored, so switching backend or reloading the page reads it back from disk in under a second."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u21",
+   "tier": "must",
+   "type": "action",
+   "text": "The preferred native conversion command is kevala convert <checkpoint-dir> -o out.kevala.",
+   "anchors": [
+    {
+     "s": "s0056",
+     "quote": "The preferred native command is:"
+    },
+    {
+     "s": "s0057",
+     "quote": "kevala convert <checkpoint-dir> -o out.kevala"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u22",
+   "tier": "should",
+   "type": "action",
+   "text": "An adapter directory can be supplied with --base or with --adapter.",
+   "anchors": [
+    {
+     "s": "s0064",
+     "quote": "An adapter directory can be supplied in either form:"
+    },
+    {
+     "s": "s0065",
+     "quote": "kevala convert adapter-dir --base base-dir -o out.kevala\nkevala convert base-dir --adapter adapter-dir -o out.kevala"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u21"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u23",
+   "tier": "should",
+   "type": "claim",
+   "text": "convert-kev, convert-semif, and convert-gemma are compatibility aliases for the same common path.",
+   "anchors": [
+    {
+     "s": "s0070",
+     "quote": "convert-kev, convert-semif, and convert-gemma are compatibility aliases for the same common path."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u21"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u24",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "The converter selects the architecture from config.json and does not infer a family from a repository name or a parameter count.",
+   "anchors": [
+    {
+     "s": "s0058",
+     "quote": "The converter reads config.json and selects the architecture from its model identifiers, including nested text configuration where present."
+    },
+    {
+     "s": "s0059",
+     "quote": "It does not infer a family from a repository name or a parameter count."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u25",
+   "tier": "should",
+   "type": "claim",
+   "text": "A plain Qwen3.5 or Gemma 4 text decoder defaults to the direct-options readout.",
+   "anchors": [
+    {
+     "s": "s0060",
+     "quote": "A plain Qwen3.5 or Gemma 4 text decoder defaults to the direct-options readout."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u26",
+   "tier": "must",
+   "type": "caveat",
+   "text": "An explicit --readout must agree with the detected architecture and the files supplied.",
+   "anchors": [
+    {
+     "s": "s0061",
+     "quote": "A complete Qwen3.5 LoRA adapter with its pointer head uses pointer, H2O-Lightning uses h2o-lightning, and a Laya encoder checkpoint uses encoder-head. --readout is optional, but an explicit choice must agree with the detected architecture and the files supplied."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u25"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u27",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Unknown or conflicting architecture identifiers, prequantized or MoE checkpoints, incomplete adapters, and incompatible readouts fail with an error.",
+   "anchors": [
+    {
+     "s": "s0067",
+     "quote": "Unknown or conflicting architecture identifiers, prequantized or MoE checkpoints, incomplete adapters, and incompatible readouts fail with an error."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u21"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u28",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Laya and Kev-0.8B can convert their pinned checkpoints in the browser; larger outputs need native conversion while they exceed the browser WebAssembly allocation limit.",
+   "anchors": [
+    {
+     "s": "s0051",
+     "quote": "Laya and Kev-0.8B can convert their pinned checkpoints in the browser."
+    },
+    {
+     "s": "s0052",
+     "quote": "Larger outputs need native conversion while they exceed the browser's WebAssembly allocation limit."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u21"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u29",
+   "tier": "should",
+   "type": "claim",
+   "text": "SemIf uses no adapter and reads label logits; its prompt labels up to 16 choices.",
+   "anchors": [
+    {
+     "s": "s0016",
+     "quote": "SemIf shares Qwen3.5's decoder with Kev, but reads direct option label logits from frozen instruction weights instead of using Kev's LoRA adapter and pointer head."
+    },
+    {
+     "s": "s0074",
+     "quote": "SemIf uses the same Qwen3.5 decoder without an adapter or additional training step."
+    },
+    {
+     "s": "s0075",
+     "quote": "Its pinned direct-options-v1 prompt labels up to 16 choices A through P; kevala reads those final label logits and preserves the selected rows in f32."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u30",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "With backend \"auto\", the engine asks for a WebGPU device and falls back to the CPU when there is none, keeping the reason in info.gpuUnavailable.",
+   "anchors": [
+    {
+     "s": "s0081",
+     "quote": "With backend: \"auto\", the engine asks for a WebGPU device with the optional features the adapter offers (shader-f16, subgroups, timestamp-query) and its larger limits, and falls back to the CPU when there is none, keeping the reason in info.gpuUnavailable."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u31",
+   "tier": "should",
+   "type": "claim",
+   "text": "Each optional GPU feature has a kernel path without it; gpuBaseline: true forces those paths for testing.",
+   "anchors": [
+    {
+     "s": "s0081",
+     "quote": "With backend: \"auto\", the engine asks for a WebGPU device with the optional features the adapter offers (shader-f16, subgroups, timestamp-query) and its larger limits, and falls back to the CPU when there is none, keeping the reason in info.gpuUnavailable."
+    },
+    {
+     "s": "s0082",
+     "quote": "Each optional feature has a kernel path without it, and those paths fit the default limits every WebGPU device has; gpuBaseline: true forces them for testing (parity.html#auto&pack=local&baseline=1)."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u32",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "On WebGPU, the coordinator embeds tokens and runs the family head; the GPU runs every transformer layer.",
+   "anchors": [
+    {
+     "s": "s0085",
+     "quote": "WebGPU."
+    },
+    {
+     "s": "s0086",
+     "quote": "The coordinator embeds tokens and runs the family's head; the GPU runs every transformer layer and returns only the rows the head reads."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u33",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Clef gathers input embeddings directly into the decoder GPU buffer; embedding row gathers run on WebGPU.",
+   "anchors": [
+    {
+     "s": "s0104",
+     "quote": "Clef gathers input embeddings directly into the decoder's GPU buffer, including ordered rows from multiple table shards."
+    },
+    {
+     "s": "s0005",
+     "quote": " page ──► index.js ──postMessage──► engine worker ──► coordinator (WebAssembly, Rust)\n                                        │                tokenizer · request template · readout · response\n                                        │\n                                        ├──► WebGPU trunk and embedding row gathers (WGSL kernels)\n                                        └──► WebAssembly shard workers (tensor parallel, CPU)"
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u32"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u34",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Clef's joint head can run its seven large F32 projections on WebGPU; by default every projection is validated against the CPU; it requires the relaxed coordinator and CPU tile 0, checks operand ranges and memory budgets, and falls back to the CPU when those conditions fail.",
+   "anchors": [
+    {
+     "s": "s0106",
+     "quote": "The joint head can run its seven large F32 projections on WebGPU; normalization, attention, and the final readout remain in WebAssembly."
+    },
+    {
+     "s": "s0107",
+     "quote": "The default clefHead: \"auto\" validates every projection against the CPU during the first eligible request, normally model-load warmup."
+    },
+    {
+     "s": "s0108",
+     "quote": "It requires the relaxed coordinator and CPU tile 0, checks operand ranges and memory budgets, and falls back to the CPU when those conditions fail."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u32"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u36",
+   "tier": "should",
+   "type": "claim",
+   "text": "Workgroup memory traffic limits the int8 matmul kernel, which stores weights in workgroup memory as f16 when the GPU has shader-f16; halving the traffic made every shape 1.6-1.75x faster with rounding of about 3e-4 relative.",
+   "anchors": [
+    {
+     "s": "s0088",
+     "quote": "int8-weight matmul: weights are widened in workgroup memory, XOR-swizzled to avoid bank conflicts, and stored there as f16 when the GPU has shader-f16 (products and sums stay f32)."
+    },
+    {
+     "s": "s0089",
+     "quote": "Workgroup memory traffic is what limits this kernel, and halving it made every shape 1.6-1.75x faster, with rounding (about 3e-4 relative) far below the int8 weights' own error."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u37",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "Qwen projection kernel calibration has bounded scratch and a deadline; unsupported, slower, or invalid candidates keep the baseline.",
+   "anchors": [
+    {
+     "s": "s0092",
+     "quote": "Qwen projection selection is calibrated separately for Q8, BF16, and F32 loaded weights."
+    },
+    {
+     "s": "s0095",
+     "quote": "Calibration has bounded scratch and a deadline."
+    },
+    {
+     "s": "s0096",
+     "quote": "Completed checks survive budget exhaustion; unsupported, slower, or invalid candidates keep the baseline."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u38",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Explicit gpuKernel overrides bypass automatic selection.",
+   "anchors": [
+    {
+     "s": "s0097",
+     "quote": "Explicit gpuKernel overrides bypass automatic selection."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u37"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u40",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "A pass over more than 256 tokens goes out as a few command buffers so a big batch does not freeze the page rendering.",
+   "anchors": [
+    {
+     "s": "s0118",
+     "quote": "A pass over more than 256 tokens goes out as a few command buffers, waiting for the queue between them, so a big batch does not freeze the page's rendering while the GPU works."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u41",
+   "tier": "should",
+   "type": "claim",
+   "text": "Laya's layers can be split across N CPU shard workers; this works without SharedArrayBuffer, so it needs no cross-origin isolation.",
+   "anchors": [
+    {
+     "s": "s0121",
+     "quote": "One instance runs the whole model, or (Laya) the layers split across N shard workers: each shard holds a contiguous range of attention heads and MLP columns, turns the replicated residual stream into a partial update, and the partial updates sum to the full layer update (two exchanges per layer)."
+    },
+    {
+     "s": "s0122",
+     "quote": "This works without SharedArrayBuffer, so it needs no cross-origin isolation."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u43",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "In Kev and SemIf, questions in a request share the state, which runs once.",
+   "anchors": [
+    {
+     "s": "s0127",
+     "quote": "Within a request (Kev and SemIf)."
+    },
+    {
+     "s": "s0128",
+     "quote": "Questions share the state: it runs once, and every question branch starts from its carry."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u44",
+   "tier": "must",
+   "type": "mechanism",
+   "text": "For Kev and SemIf, the carries of the 4 most recent states of 32 to 1024 tokens stay resident across requests.",
+   "anchors": [
+    {
+     "s": "s0130",
+     "quote": "Across requests (Kev and SemIf)."
+    },
+    {
+     "s": "s0131",
+     "quote": "The carries of the 4 most recent states of 32 to 1024 tokens stay resident (in GPU buffers on WebGPU, in memory on the CPU)."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u45",
+   "tier": "must",
+   "type": "claim",
+   "text": "A repeated state skips its pass, and a state that extends a cached one runs only its new tokens.",
+   "anchors": [
+    {
+     "s": "s0132",
+     "quote": "A repeated state skips its pass."
+    },
+    {
+     "s": "s0133",
+     "quote": "A state that extends a cached one (a growing conversation, a log with new lines, a document with a new paragraph) runs only its new tokens, continuing the cached carry."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u44"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u46",
+   "tier": "should",
+   "type": "evidence",
+   "text": "Both cache reuses are exact: the tests check them against a run from scratch.",
+   "anchors": [
+    {
+     "s": "s0134",
+     "quote": "Both are exact: the tests check them against a run from scratch (crates/kevala/tests/kev_model.rs on a synthetic pack, kev_cache.rs on the real one, and dev/cache-test.html in the browser)."
+    }
+   ],
+   "supports": [
+    "u45"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u47",
+   "tier": "should",
+   "type": "evidence",
+   "text": "On WebGPU a repeated 512-token state answers in 28 ms instead of 334 ms.",
+   "anchors": [
+    {
+     "s": "s0135",
+     "quote": "On WebGPU a repeated 512-token state answers in 28 ms instead of 334 ms."
+    }
+   ],
+   "supports": [
+    "u45"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u48",
+   "tier": "must",
+   "type": "caveat",
+   "text": "A bidirectional encoder like Laya cannot have a KV cache, because nothing computed for one question is valid for another; batching applies to it too.",
+   "anchors": [
+    {
+     "s": "s0125",
+     "quote": "A causal decoder like Kev or SemIf has a KV cache; a bidirectional encoder like Laya cannot, because every token attends to every other token, question tokens included, so nothing computed for one question's sequence is valid for another's."
+    },
+    {
+     "s": "s0137",
+     "quote": "Within a batch (both)."
+    },
+    {
+     "s": "s0138",
+     "quote": "Concurrent requests are packed into one forward pass, and decideMany packs many states explicitly."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u43"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u49",
+   "tier": "must",
+   "type": "claim",
+   "text": "Parity is checked against upstream PyTorch code, comparing token ids exactly and probabilities within a tolerance.",
+   "anchors": [
+    {
+     "s": "s0140",
+     "quote": "Parity is checked against the upstream PyTorch code, not against another port:"
+    },
+    {
+     "s": "s0143",
+     "quote": "kevala parity / kevala parity-kev (native) and parity.html / parity-kev.html (browser) compare token ids exactly and probabilities within a tolerance."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u50",
+   "tier": "should",
+   "type": "evidence",
+   "text": "With f32 weights the Laya port matches PyTorch to within 5e-5 on every logit.",
+   "anchors": [
+    {
+     "s": "s0144",
+     "quote": "With f32 weights the Laya port matches PyTorch to within 5e-5 on every logit."
+    }
+   ],
+   "supports": [
+    "u49"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u51",
+   "tier": "must",
+   "type": "evidence",
+   "text": "The checked int8 packs keep every Laya, Kev, and SemIf fixture argmax; model-specific score differences and limits are recorded in model validation.",
+   "anchors": [
+    {
+     "s": "s0145",
+     "quote": "The checked int8 packs keep every Laya, Kev, and SemIf fixture argmax; model-specific score differences and limits are recorded in model validation."
+    }
+   ],
+   "supports": [
+    "u49"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  }
+ ],
+ "writeoffs": [
+  {
+   "ids": [
+    "s0011",
+    "s0012",
+    "s0013",
+    "s0017",
+    "s0018",
+    "s0020",
+    "s0021",
+    "s0022",
+    "s0023"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0024"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0025",
+    "s0026",
+    "s0030",
+    "s0032",
+    "s0035",
+    "s0036"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0039"
+   ],
+   "reason": "restates:u17"
+  },
+  {
+   "ids": [
+    "s0046"
+   ],
+   "reason": "restates:u20"
+  },
+  {
+   "ids": [
+    "s0047"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0048"
+   ],
+   "reason": "restates:u23"
+  },
+  {
+   "ids": [
+    "s0053"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0054"
+   ],
+   "reason": "navigation"
+  },
+  {
+   "ids": [
+    "s0062"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0063"
+   ],
+   "reason": "restates:u24",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0066"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0068",
+    "s0069"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0071"
+   ],
+   "reason": "restates:u21"
+  },
+  {
+   "ids": [
+    "s0072"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0073"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0076"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0080",
+    "s0087"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0083"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0084"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0090"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0091",
+    "s0093",
+    "s0094",
+    "s0098",
+    "s0099"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0100",
+    "s0101",
+    "s0102",
+    "s0103"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0105"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0110-s0112"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0113"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0114"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0115"
+   ],
+   "reason": "detail",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0116"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0119"
+   ],
+   "reason": "restates:u43"
+  },
+  {
+   "ids": [
+    "s0120",
+    "s0126"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0123"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0129"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0136"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0141",
+    "s0142"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0109"
+   ],
+   "reason": "detail"
+  },
+  {
+   "ids": [
+    "s0117"
+   ],
+   "reason": "detail"
+  }
+ ],
+ "figures": [],
+ "conflicts": []
+}

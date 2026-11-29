@@ -1,0 +1,1083 @@
+{
+ "title": "A/B testing an LLM change",
+ "reader": "A senior software engineer who reads only the brief and needs to understand the lesson and act on it correctly.",
+ "budget_words": 473,
+ "units": [
+  {
+   "id": "u01",
+   "tier": "must",
+   "type": "claim",
+   "text": "Statistical significance on one primary metric never overrides broken randomization (SRM), uncalibrated judges, or an unconfirmed safety, latency, or unit-cost guardrail.",
+   "anchors": [
+    {
+     "s": "s0094",
+     "quote": "Statistical significance on one primary metric never overrides broken randomization (SRM), uncalibrated judges, or an unconfirmed safety, latency, or unit-cost guardrail."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u02",
+   "tier": "must",
+   "type": "claim",
+   "text": "In the worked experiment (a query rewrite step before retrieval in a live RAG assistant), resolution lift was +4.0 pp and the launch decision was HOLD AND INVESTIGATE.",
+   "anchors": [
+    {
+     "s": "s0005",
+     "quote": "Your team proposes adding a query rewrite step before retrieval."
+    },
+    {
+     "s": "s0007",
+     "quote": "Building on Decoding Algorithms, we isolate this retrieval change in a live RAG assistant with an A/B test: randomly assign eligible conversations to control (raw query) or treatment (rewritten query), pin everything else, and evaluate resolution lift alongside safety, latency, and cost guardrails before shipping or rolling back."
+    },
+    {
+     "s": "s0089",
+     "quote": "traffic_integrity         : PASS\npositive_lift_interval    : PASS\nobserved_lift_threshold   : PASS\nlatency_delta_and_slo     : PASS\ncost_per_session_budget   : PASS\nhandoff_budget            : PASS\ngrounding_noninferiority  : FAIL\nlift=+4.0 pp (lo=+1.0 pp) | latency=+80 ms | cost=+$0.006 | grounding=+0.05 pp (hi=+0.70 pp)\ndecision: HOLD AND INVESTIGATE"
+    },
+    {
+     "s": "s0090",
+     "quote": "Resolution lift (+4.0 pp), latency (+80 ms), and session cost (+$0.006) clear their targets, yet the grounding-failure upper bound (+0.70 pp) crosses the +0.50 pp non-inferiority budget, holding the launch for more evidence."
+    }
+   ],
+   "supports": [
+    "u01"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u03",
+   "tier": "must",
+   "type": "action",
+   "text": "Only the retrieval query changes between arms; index, checkpoint, prompt, and greedy decoder stay pinned so outcomes reflect only the rewrite step.",
+   "anchors": [
+    {
+     "s": "s0008",
+     "quote": "Only the retrieval query changes between arms."
+    },
+    {
+     "s": "s0013",
+     "quote": "Everything else stays pinned (index, checkpoint, prompt, greedy decoder) so outcomes reflect only the rewrite step."
+    },
+    {
+     "s": "s0014",
+     "quote": "Lock your design before traffic starts:^([1])"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f01"
+   ]
+  },
+  {
+   "id": "u04",
+   "tier": "must",
+   "type": "action",
+   "text": "Randomize by conversation ID, never by individual chat turn.",
+   "anchors": [
+    {
+     "s": "s0015",
+     "quote": "Element: Randomization unit | Choice: Conversation ID (pinned on first turn)"
+    },
+    {
+     "s": "s0023",
+     "quote": "Never randomize individual chat turns."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u05",
+   "tier": "must",
+   "type": "action",
+   "text": "Hash (experiment_id, conversation_id) and persist the first-touch arm, so ramping new traffic from 10% to 50% never flips an active thread mid-conversation.",
+   "anchors": [
+    {
+     "s": "s0027",
+     "quote": "A sticky router hashes (experiment_id, conversation_id) with SHA-256 and persists the first-touch arm (via atomic insert-if-absent in production) so ramping new traffic from 10% to 50% never flips an active thread mid-conversation:"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u04"
+   ],
+   "contradicts": [],
+   "shows": [
+    "f01"
+   ]
+  },
+  {
+   "id": "u06",
+   "tier": "must",
+   "type": "definition",
+   "text": "The example's primary metric is the resolved rate: usable answer and no human handoff within 10 minutes.",
+   "anchors": [
+    {
+     "s": "s0016",
+     "quote": "Element: Primary metric | Choice: Resolved rate: usable answer and no human handoff within 10 minutes"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f02"
+   ]
+  },
+  {
+   "id": "u07",
+   "tier": "must",
+   "type": "action",
+   "text": "The example's ship bar: ship only if the 95% CI lower bound is above 0, lift is at least +2.0 pp, and all guardrails pass.",
+   "anchors": [
+    {
+     "s": "s0020",
+     "quote": "Element: Power & ship bar | Choice: +2.0 pp MDE at 80% power; ship only if 95% CI lower bound > 0, lift >= +2.0 pp, and all guardrails pass"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u06"
+   ],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u08",
+   "tier": "must",
+   "type": "definition",
+   "text": "The example's guardrails: grounding-failure delta 95% CI upper bound < +0.50 pp (non-inferiority); p95 latency delta <= 150 ms (timeouts included) and absolute p95 <= 3,000 ms; session cost delta <= $0.010 and absolute <= $0.080; handoff delta <= +0.50 pp.",
+   "anchors": [
+    {
+     "s": "s0017",
+     "quote": "Element: Guardrail: grounding | Choice: 95% CI upper bound for grounding-failure delta < +0.50 pp (non-inferiority)"
+    },
+    {
+     "s": "s0018",
+     "quote": "Element: Guardrail: latency | Choice: p95 latency delta <= 150 ms (timeouts included) and absolute p95 <= 3,000 ms"
+    },
+    {
+     "s": "s0019",
+     "quote": "Element: Guardrail: cost & load | Choice: Session cost delta <= $0.010 (absolute <= $0.080); handoff delta <= +0.50 pp"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u07"
+   ],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u09",
+   "tier": "should",
+   "type": "action",
+   "text": "High-risk LLM changes get exposure progressively: offline rubric check, shadow mode with write tools disabled, canary, full pinned A/B.",
+   "anchors": [
+    {
+     "s": "s0030",
+     "quote": "High-risk LLM changes earn exposure progressively: offline rubric check -> shadow mode (users see control only; candidate runs side-effect-free with write tools disabled to test latency and errors) -> canary -> full pinned A/B."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u10",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Interference enters through shared customer accounts and shared GPU / KV-cache queues.",
+   "anchors": [
+    {
+     "s": "s0026",
+     "quote": "Causal inference requires the Stable Unit Treatment Value Assumption (SUTVA): no interference between units and no hidden treatment versions.^([2]) In LLM products, interference sneaks in through shared customer accounts (one agent learns a fix from treatment and reuses it on control) and shared GPU / KV-cache queues (extra rewrite calls slow control requests; small canaries also suffer cold prefix-cache bias unless warm and cold latencies are tracked separately).^([3]) When spillover happens within accounts, cluster-randomize by account and account for the design effect with cluster size $m$ and intraclass correlation $\\rho_{\\text{ICC}}$:^([4])^([5]) $$\\text{DEFF} = 1 + (m - 1)\\rho_{\\text{ICC}}$$ At $m = 20$ queries per account and $\\rho_{\\text{ICC}} = 0.10$, variance inflates $2.9\\times$, nearly tripling required traffic."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u04"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u11",
+   "tier": "should",
+   "type": "action",
+   "text": "When spillover happens within accounts, cluster-randomize by account with DEFF = 1 + (m - 1) * rho_ICC; at m = 20 queries per account and rho_ICC = 0.10, variance inflates 2.9x.",
+   "anchors": [
+    {
+     "s": "s0026",
+     "quote": "Causal inference requires the Stable Unit Treatment Value Assumption (SUTVA): no interference between units and no hidden treatment versions.^([2]) In LLM products, interference sneaks in through shared customer accounts (one agent learns a fix from treatment and reuses it on control) and shared GPU / KV-cache queues (extra rewrite calls slow control requests; small canaries also suffer cold prefix-cache bias unless warm and cold latencies are tracked separately).^([3]) When spillover happens within accounts, cluster-randomize by account and account for the design effect with cluster size $m$ and intraclass correlation $\\rho_{\\text{ICC}}$:^([4])^([5]) $$\\text{DEFF} = 1 + (m - 1)\\rho_{\\text{ICC}}$$ At $m = 20$ queries per account and $\\rho_{\\text{ICC}} = 0.10$, variance inflates $2.9\\times$, nearly tripling required traffic."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u10"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u12",
+   "tier": "should",
+   "type": "caveat",
+   "text": "Small canaries also suffer cold prefix-cache bias unless warm and cold latencies are tracked separately.",
+   "anchors": [
+    {
+     "s": "s0026",
+     "quote": "Causal inference requires the Stable Unit Treatment Value Assumption (SUTVA): no interference between units and no hidden treatment versions.^([2]) In LLM products, interference sneaks in through shared customer accounts (one agent learns a fix from treatment and reuses it on control) and shared GPU / KV-cache queues (extra rewrite calls slow control requests; small canaries also suffer cold prefix-cache bias unless warm and cold latencies are tracked separately).^([3]) When spillover happens within accounts, cluster-randomize by account and account for the design effect with cluster size $m$ and intraclass correlation $\\rho_{\\text{ICC}}$:^([4])^([5]) $$\\text{DEFF} = 1 + (m - 1)\\rho_{\\text{ICC}}$$ At $m = 20$ queries per account and $\\rho_{\\text{ICC}} = 0.10$, variance inflates $2.9\\times$, nearly tripling required traffic."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u09"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u13",
+   "tier": "must",
+   "type": "action",
+   "text": "Intention-to-treat: keep every enrolled conversation in its assigned arm, including timed-out rewrites or model fallbacks; dropping failed treatment calls fabricates lift.",
+   "anchors": [
+    {
+     "s": "s0033",
+     "quote": "Intention-to-treat (ITT): Keep every enrolled conversation in its assigned arm, including timed-out rewrites or model fallbacks."
+    },
+    {
+     "s": "s0034",
+     "quote": "Dropping failed treatment calls discards its hardest queries and fabricates lift."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f02"
+   ]
+  },
+  {
+   "id": "u14",
+   "tier": "must",
+   "type": "action",
+   "text": "Score sessions only after the full 10-minute window closes; a session observed for less is pending, not unresolved.",
+   "anchors": [
+    {
+     "s": "s0035",
+     "quote": "Wait for maturity: A session observed for only 8 minutes is pending, not unresolved."
+    },
+    {
+     "s": "s0036",
+     "quote": "Score sessions only after their full 10-minute window closes."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u06"
+   ],
+   "contradicts": [],
+   "shows": [
+    "f02"
+   ]
+  },
+  {
+   "id": "u15",
+   "tier": "must",
+   "type": "evidence",
+   "text": "With 2,000 queries per arm, control resolved 38.0% and treatment 42.0%; SE 1.55 pp, 95% CI [1.0, 7.0] pp.",
+   "anchors": [
+    {
+     "s": "s0038",
+     "quote": "Consider a matured experiment with 2,000 queries per arm:"
+    },
+    {
+     "s": "s0039",
+     "quote": "Variant: Control (raw query) | Queries: 2,000 | Resolved: 760 | Rate: 38.0% | p95 latency: 1,180 ms | Cost / session: $0.042 | Handoffs: 310 | Grounding failures: 22"
+    },
+    {
+     "s": "s0040",
+     "quote": "Variant: Treatment (rewritten) | Queries: 2,000 | Resolved: 840 | Rate: 42.0% | p95 latency: 1,260 ms | Cost / session: $0.048 | Handoffs: 306 | Grounding failures: 23"
+    },
+    {
+     "s": "s0046",
+     "quote": "unique queries (correct)  : lift=+4.0 pp, SE=1.55 pp, 95% CI=[1.0, 7.0] pp\n4x turn rows (WRONG)      : lift=+4.0 pp, SE=0.77 pp, 95% CI=[2.5, 5.5] pp\nPower sizing for MDE=+2.0 pp (80% power): shortcut=9,246/arm | statsmodels=9,335/arm"
+    }
+   ],
+   "supports": [
+    "u02"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u16",
+   "tier": "should",
+   "type": "evidence",
+   "text": "Relative lift is +10.5%; absolute lift is +4.0 pp.",
+   "anchors": [
+    {
+     "s": "s0041",
+     "quote": "Always label units: absolute lift is $\\widehat{\\Delta} = 0.42 - 0.38 = +4.0\\text{ pp}$, while relative lift is $0.04 / 0.38 = +10.5%$."
+    }
+   ],
+   "supports": [
+    "u02"
+   ],
+   "limits": [],
+   "depends": [
+    "u15"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u17",
+   "tier": "must",
+   "type": "caveat",
+   "text": "A join that replicates every query into 4x rows leaves lift at +4.0 pp and falsely halves SE.",
+   "anchors": [
+    {
+     "s": "s0043",
+     "quote": "Also watch the analysis-unit trap: if a bad SQL join replicates every query across 4 chat turns ($4\\times$ rows), estimated lift stays +4.0 pp while SE falsely halves by $\\sqrt{4} = 2\\times$."
+    },
+    {
+     "s": "s0046",
+     "quote": "unique queries (correct)  : lift=+4.0 pp, SE=1.55 pp, 95% CI=[1.0, 7.0] pp\n4x turn rows (WRONG)      : lift=+4.0 pp, SE=0.77 pp, 95% CI=[2.5, 5.5] pp\nPower sizing for MDE=+2.0 pp (80% power): shortcut=9,246/arm | statsmodels=9,335/arm"
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u15"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u18",
+   "tier": "must",
+   "type": "action",
+   "text": "Aggregate to one row per randomization unit (or use cluster-robust SEs) and run across at least one full 7-day weekly cycle.",
+   "anchors": [
+    {
+     "s": "s0044",
+     "quote": "Aggregate strictly to one row per randomization unit (or use cluster-robust SEs) and run across at least one full 7-day weekly cycle so weekday/weekend mix shifts do not skew results."
+    }
+   ],
+   "supports": [
+    "u17"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u19",
+   "tier": "should",
+   "type": "evidence",
+   "text": "An MDE of +2.0 pp at 80% power needs 9,246 (shortcut) or 9,335 (statsmodels) per arm; halving MDE quadruples required traffic.",
+   "anchors": [
+    {
+     "s": "s0042",
+     "quote": "Because the two arms enroll independent query sets, the standard error adds their Bernoulli variances: $$\\text{SE}(\\widehat{\\Delta}) = \\sqrt{\\frac{\\hat{p}_c(1 - \\hat{p}_c)}{n_c} + \\frac{\\hat{p}t(1 - \\hat{p}t)}{n_t}}$$ Before traffic starts, size sample count $n$ per arm for a minimum detectable effect (MDE) $\\delta$ at two-sided $\\alpha = 0.05$ and power $1 - \\beta = 0.80$:^([6]) $$n \\approx \\frac{2p(1 - p)\\left(z{1 - \\alpha/2} + z{1 - \\beta}\\right)^2}{\\delta^2}$$ Because $\\delta^2$ sits in the denominator, halving MDE quadruples required traffic."
+    },
+    {
+     "s": "s0045",
+     "quote": "from math import ceil import numpy as np from scipy.stats import norm from statsmodels.stats.power import NormalIndPower from statsmodels.stats.proportion import proportion_effectsize p_c, p_t, z = 760 / 2000, 840 / 2000, float(norm.ppf(0.975)) lift = p_t - p_c for copies, label in ((1, \"unique queries (correct)\"), (4, \"4x turn rows (WRONG)\")): se = np.sqrt((p_c * (1 - p_c) + p_t * (1 - p_t)) / (2000 * copies)) print(f\"{label:26s}: lift=+{lift*100:.1f} pp, SE={se*100:.2f} pp, 95% CI=[{(lift-z*se)*100:.1f}, {(lift+z*se)*100:.1f}] pp\") p0, mde = 0.38, 0.02 n_approx = ceil(2 * p0 * (1 - p0) * (z + norm.ppf(0.80)) ** 2 / mde**2) n_exact = ceil(NormalIndPower().solve_power(proportion_effectsize(p0 + mde, p0), power=0.80, alpha=0.05)) print(f\"Power sizing for MDE=+2.0 pp (80% power): shortcut={n_approx:,}/arm | statsmodels={n_exact:,}/arm\")"
+    },
+    {
+     "s": "s0046",
+     "quote": "unique queries (correct)  : lift=+4.0 pp, SE=1.55 pp, 95% CI=[1.0, 7.0] pp\n4x turn rows (WRONG)      : lift=+4.0 pp, SE=0.77 pp, 95% CI=[2.5, 5.5] pp\nPower sizing for MDE=+2.0 pp (80% power): shortcut=9,246/arm | statsmodels=9,335/arm"
+    }
+   ],
+   "supports": [
+    "u07"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u20",
+   "tier": "must",
+   "type": "action",
+   "text": "Before reading lift, check SRM; when a 50/50 split logs 1,650 vs 2,350 units, chi-square = 122.5: halt and fix routing, timeout drops, or bot filters.",
+   "anchors": [
+    {
+     "s": "s0048",
+     "quote": "Before inspecting any lift metric, check sample ratio mismatch (SRM) on distinct randomized IDs using a chi-square goodness-of-fit test.^([1])^([7]) If a 50/50 split logs 1,650 control vs 2,350 treatment units, $\\chi^2 = 122.5$ ($p \\approx 1.8 \\times 10^{-28}$): halt immediately and fix routing, timeout drops, or bot filters rather than reading biased outcomes."
+    }
+   ],
+   "supports": [
+    "u01"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u21",
+   "tier": "must",
+   "type": "action",
+   "text": "Never stop a fixed-horizon test the first time |z| > 1.96; for safe early stopping use a sequential design: alpha spending (O'Brien-Fleming: extreme early evidence, final z near 1.96) or mSPRT (p-value valid at any stopping time).",
+   "anchors": [
+    {
+     "s": "s0049",
+     "quote": "Next, never stop a fixed-horizon test the first time a live dashboard shows $|z| > 1.96$."
+    },
+    {
+     "s": "s0055",
+     "quote": "The same multiplicity trap hits teams slicing across 20 segments and celebrating one $p < 0.05$ win; adjust with Bonferroni or treat slices as follow-up hypotheses.^([9]) For safe early stopping, use a sequential design:"
+    },
+    {
+     "s": "s0056",
+     "quote": "Alpha spending (group sequential): Budget cumulative Type I error across information fraction $t \\in (0, 1]$."
+    },
+    {
+     "s": "s0057",
+     "quote": "For a two-sided $\\alpha$ test, O'Brien-Fleming spending allocates $2[1 - \\Phi(\\Phi^{-1}(1 - \\alpha/4)/\\sqrt{t})]$ per tail ($A(t) = 4[1 - \\Phi(\\Phi^{-1}(1 - \\alpha/4)/\\sqrt{t})]$ total), requiring extreme early evidence and keeping the final $z$ threshold near 1.96 (2.045 at 6 equally spaced looks for $\\alpha = 0.05$).^([10])"
+    },
+    {
+     "s": "s0058",
+     "quote": "mSPRT: Integrate the likelihood ratio over a mixing distribution $H(\\theta)$: $\\Lambda_n = \\int \\prod_{i=1}^n \\frac{f_\\theta(Y_i)}{f_0(Y_i)},dH(\\theta)$.^([11]) Because $\\Lambda_n$ is a nonnegative null martingale, Ville's inequality bounds $\\mathbb{P}0(\\sup{n \\ge 1} \\Lambda_n \\ge 1/\\alpha) \\le \\alpha$, yielding an always-valid p-value $p_n = \\min(1, 1 / \\max_{s \\le n} \\Lambda_s)$ calibrated at any stopping time."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f04"
+   ]
+  },
+  {
+   "id": "u22",
+   "tier": "should",
+   "type": "action",
+   "text": "For segment slices, adjust with Bonferroni or treat slices as follow-up hypotheses.",
+   "anchors": [
+    {
+     "s": "s0055",
+     "quote": "The same multiplicity trap hits teams slicing across 20 segments and celebrating one $p < 0.05$ win; adjust with Bonferroni or treat slices as follow-up hypotheses.^([9]) For safe early stopping, use a sequential design:"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u23",
+   "tier": "should",
+   "type": "evidence",
+   "text": "In a simulation of 5,000 A/A runs, the false-win rate was 5.3%, 14.2%, 19.2%, and 24.7% at 1, 5, 10, and 20 looks; one null run crossed at look 5 (z = 2.39) and ended at 0.90.",
+   "anchors": [
+    {
+     "s": "s0054",
+     "quote": "Under a true zero effect, peeking 20 times and stopping on the first $|z| > 1.96$ crossing inflates false positives from 5.3% to 24.7%."
+    },
+    {
+     "fig": "f04",
+     "layer": "ocr:rapidocr",
+     "quote": "Look 5: z = 2.39 (false stop)"
+    },
+    {
+     "fig": "f04",
+     "layer": "ocr:rapidocr",
+     "quote": "Look 20: z = 0.90 (null holds)"
+    },
+    {
+     "fig": "f04",
+     "layer": "alt",
+     "quote": "Side-by-side A/A peeking simulation across 5,000 zero-effect trials. Left: Trial 328 z-score trajectory crosses the +1.96 rejection boundary at look 5 (z = 2.39) yet returns inside the null band by look 20 (z = 0.90). Right: false-win rate climbs from 5.3% (264/5,000) at 1 planned final look to 14.2% at 5 looks, 19.2% at 10 looks, and 24.7% (1,236/5,000) at 20 peeks."
+    }
+   ],
+   "supports": [
+    "u21"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f04"
+   ]
+  },
+  {
+   "id": "u24",
+   "tier": "should",
+   "type": "mechanism",
+   "text": "CUPED uses a covariate frozen before assignment; variance shrinks by rho squared.",
+   "anchors": [
+    {
+     "s": "s0060",
+     "quote": "Instead of waiting weeks for more queries, CUPED (Controlled-experiment Using Pre-Experiment Data) subtracts predictable baseline variation using a covariate $X$ frozen before assignment (such as an account's prior-month resolution rate):^([12]) $$Y_{\\text{adj}} = Y - \\theta,(X - \\bar{X}), \\qquad \\theta^* = \\frac{\\operatorname{Cov}(Y, X)}{\\operatorname{Var}(X)}, \\qquad \\operatorname{Var}(Y_{\\text{adj}}) = \\operatorname{Var}(Y)(1 - \\rho^2)$$ Because randomization keeps $\\mathbb{E}[\\bar{X}_t - \\bar{X}_c] = 0$ and both arms share one pooled $\\theta^*$, expected lift stays unbiased while variance shrinks by $\\rho^2$."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f05"
+   ]
+  },
+  {
+   "id": "u25",
+   "tier": "must",
+   "type": "caveat",
+   "text": "A post-assignment variable in CUPED biases the causal effect.",
+   "anchors": [
+    {
+     "s": "s0061",
+     "quote": "Never plug a post-assignment variable (like live rewrite latency) into CUPED, or you bias the causal effect."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u24"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u26",
+   "tier": "should",
+   "type": "evidence",
+   "text": "In a 20,000-unit example, a covariate with rho = 0.470 cut outcome variance by 22.1% and the 95% CI half-width from 1.36 pp to 1.20 pp.",
+   "anchors": [
+    {
+     "s": "s0065",
+     "quote": "Adjusting with a pre-experiment covariate ($\\rho = 0.470$) cuts outcome variance by 22.1% and tightens the 95% confidence interval half-width from 1.36 pp to 1.20 pp."
+    },
+    {
+     "fig": "f05",
+     "layer": "ocr:rapidocr",
+     "quote": "95% CI tightening (n = 20,000)"
+    },
+    {
+     "fig": "f05",
+     "layer": "alt",
+     "quote": "Side-by-side CUPED comparison across 20,000 units with pre-experiment covariate correlation rho = 0.470 and pooled theta = 0.465. Left: 95% confidence interval tightens from Raw +4.68 pp [3.32, 6.04] (SE 0.70, half-width 1.36 pp) to CUPED +4.39 pp [3.19, 5.59] (SE 0.61, half-width 1.20 pp). Right: pooled outcome variance splits cleanly into 77.9% residual variance kept and 22.1% removed by X."
+    }
+   ],
+   "supports": [
+    "u24"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f05"
+   ]
+  },
+  {
+   "id": "u27",
+   "tier": "could",
+   "type": "evidence",
+   "text": "The raw lift was +4.68 pp [3.32, 6.04]; with CUPED it was +4.39 pp [3.19, 5.59].",
+   "anchors": [
+    {
+     "s": "s0064",
+     "quote": "raw  : lift=+4.68 pp, SE=0.70 pp, 95% CI=[3.32, 6.04] pp\nCUPED: lift=+4.39 pp, SE=0.61 pp, 95% CI=[3.19, 5.59] pp\ncorrelation=0.470 | variance reduced=22.1%"
+    }
+   ],
+   "supports": [
+    "u26"
+   ],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f05"
+   ]
+  },
+  {
+   "id": "u28",
+   "tier": "should",
+   "type": "claim",
+   "text": "When the goal is minimizing cumulative regret across transient variants, a bandit such as Thompson Sampling routes roughly 77% of traffic on average to the stronger arm over 2,000 requests (38% vs 42%), but biases naive means and thins guardrail traffic unless you log propensities and use adaptive estimators.",
+   "anchors": [
+    {
+     "s": "s0066",
+     "quote": "When your goal is minimizing cumulative regret $R(T) = \\sum_{t=1}^T (\\mu^* - \\mu_{a_t})$ across transient variants (headlines or rotating prompts), a multi-armed bandit such as Thompson Sampling updates each arm's $\\operatorname{Beta}(\\alpha_k, \\beta_k)$ posterior and routes to the highest posterior draw.^([13]) Over 2,000 requests (38% vs 42%), it routes roughly 77% of traffic on average (median ~83%) to the stronger arm automatically, trading off adaptive-stopping bias in naive means and thinner guardrail traffic unless you log propensities and use adaptive estimators.^([14])"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u29",
+   "tier": "should",
+   "type": "claim",
+   "text": "Pairing models on the same prompt makes offline evaluation more precise, but offline screens never settle live traffic.",
+   "anchors": [
+    {
+     "s": "s0068",
+     "quote": "Because prompt difficulty varies wildly in LLM workloads, offline evaluations gain precision by pairing both models on the exact same prompt (or search interleaving for ranked lists),^([15]) subtracting $2\\operatorname{Cov}(Y_T, Y_C)$ from difference variance."
+    },
+    {
+     "s": "s0069",
+     "quote": "Offline screens never settle live traffic."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u30",
+   "tier": "should",
+   "type": "definition",
+   "text": "Inline guardrails block unsafe text or broken schemas synchronously; an online LLM judge runs asynchronously on sampled traces; treat it as triage, never ground truth.",
+   "anchors": [
+    {
+     "s": "s0071",
+     "quote": "Mechanism: Inline guardrail | Timing: Synchronous, in request path | Role: Block unsafe text or broken schemas before release (requires buffering streamed tokens) | Latency impact: Inside user latency budget"
+    },
+    {
+     "s": "s0072",
+     "quote": "Mechanism: Online LLM-as-a-judge | Timing: Asynchronous, on sampled traces | Role: Track quality and grounding drift off the critical path using the same pinned rubric | Latency impact: Zero direct request delay"
+    },
+    {
+     "s": "s0073",
+     "quote": "Treat LLM judges as triage, never ground truth."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u29"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u31",
+   "tier": "should",
+   "type": "action",
+   "text": "Randomize A/B display order, slice disagreements by length for verbosity bias, isolate untrusted candidate text in escaped JSON with zero tools, and calibrate the pinned judge against rotating human labels.",
+   "anchors": [
+    {
+     "s": "s0074",
+     "quote": "Always randomize A/B display order to cancel position bias, slice disagreements by length for verbosity bias, isolate untrusted candidate text inside escaped JSON with zero tools (preventing prompt injection against the judge), and calibrate the pinned judge against rotating human labels.^([16])"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u30"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u32",
+   "tier": "should",
+   "type": "action",
+   "text": "Measure kappa and a 95% Wilson CI before trusting a judge: 6/8 agreement (kappa 0.579, CI [40.9%, 92.9%]) misses the 80% bar, so recalibrate.",
+   "anchors": [
+    {
+     "s": "s0075",
+     "quote": "Measure both chance-corrected Cohen's kappa $\\kappa = (p_o - p_e) / (1 - p_e)$ and a 95% Wilson CI on human-judge agreement before trusting judge trends online."
+    },
+    {
+     "s": "s0080",
+     "quote": "6/8 = 75.0% ($\\kappa = 0.579$) spans [40.9%, 92.9%] and misses the 80% bar, halting judge trust until the rubric is recalibrated."
+    }
+   ],
+   "supports": [
+    "u01"
+   ],
+   "limits": [],
+   "depends": [
+    "u30"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u33",
+   "tier": "must",
+   "type": "evidence",
+   "text": "In the scorecard, p95 latency +80 ms, session cost +$0.006, and handoffs -0.20 pp pass.",
+   "anchors": [
+    {
+     "s": "s0089",
+     "quote": "traffic_integrity         : PASS\npositive_lift_interval    : PASS\nobserved_lift_threshold   : PASS\nlatency_delta_and_slo     : PASS\ncost_per_session_budget   : PASS\nhandoff_budget            : PASS\ngrounding_noninferiority  : FAIL\nlift=+4.0 pp (lo=+1.0 pp) | latency=+80 ms | cost=+$0.006 | grounding=+0.05 pp (hi=+0.70 pp)\ndecision: HOLD AND INVESTIGATE"
+    },
+    {
+     "s": "s0090",
+     "quote": "Resolution lift (+4.0 pp), latency (+80 ms), and session cost (+$0.006) clear their targets, yet the grounding-failure upper bound (+0.70 pp) crosses the +0.50 pp non-inferiority budget, holding the launch for more evidence."
+    },
+    {
+     "fig": "f06",
+     "layer": "ocr:rapidocr",
+     "quote": "Handoffs -0.20 pp (limit ≤ +0.50)"
+    }
+   ],
+   "supports": [
+    "u02"
+   ],
+   "limits": [],
+   "depends": [
+    "u08"
+   ],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u34",
+   "tier": "must",
+   "type": "caveat",
+   "text": "Grounding failures were 22 vs 23 per 2,000 queries, +0.05 pp, and the 95% interval [-0.60, +0.70] pp cannot rule out a +0.50 pp regression.",
+   "anchors": [
+    {
+     "s": "s0091",
+     "quote": "Even though grounding failures barely moved (1.10% vs 1.15%, +0.05 pp), at 22 vs 23 failures per 2,000 queries the 95% interval spans [-0.60, +0.70] pp and cannot rule out a +0.50 pp regression."
+    }
+   ],
+   "supports": [],
+   "limits": [
+    "u02"
+   ],
+   "depends": [],
+   "contradicts": [],
+   "shows": [
+    "f06"
+   ]
+  },
+  {
+   "id": "u35",
+   "tier": "must",
+   "type": "action",
+   "text": "Never extend a fixed-horizon test quietly until it passes; run a powered confirmatory test or predeclared sequential design.",
+   "anchors": [
+    {
+     "s": "s0092",
+     "quote": "Never extend a fixed-horizon test quietly until it passes; run a powered confirmatory test or predeclared sequential design.^([11])"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u34"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u36",
+   "tier": "must",
+   "type": "action",
+   "text": "Compare treatment against concurrent control, and halt if both arms breach an absolute ceiling.",
+   "anchors": [
+    {
+     "s": "s0085",
+     "quote": "Pair relative non-inferiority with absolute SLO ceilings: compare treatment against concurrent control (never stale historical baselines), and halt if both arms breach an absolute ceiling (two arms both at 3.5s against a 3.0s SLO have zero delta yet still fail users)."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [
+    "u08"
+   ],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u37",
+   "tier": "must",
+   "type": "action",
+   "text": "If cost or safety telemetry is missing (None or NaN), pause exposure immediately.",
+   "anchors": [
+    {
+     "s": "s0086",
+     "quote": "Pause on missing telemetry: if cost or safety telemetry reports None or NaN, pause exposure immediately rather than assuming pass."
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  },
+  {
+   "id": "u38",
+   "tier": "should",
+   "type": "action",
+   "text": "Pin TTFT, ITL, and TPOT to the exact same client definition across arms.",
+   "anchors": [
+    {
+     "s": "s0084",
+     "quote": "Name streaming latencies precisely: track Time to First Token (TTFT), inter-token latency (ITL), and TPOT = (latency - TTFT) / (output_tokens - 1), pinned to the exact same client definition across arms.^([17])"
+    }
+   ],
+   "supports": [],
+   "limits": [],
+   "depends": [],
+   "contradicts": [],
+   "shows": []
+  }
+ ],
+ "writeoffs": [
+  {
+   "ids": [
+    "s0003",
+    "s0004",
+    "s0006"
+   ],
+   "reason": "example: opening scenario"
+  },
+  {
+   "ids": [
+    "s0009",
+    "s0012"
+   ],
+   "reason": "restates:u02"
+  },
+  {
+   "ids": [
+    "s0010"
+   ],
+   "reason": "restates:u03"
+  },
+  {
+   "ids": [
+    "s0021"
+   ],
+   "reason": "restates:u08"
+  },
+  {
+   "ids": [
+    "s0024"
+   ],
+   "reason": "detail: why turns must not flip arms"
+  },
+  {
+   "ids": [
+    "s0025"
+   ],
+   "reason": "detail: which key each telemetry event joins to"
+  },
+  {
+   "ids": [
+    "s0028"
+   ],
+   "reason": "restates:u05",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0029"
+   ],
+   "reason": "example: router code output"
+  },
+  {
+   "ids": [
+    "s0032",
+    "s0070",
+    "s0083",
+    "s0087",
+    "s0093"
+   ],
+   "reason": "transition"
+  },
+  {
+   "ids": [
+    "s0050"
+   ],
+   "reason": "restates:u23"
+  },
+  {
+   "ids": [
+    "s0051",
+    "s0062",
+    "s0077"
+   ],
+   "reason": "boilerplate: imports"
+  },
+  {
+   "ids": [
+    "s0052"
+   ],
+   "reason": "detail: simulation code for u20 and u23",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0053"
+   ],
+   "reason": "restates:u23"
+  },
+  {
+   "ids": [
+    "s0063"
+   ],
+   "reason": "detail: CUPED example code",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0076",
+    "s0079"
+   ],
+   "reason": "restates:u32"
+  },
+  {
+   "ids": [
+    "s0078"
+   ],
+   "reason": "detail: judge calibration code"
+  },
+  {
+   "ids": [
+    "s0082"
+   ],
+   "reason": "restates:u01"
+  },
+  {
+   "ids": [
+    "s0088"
+   ],
+   "reason": "restates:u08",
+   "checked": true
+  },
+  {
+   "ids": [
+    "s0096-s0112"
+   ],
+   "reason": "boilerplate: references",
+   "checked": true
+  }
+ ],
+ "figures": [
+  {
+   "id": "f01",
+   "role": "organizational",
+   "use": "inline",
+   "reason": "Shows how a retry keeps its arm and merges into one logged unit",
+   "links": [
+    "u03",
+    "u05"
+   ]
+  },
+  {
+   "id": "f02",
+   "role": "organizational",
+   "use": "inline",
+   "reason": "Shows the two-step rule for Resolved = 1 after the full window",
+   "links": [
+    "u06",
+    "u13",
+    "u14"
+   ]
+  },
+  {
+   "id": "f03",
+   "role": "representational",
+   "use": "drop",
+   "reason": "SE formula that the source text also has (s0042)",
+   "links": [
+    "u15"
+   ]
+  },
+  {
+   "id": "f04",
+   "role": "evidence",
+   "use": "inline",
+   "reason": "Only source of the false-win rates at 5 and 10 looks",
+   "links": [
+    "u21",
+    "u23"
+   ]
+  },
+  {
+   "id": "f05",
+   "role": "evidence",
+   "use": "inline",
+   "reason": "Direct evidence for the CUPED interval change",
+   "links": [
+    "u24",
+    "u26",
+    "u27"
+   ]
+  },
+  {
+   "id": "f06",
+   "role": "evidence",
+   "use": "inline",
+   "reason": "Direct evidence for the HOLD decision, and the only printed handoff delta",
+   "links": [
+    "u01",
+    "u02",
+    "u07",
+    "u08",
+    "u15",
+    "u33",
+    "u34"
+   ]
+  }
+ ],
+ "conflicts": [
+  {
+   "note": "The design asks for a +2.0 pp MDE at 80% power (s0020), which the source sizes at 9,246 to 9,335 per arm (s0046). The worked experiment has 2,000 per arm (s0038). The source does not comment on this."
+  },
+  {
+   "note": "The f06 alt text says that resolution lift clears the +2.0 pp target. In the figure the point estimate clears it, but the interval starts at +1.0. The ship bar (s0020) asks only for the observed lift."
+  },
+  {
+   "note": "The design randomizes by conversation ID (s0015), but f01 and s0010 count query units."
+  }
+ ]
+}
