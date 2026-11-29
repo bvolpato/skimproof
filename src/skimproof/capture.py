@@ -16,7 +16,7 @@ from urllib.parse import unquote, urljoin, urlparse
 from . import figures as F
 from . import links, ocr
 from .bundle import build, merge, save
-from .layout import pdf_blocks, pdf_lines, unwrap
+from .layout import figure_band, pdf_blocks, pdf_lines, unwrap
 from .text import FIGURE_URL, Block, front_matter, parse_markdown, split_documents
 
 SEEK = (0.5, 0.75, 0.9, 0.97)
@@ -580,7 +580,9 @@ def _pdf(path: Path, out: Path, url: str = "") -> dict:
             if im.width >= 200 and im.height >= 120 and n not in scans:  # the image of a scanned page is its text
                 refs.append(add(im, "", "embedded image", n + 1))
         if caps:
-            refs.append(add(_trim(page.render(scale=2.2).to_pil()), " | ".join(caps)[:600], "page render", n + 1))
+            band = figure_band(page.get_textpage(), caps[0], page.get_height()) if len(caps) == 1 and caps[0].lower().startswith("fig") else None
+            im = page.render(scale=2.6, crop=(0, max(0, band[1]), 0, max(0, page.get_height() - band[0]))) if band else page.render(scale=2.2)
+            refs.append(add(_trim(im.to_pil()), " | ".join(caps)[:600], "page render", n + 1))
         if refs:
             last = max((i for i, b in enumerate(blocks) if 0 < b.page <= n + 1), default=-1)
             blocks.insert(last + 1, Block("figure", "", figures=refs, page=n + 1))

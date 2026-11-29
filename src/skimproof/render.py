@@ -278,6 +278,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             cited.update(m.get("links", []))
             page = S.url(f.get("doc", ""))
             native = (f.get("native") or {}).get("url") or ""
+            at = re.fullmatch(r"page (\d+)", f.get("src") or "")
+            page = f"{page.split('#')[0]}#page={at[1]}" if page and at else page
             link = native if native.startswith("http") else page
             origin = f' <a href="{e(link)}">{"original file" if link == native else "in " + e(docs[f["doc"]]["name"]) if docs else "original page"}</a>' if link else ""
             put(f'<figure id="{e(b["fig"])}" data-u="{" ".join(m.get("links", []))}"><button class="zoom" title="Enlarge"><img src="{_img(d, f, embed)}" alt="{e(b["text"])}"></button><figcaption><b>{e(b["text"])}</b>{origin}</figcaption></figure>')

@@ -132,3 +132,30 @@ def test_a_list_of_contents_is_not_in_the_reading_copy():
     src = build({"title": "B", "url": "", "path": "b.pdf", "kind": "pdf", "lang": "en"}, pdf_blocks(book()), [])
     assert "term 7, 7, 10" not in to_read(src) and "left out" in to_read(src)
     assert src["meta"]["words"] < sum(len(s["text"].split()) for s in src["sentences"])
+
+
+def test_a_figure_of_a_pdf_is_cut_out_of_its_page():
+    from skimproof.layout import figure_band
+
+    class Page:
+        """Lines as (top, bottom, left, right, text), one character box for each."""
+
+        def __init__(self, lines):
+            self.text = "\n".join(x[4] for x in lines)
+            self.boxes = [b for x in lines for b in [(x[2], x[1], x[3], x[0])] * len(x[4]) + [(0, 0, 0, 0)]]
+
+        def count_chars(self):
+            return len(self.text)
+
+        def get_text_range(self, a, n):
+            return self.text
+
+        def get_charbox(self, i):
+            return self.boxes[i]
+
+    body = "A line of body text that goes over the whole width of the page here"
+    page = Page([(780, 770, 70, 500, "30 CHAPTER 3. A TITLE"), (700, 690, 70, 200, "EXTENDS Naturals"), (680, 670, 70, 240, "Next == A or B"),
+                 (650, 640, 120, 420, "Figure 3.2: Our second specification"), (638, 628, 120, 300, "of an interface."), (600, 590, 70, 500, body), (588, 578, 70, 500, body)])
+    top, low = figure_band(page, "Figure 3.2: Our second specification", 842)
+    assert 700 < top < 770 and 600 < low < 628
+    assert figure_band(page, "Figure 9.9: Not here at all", 842) is None

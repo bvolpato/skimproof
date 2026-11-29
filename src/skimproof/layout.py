@@ -278,8 +278,8 @@ def pdf_blocks(pages: list[str]) -> list[Block]:
     return out
 
 
-def pdf_lines(textpage, width: float) -> str:
-    """The lines of a page from top to bottom, with their indents. A page with columns keeps the order of the file."""
+def pdf_boxes(textpage) -> list[tuple[float, float, float, float, str]]:
+    """The lines of a page with their places: top, bottom, left, right, text. Empty if a line has no place."""
     n = textpage.count_chars()
     text = textpage.get_text_range(0, n) if n else ""
     found: list[tuple[float, float, float, float, str]] = []  # top, bottom, left, right, text
@@ -291,7 +291,33 @@ def pdf_lines(textpage, width: float) -> str:
         if line.strip() and boxes:
             found.append((max(b[3] for b in boxes), min(b[1] for b in boxes), min(b[0] for b in boxes), max(b[2] for b in boxes), line.strip()))
         elif line.strip():
-            return ""  # no positions, so no order to trust
+            return []
+    return found
+
+
+def figure_band(textpage, caption: str, height: float) -> tuple[float, float] | None:
+    """The top and the bottom of a figure that stands above its caption. None if the page does not show where it starts."""
+    lines = sorted(pdf_boxes(textpage), key=lambda x: -x[0])
+    at = next((i for i, x in enumerate(lines) if x[4].strip()[:14] == caption[:14]), None)
+    if at is None:
+        return None
+    left, right = min(x[2] for x in lines), max(x[3] for x in lines)
+    wide = lambda x: x[3] - x[2] > 0.82 * (right - left) and len(x[4].split()) >= 7 and x[2] < left + 0.12 * (right - left)  # noqa: E731
+    top = height
+    for x in lines[:at]:  # body text above the figure, or the running title
+        if wide(x) or x is lines[0] and x[0] > 0.75 * height and not x[4].startswith("module") and len(x[4].split()) <= 12:
+            top = x[1] - 2
+    low = lines[at][1]
+    for x in lines[at + 1 :]:  # the rest of the caption
+        if low - x[0] > 6 or wide(x) and not re.search(r"^\s*[a-z(]", x[4]):
+            break
+        low = x[1]
+    return (top, low - 6) if top - low > 40 else None
+
+
+def pdf_lines(textpage, width: float) -> str:
+    """The lines of a page from top to bottom, with their indents. A page with columns keeps the order of the file."""
+    found = pdf_boxes(textpage)
     if not found:
         return ""
     found.sort(key=lambda x: -x[0])
