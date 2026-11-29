@@ -75,7 +75,7 @@ Keep in mind: It was not tested in a storm. [88]
 The same two steps, and a function of yours in place of the agent:
 
 ```bash
-uv add "skimproof @ git+https://github.com/bvolpato/skimproof@v0.8.0"
+uv add skimproof
 ```
 
 ```python
