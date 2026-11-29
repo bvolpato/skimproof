@@ -15,6 +15,7 @@ _CODE = re.compile(
     r"|^\s*(?:struct|union|enum|static|unsigned|signed|const|int|void|char|long|size_t|__\w+)\s[\w*\s]+[;{(,=]?\s*$"
     r"|^\s*(?:unsigned|signed|const|int|void|char|long|size_t|static)\s[\w\s*]*\w\(.*[,;)]\s*$|\\\s*$"
     r"|^\s*\w+\(.*\)\s*[;{]?\s*$|^\s*\.\.\.\s*$"
+    r"|^\s*(?:-{4,}|={4,})|^\s*(?:/\\|\\/|\\\*)\s|^\s*\w+(?:\(.*\))?\s==\s|^\s*(?:EXTENDS|VARIABLES?|CONSTANTS?|ASSUME|THEOREM|INSTANCE|LOCAL|CONSTRAINT|SPECIFICATION|INVARIANTS?|PROPERTY|PROPERTIES)\s+\w"
     r"|^\s*[$#]\s+\w|^\s*(?:def|class|import|fn|func|let|export|sudo|apt|pip|cargo|git|gcc|make)\s\S+.*[^.]$"
 )
 _BULLET = re.compile(r"^\s*(?:[•·▪◦●○■►✓*–-]|o(?=\s{2})|\(?\d{1,2}[.)])\s+(?=\S)")
@@ -147,24 +148,57 @@ def unwrap(blocks: list[Block]) -> list[Block]:
     return out
 
 
-_SECTION = re.compile(r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[A-Z]\.(?:\d+\.?)*|[IVX]{1,4}\.)\s+[A-Z]")
+_SECTION = re.compile(r"^((?:\d{1,2}(?:\.\d{1,2}){0,3})|[A-Z](?:\.\d{1,2}){1,3})\.?\s+(?=\S)")
+_ENTRY = re.compile(r"(?:(?:\s?\.){2,}|\s|,\s*)(?:[ivxl]{1,6}|\d{1,4}(?:[–-]\d{1,4})?)$")
+
+
+def _plain(text: str) -> str:
+    """pdfium marks a hyphen at the end of a line with U+FFFE. The rest of the text says if it belongs to the word."""
+    if "\ufffe" not in text:
+        return text
+    known = Counter(re.findall(r"[A-Za-z]+(?:-[A-Za-z]+)*", text))
+    return re.sub(r"([A-Za-z]+)\ufffe([A-Za-z]+)", lambda m: f"{m[1]}-{m[2]}" if known[f"{m[1]}-{m[2]}"] > known[m[1] + m[2]] else m[1] + m[2], text).replace("\ufffe", "-")
+
+
+def _offsets(pages: list[list[str]]) -> set[int]:
+    """How far the printed page numbers are from the pages of the file."""
+    seen: Counter = Counter()
+    for n, lines in enumerate(pages, 1):
+        for x in {*lines[:1], *lines[-1:]}:
+            for d in re.findall(r"^\s*(\d{1,4})\b|\b(\d{1,4})\s*$", x):
+                seen[n - int(d[0] or d[1])] += 1
+    # Front matter and parts can have their own numbers.
+    return {k for k, c in seen.items() if c >= max(3, 0.02 * len(pages))}
 
 
 def pdf_blocks(pages: list[str]) -> list[Block]:
     """Headings, paragraphs, and code from the text lines of PDF pages. Every line goes somewhere, except page numbers and running titles."""
+    pages = _plain("\x1e".join(x.replace("\x1e", " ").replace("\f", "\n") for x in pages)).split("\x1e")
+    split = [[x.rstrip() for x in text.splitlines() if x.strip()] for text in pages]
+    edge = Counter(re.sub(r"\d+", "#", x.strip()) for lines in split for x in {*lines[:2], *lines[-2:]})
+    shifts = _offsets(split)
     rows: list[tuple[int, str]] = []
-    edge = Counter()
-    for text in pages:
-        lines = [x for x in text.splitlines() if x.strip()]
-        edge.update({re.sub(r"\d+", "#", x.strip()) for x in lines[:2] + lines[-2:]})
-    for n, text in enumerate(pages, 1):
-        lines = [x.rstrip() for x in text.splitlines() if x.strip()]
+    nav: dict[int, list[str]] = {}
+    for n, lines in enumerate(split, 1):
+        kept = []
         for i, x in enumerate(lines):
-            at_edge = i < 2 or i >= len(lines) - 2
-            if at_edge and (re.fullmatch(r"\s*(?:page\s*)?\d{1,4}(?:\s*(?:of|/)\s*\d+)?\s*", x, re.IGNORECASE) or len(pages) > 3 and edge[re.sub(r"\d+", "#", x.strip())] > len(pages) / 2):
-                continue
-            rows.append((n, x))
-    widths = sorted(len(x) for _, x in rows)
+            if i < 2 or i >= len(lines) - 2:
+                s = x.strip()
+                number = re.search(r"^(\d{1,4})\b(?!\.\d)|\b(\d{1,4})$", s) if i == 0 or i == len(lines) - 1 else None
+                own = number and len(s.split()) <= 12 and n - int(number[1] or number[2]) in shifts
+                own = own or i == 0 and number and len(pages) > 20 and re.sub(r"[\d\W]+", "", s).isupper() and len(s.split()) <= 12
+                often = len(pages) > 3 and (i == 0 or i == len(lines) - 1) and edge[re.sub(r"\d+", "#", s)] > max(2, min(len(pages) / 2, 12)) and re.search(r"\d", s) and not re.match(r"(?:Chapter|Appendix|Part)\b", s) or len(pages) > 3 and edge[re.sub(r"\d+", "#", s)] > len(pages) / 2
+                if own or often or re.fullmatch(r"(?:page\s*)?(?:\d{1,4}|[ivxl]{1,6})(?:\s*(?:of|/)\s*\d+)?", s, re.IGNORECASE):
+                    continue
+            kept.append(x)
+        # A list of contents, of figures, or an index is not text to brief.
+        at_end = len(pages) > 20 and (n <= 0.1 * len(pages) or n >= 0.9 * len(pages))
+        if at_end and len(kept) > 8 and sum(bool(_ENTRY.search(x.strip())) for x in kept) >= 0.45 * len(kept):
+            nav[n] = kept
+            rows.append((n, ""))
+            continue
+        rows += [(n, x) for x in kept]
+    widths = sorted(len(x) for _, x in rows if x)
     full = widths[int(len(widths) * 0.8)] if widths else 80
     out: list[Block] = []
     para: list[str] = []
@@ -179,6 +213,8 @@ def pdf_blocks(pages: list[str]) -> list[Block]:
         para = []
 
     i = 0
+    last: tuple = ()
+    chapters = sum(bool(re.fullmatch(r"(?:Chapter|Appendix)\s+(?:\d{1,2}|[A-Z])\.?", x.strip(), re.IGNORECASE)) for _, x in rows) > 2
     is_code = _flags([r[1] for r in rows])
     if len(rows) > 1 and len(rows[0][1].split()) <= 12 and len(rows[0][1]) < 0.7 * full < len(rows[1][1]) and not re.search(r"[.;,:]$", rows[0][1].strip()):
         out.append(Block("heading", rows[0][1].strip(), 1, page=rows[0][0]))
@@ -201,11 +237,34 @@ def pdf_blocks(pages: list[str]) -> list[Block]:
             out.append(Block("code", "\n".join(r[left:] for r in block), page=n))
             i = run
             continue
-        if (_SECTION.match(s) or re.match(r"\d{1,2}(?:\.\d{1,2}){1,3}\s+[a-z]", s) and len(s) < 0.6 * full) and len(s.split()) <= 10 and not re.search(r"[.;,:]$", s):
+        if n in nav and not s:
             close()
-            out.append(Block("heading", s, 2 + min(2, s.split()[0].rstrip(".").count(".") if not s.split()[0].rstrip(".").endswith(".0") else 0), page=n))
+            out.append(Block("nav", "\n".join(nav[n]), page=n))
             i += 1
             continue
+        part = re.fullmatch(r"(?:Chapter|Appendix|Part)\s+(?:\d{1,2}|[A-Z]|[IVX]{1,5})\.?", s, re.IGNORECASE)
+        if part and (i == 0 or rows[i - 1][0] != n):
+            close()
+            title, j = [], i + 1
+            while j < len(rows) and rows[j][0] == n and len(rows[j][1].split()) <= 9 and len(" ".join(title)) < 70 and not re.search(r"[.;,]$", rows[j][1].strip()) and len(rows[j][1]) < 0.75 * full and not (title and _SECTION.match(rows[j][1].strip())):
+                title.append(rows[j][1].strip())
+                j += 1
+            out.append(Block("heading", " ".join([s, *title]), 2, page=n))
+            number = re.search(r"\d+", s)
+            last = (int(number[0]),) if number and not s.lower().startswith("part") else last
+            i = j
+            continue
+        head = _SECTION.match(s)
+        if head and len(s.split()) <= 12 and len(s) < 0.85 * full and not re.search(r"[.;,:]$", s) and re.search(r"[A-Za-z]{3}", s[head.end():]) and (s[head.end()].isupper() or "." in head[1]):
+            at = tuple(int(x) if x.isdigit() else ord(x) for x in head[1].split("."))
+            at = at[:-1] if len(at) == 2 and at[1] == 0 else at
+            # Numbers of sections go up. A dotted number can skip some, a plain one cannot: "75 Arlington Street" is not a section.
+            if at > last and (len(at) > 1 and at[0] - (last[0] if last else 0) <= 3 or len(at) == 1 and at[0] == (last[0] if last else 0) + 1 and (not chapters or len(s) < 0.5 * full)):
+                close()
+                out.append(Block("heading", s, 1 + min(3, max(2, len(at)) if chapters else len(at) + 1), page=n))
+                last = at
+                i += 1
+                continue
         if _BULLET.match(x) and len(s.split()) > 1:
             close()
         if not para:

@@ -95,3 +95,40 @@ def test_a_comment_over_several_lines_stays_in_its_code():
     code = "/*\n * The kernel maps both rings in one call, since version five point four,\n * so a second call is needed only for an older kernel.\n */\nptr = mmap(0, size, PROT_READ, MAP_SHARED, fd, 0);\nif (ptr == MAP_FAILED)\n        return 1;\n"
     got = reflow("The example needs two calls, and the text before the code is long enough to be a paragraph of prose.\n\n" + code)
     assert [b.kind for b in got] == ["para", "code"] and "older kernel" in got[1].text
+
+
+TOPICS = "Sets Logic Rings Clocks Queues Caches Memory Steps Fairness Time Modules Proofs Types Records Tuples Strings Graphs Values States Traces".split()
+
+
+def book():
+    body = "A line of the body that is long enough to be a whole line of a paragraph in this book.\n" * 12
+    pages = ["Contents\n" + "\n".join(f"{c}.{n} A section of it . . . . . {c * 10 + n}" for c in (1, 2) for n in range(1, 7))]
+    pages += ["75 Arlington Street, Suite 300\n" + body]
+    for c in (1, 2):
+        pages.append(f"Chapter {c}\nA Title: With\nTwo Lines\n" + body + f"{c * 10}\n")
+        for n in range(1, 11):
+            p = c * 10 + n
+            head = f"{p} CHAPTER {c}. A TITLE\n" if p % 2 == 0 else f"{c}.{n}. A RUNNING TITLE {p}\n"
+            pages.append(head + f"{c}.{n} A Section on {TOPICS[n + 10 * (c - 1) - 1]}\n" + body + ("The speci\ufffefication is here, and the specification is real\ufffetime, as a real-time system is.\n" + body if n == 3 else ""))
+    pages += ["Index\n" + "\n".join(f"term {i}, {i}, {i + 3}" for i in range(30))]
+    return pages
+
+
+def test_a_book_has_chapters_and_sections_and_no_running_titles():
+    got = pdf_blocks(book())
+    heads = [b.text for b in got if b.kind == "heading"]
+    assert [h for h in heads if h.startswith("Chapter")] == ["Chapter 1 A Title: With Two Lines", "Chapter 2 A Title: With Two Lines"]
+    assert "1.3 A Section on Rings" in heads and "2.10 A Section on Traces" in heads
+    assert not any("RUNNING" in b.text or "CHAPTER" in b.text for b in got if b.kind != "nav")
+    assert not any(h.startswith("75 Arlington") for h in heads)
+    assert [b.page for b in got if b.kind == "nav"] == [1, len(book())]
+    text = " ".join(b.text for b in got)
+    assert "The specification is here, and the specification is real-time" in text
+
+
+def test_a_list_of_contents_is_not_in_the_reading_copy():
+    from skimproof.bundle import build, to_read
+
+    src = build({"title": "B", "url": "", "path": "b.pdf", "kind": "pdf", "lang": "en"}, pdf_blocks(book()), [])
+    assert "term 7, 7, 10" not in to_read(src) and "left out" in to_read(src)
+    assert src["meta"]["words"] < sum(len(s["text"].split()) for s in src["sentences"])

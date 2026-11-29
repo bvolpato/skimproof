@@ -44,7 +44,7 @@ So a skimproof brief is as complete and as accurate as a careful fresh review, a
 ## Install
 
 ```bash
-uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.6.0" skimproof --help
+uvx --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@v0.7.0" skimproof --help
 uvx playwright install chromium-headless-shell   # one time
 ```
 
@@ -62,7 +62,7 @@ Then ask your agent: "Brief me on this article" with a link, an HTML or Markdown
 
 ## How it works
 
-1. **Capture.** A headless browser renders the page. Duplicated text and sticky headers go away, code loses its line numbers, and moving drawings are captured at their end state. Figures stay in their native format, with alt text, caption, SVG text, and OCR as separate layers. Manual pages, RFCs, and PDFs have no markup, so their layout becomes sections, paragraphs, lists, and code, and no word is lost.
+1. **Capture.** A headless browser renders the page. Duplicated text and sticky headers go away, code loses its line numbers, and moving drawings are captured at their end state. Figures stay in their native format, with alt text, caption, SVG text, and OCR as separate layers. Manual pages, RFCs, and PDFs have no markup, so their layout becomes chapters, sections, paragraphs, lists, and code, and no word is lost. Pages that are images are read with OCR. Formulas keep their TeX, or are rebuilt from how they are drawn.
 2. **Read.** The agent reads one compact copy, with a number for each sentence.
 3. **Write.** One brief. Each line ends with the numbers of its source sentences: `The limit is 64. [12 40-42]`.
 4. **Check.** Scripts find a number, a bound, or a command that does not match its quotes, and show the strongest sentences that were left out.
@@ -105,7 +105,7 @@ The tool stores nothing outside the bundle directory. Capture uses a browser on 
 
 ## Limits
 
-- Text and images only. A table drawn as an image is read by OCR, not as rows. Audio and video files are not read.
+- Text and images only. A table drawn as an image is read by OCR, not as rows. OCR makes mistakes, so look at the page before you use a number from a scan. Audio and video files are not read.
 - Capture runs page scripts, so do not point it at a page that you would not open.
 - The checks prove form. A verdict from a model is evidence, not proof.
 - The fast default has no second reader. The optional proof costs about 5 times a one-shot brief.

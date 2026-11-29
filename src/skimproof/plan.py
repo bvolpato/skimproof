@@ -14,7 +14,8 @@ PART = 18_000  # words that one reader takes. Each reader also costs its own sta
 def budget(words: int, docs: int) -> int:
     """Words for the whole brief: a fifth of a short source, a twentieth of a large set."""
     share = 0.2 if words <= 8_000 else 0.12 if words <= 20_000 else 0.06 if words <= 60_000 else 0.045
-    return int(max(150, min(round(words * share, -1), 900 if docs <= 1 else 4_500)))
+    cap = 4_500 if docs > 1 or words > 60_000 else 2_500 if words > 12_000 else 900
+    return int(max(150, min(round(words * share, -1), cap)))
 
 
 def _size(rows: list[dict]) -> int:
@@ -47,8 +48,9 @@ def _parts(src: dict, size: int) -> list[list[dict]]:
         if parts[-1] and _size(parts[-1]) + _size(piece) / 2 > want:
             parts.append([])
         parts[-1] += piece
-    if len(parts) > 1 and _size(parts[-1]) < want * 0.35:
-        parts[-2] += parts.pop()
+    if len(parts) > 1 and _size(parts[-1]) < want * 0.55:
+        last = parts.pop()
+        parts[-1] = parts[-1] + last
     return parts
 
 
@@ -61,8 +63,12 @@ def make(d: Path, size: int = PART, words: int = 0, purpose: str = "") -> list[s
         t = tokens((d / "read.md").read_text(encoding="utf-8")) if (d / "read.md").exists() else total * 4 // 3
         return [f"One reader is enough: {d / 'read.md'}, about {t:,} tokens. Brief: about {goal} words."]
     parts = _parts(src, size)
+    if [s["id"] for p in parts for s in p] != [s["id"] for s in src["sentences"]]:
+        raise SystemExit("The plan does not give each sentence to one reader. Report this, and do not use it.")
     home = d / "parts"
     home.mkdir(exist_ok=True)
+    if list(home.glob("*.brief.md")):
+        raise SystemExit(f"{home} has the work of readers. Use it, or choose a new bundle.")
     for old in home.glob("*.md"):
         old.unlink()
     weight = [_size(p) ** 0.7 for p in parts]

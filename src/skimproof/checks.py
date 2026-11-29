@@ -464,7 +464,9 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             origin = {norm(x) for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents for x in sents[a["s"]]["text"].splitlines()}
             for c in b["cites"]:
                 cited.setdefault(c, i)
-            lost = [x for x in b["text"].splitlines() if x.strip() and norm(x) not in origin and not any(norm(x) in o for o in origin)]
+            # A listing in a PDF can be text, and then a line can go over the end of a sentence.
+            whole = norm(" ".join(sents[a["s"]]["text"] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents))
+            lost = [x for x in b["text"].splitlines() if x.strip() and norm(x) not in origin and not any(norm(x) in o for o in origin) and norm(x) not in whole]
             if not b["cites"]:
                 err("uncited", f"line {b['line']}", "a code block needs its unit on the fence, for example ```sh [u07]")
             elif lost:

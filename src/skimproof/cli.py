@@ -74,8 +74,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {x['id']:4} {x['name']}: {x['words']} words, {x['figures']} figures ({x['extractor']})" + (f" [{x['group']}]" if x.get("group") else ""))
         for x in m.get("docs") or [m]:
             v = x.get("skipped_visuals") or {}
-            if v.get("small") or v.get("hidden"):
-                print(f"  {x.get('id', '')} skipped images: {v.get('small', 0)} small, {v.get('hidden', 0)} hidden. Open the page if one can be a figure.")
+            if v.get("small") or v.get("hidden") or v.get("duplicate"):
+                print(f"  {x.get('id', '')} skipped images: {v.get('small', 0)} small, {v.get('hidden', 0)} hidden, {v.get('duplicate', 0)} repeated. Open the page if one can be a figure.")
+        for x in m.get("docs") or [m]:
+            if x.get("unread_pages"):
+                print(f"  {x.get('name', '')} {x['unread_pages']} pages are images that nothing could read. Install an OCR engine: skimproof[ocr].")
         if m.get("empty"):
             print(f"  empty, left out: {', '.join(m['empty'])}")
         for f in src["figures"]:

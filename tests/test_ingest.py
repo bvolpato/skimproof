@@ -102,3 +102,94 @@ def test_remote_markdown_is_read_without_a_browser(tmp_path, monkeypatch):
     finally:
         server.shutdown()
     assert src["meta"]["title"] == "Notes" and src["meta"]["url"].endswith("/notes.md") and src["sentences"][-1]["text"] == "The limit is 64."
+
+
+def test_a_scanned_pdf_is_read_with_ocr(tmp_path):
+    import pytest
+    from PIL import Image, ImageDraw, ImageFont
+
+    from skimproof import ocr
+    from skimproof.capture import ingest
+
+    pages = []
+    for lines in (["The ring has a head and a tail,", "and each side moves one of them."], ["The limit of this queue is 4096", "entries in each ring."]):
+        im = Image.new("RGB", (1240, 1754), "white")
+        draw = ImageDraw.Draw(im)
+        for i, line in enumerate(lines):
+            draw.text((120, 200 + 70 * i), line, fill="black", font=ImageFont.load_default(44))
+        pages.append(im)
+    pages[0].save(tmp_path / "scan.pdf", save_all=True, append_images=pages[1:])
+    src = ingest(str(tmp_path / "scan.pdf"), tmp_path / "none", run_ocr=False)
+    if not ocr.available():
+        assert src["meta"]["unread_pages"] == 2
+        pytest.skip("no OCR engine")
+    src = ingest(str(tmp_path / "scan.pdf"), tmp_path / "b")
+    text = " ".join(s["text"] for s in src["sentences"])
+    assert "The ring has a head and a tail, and each side moves one of them." in text and "4096" in text
+    assert src["meta"]["unread_pages"] == 0 and "OCR for 2 of 2 pages" in src["meta"]["extractor"] and not src["figures"]
+
+
+@pytest.mark.browser
+def test_images_of_one_image_server_are_not_duplicates(tmp_path):
+    import io
+    import urllib.parse
+
+    from PIL import Image
+
+    def png(color):
+        b = io.BytesIO()
+        Image.new("RGB", (640, 360), color).save(b, "PNG")
+        return b.getvalue()
+
+    import http.server
+    import threading
+
+    class Server(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            body, kind = (png(q["url"][0]), "image/png") if self.path.startswith("/_next/image") else (PAGE.encode(), "text/html")
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    text = "<p>" + "This is a sentence of the article that is long enough to be prose. " * 4 + "</p>"
+    img = lambda c, w: f'<img src="/_next/image?url={c}&w={w}&q=75" alt="{c}" width="640" height="360">'  # noqa: E731
+    PAGE = f"<html><body><article><h1>T</h1>{text}{img('red', 640)}{text.replace('a sentence', 'one sentence')}{img('blue', 640)}{img('red', 1080)}</article></body></html>"
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        src = ingest(f"http://127.0.0.1:{server.server_port}/post", tmp_path / "b", run_ocr=False)
+    finally:
+        server.shutdown()
+    assert [f["layers"]["alt"] for f in src["figures"]] == ["red", "blue"] and src["meta"]["skipped_visuals"]["duplicate"] == 1
+
+
+@pytest.mark.browser
+def test_math_keeps_its_tex_and_player_controls_go_away(tmp_path):
+    katex = '<span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n_{\\text{experts}} \\ge 2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">n experts</span></span>'
+    text = "This is a sentence of the article that is long enough to be prose. " * 4
+    (tmp_path / "a.html").write_text(
+        f"<html><body><article><h1>T</h1><p>{text}</p><p>The number is {katex} for each rank.</p><table><tr><th>Model</th><th>{katex}</th></tr><tr><td>A</td><td>384</td></tr></table>"
+        f"<div><button>Pause</button><button>Next</button></div><p>{text}</p></article></body></html>")
+    src = ingest(str(tmp_path / "a.html"), tmp_path / "b", run_ocr=False)
+    texts = [s["text"] for s in src["sentences"]]
+    assert any(t == "The number is n_{\\text{experts}} \\ge 2 for each rank." for t in texts)
+    assert any("n_{\\text{experts}} \\ge 2: 384" in t for t in texts) and not any("Pause" in t for t in texts)
+
+
+@pytest.mark.browser
+def test_math_that_is_only_drawn_is_rebuilt_from_its_layout(tmp_path):
+    v = lambda top, t: f'<span style="top:{top}em"><span class="pstrut"></span><span class="mord">{t}</span></span>'  # noqa: E731
+    vlist = lambda *x: f'<span class="vlist-t"><span class="vlist-r"><span class="vlist">{"".join(x)}</span><span class="vlist-s">\u200b</span></span></span>'  # noqa: E731
+    frac = f'<span class="mord"><span class="mfrac">{vlist(v(-2.3, "128C"), v(-3.2, ""), v(-3.7, "BH"))}</span></span>'
+    sup, low = f'<span class="msupsub">{vlist(v(-3.06, "2"))}</span>', f'<span class="msupsub">{vlist(v(-2.55, "max"))}</span>'
+    k = lambda inner: f'<span class="katex"><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut"></span>{inner}</span></span></span>'  # noqa: E731
+    sp = '<span class="mspace" style="margin-right:0.2778em"></span>'
+    text = "This is a sentence of the article that is long enough to be prose. " * 4
+    (tmp_path / "a.html").write_text(f"<html><body><article><h1>T</h1><p>{text}</p><p>We need {k(frac + sp + '≥' + sp + '2')} and {k('x' + sup)} for {k('C' + low)}.</p><p>{text}</p></article></body></html>")
+    src = ingest(str(tmp_path / "a.html"), tmp_path / "b", run_ocr=False)
+    assert any(s["text"] == "We need BH/128C ≥ 2 and x^2 for C_max." for s in src["sentences"])

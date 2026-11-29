@@ -83,6 +83,31 @@ def test_plan_gives_each_sentence_to_one_reader(tmp_path):
     assert plan.make(d, 100_000)[0].startswith("One reader")
 
 
+def test_each_size_of_part_gives_each_sentence_to_one_reader():
+    # A short last part joins the part before it. That must not change any other part.
+    sizes = [400, 380, 420, 390, 410, 60]
+    src = {"sentences": []}
+    for i, n in enumerate(sizes):
+        src["sentences"].append({"id": f"h{i}", "kind": "heading", "level": 2, "text": f"Part {i}"})
+        src["sentences"] += [{"id": f"s{i}-{j}", "kind": "para", "text": "one two three four five six seven eight nine ten"} for j in range(n // 10)]
+    ids = [s["id"] for s in src["sentences"]]
+    for size in range(150, 900, 10):
+        assert [s["id"] for p in plan._parts(src, size) for s in p] == ids
+
+
+def test_a_plan_does_not_remove_the_work_of_readers(tmp_path):
+    import pytest
+
+    (tmp_path / "a.md").write_text("# T\n\n" + "\n\n".join(f"## Part {i}\n\n" + " ".join(f"Fact {i} {j} is here." for j in range(40)) for i in range(12)))
+    d = tmp_path / "b"
+    ingest(str(tmp_path / "a.md"), d, run_ocr=False)
+    plan.make(d, 500)
+    (d / "parts" / "01.brief.md").write_text("work")
+    with pytest.raises(SystemExit):
+        plan.make(d, 500)
+    assert (d / "parts" / "01.brief.md").read_text() == "work"
+
+
 def test_a_quote_that_starts_with_it_brings_the_sentence_before(tmp_path):
     d, n = bundle(tmp_path, "# T\n## Answer\nThe cache is off by default. [{n2}]\n", "# A\n\nThe cache keeps builds fast. It is off by default. Other text is here.\n")
     _, L = checks.load_brief(d, json.loads((d / "source.json").read_text()))

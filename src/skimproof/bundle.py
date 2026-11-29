@@ -109,7 +109,7 @@ def build(meta: dict, blocks: list[Block], figures: list[dict]) -> dict:
             sentences.append({"id": f"s{sid:04d}", "kind": "heading", "block": bi, "level": b.level, "text": b.text})
         elif b.text:
             seen.add(key)
-            parts = [b.text] if b.kind in ("code", "row") else split_sentences(b.text)
+            parts = [b.text] if b.kind in ("code", "row", "nav") else split_sentences(b.text)
             for p in parts:
                 sid += 1
                 s = {"id": f"s{sid:04d}", "kind": b.kind, "block": bi, "text": p, "under": heading[-1] if heading else ""}
@@ -177,7 +177,7 @@ def merge(parts: list[tuple[str, str, dict]]) -> dict:
             figures.append(g)
         m = src["meta"]
         docs.append({"id": sub, "name": name, "title": m.get("title", ""), "url": m.get("url", ""), "path": m.get("path", ""), "words": m["words"], "kind": m["kind"], "extractor": m.get("extractor", ""), "figures": len(src["figures"]),
-                     "group": m.get("group", ""), "updated": m.get("updated", ""), "skipped_visuals": m.get("skipped_visuals", {})})
+                     "group": m.get("group", ""), "updated": m.get("updated", ""), "skipped_visuals": m.get("skipped_visuals", {}), "unread_pages": m.get("unread_pages", 0)})
     first_meta = parts[0][2]["meta"]
     meta = {"title": f"{len(docs)} documents", "url": "", "path": "", "lang": first_meta.get("lang", ""), "kind": "set", "docs": docs, "words": sum(x["words"] for x in docs), "ocr": first_meta.get("ocr", []),
             "schema": SCHEMA, "captured": first_meta["captured"], "empty": empty, "extractor": "", "duplicate_blocks_dropped": sum(p[2]["meta"]["duplicate_blocks_dropped"] for p in parts)}
@@ -220,6 +220,8 @@ def to_read(src: dict, ids: set[str] | None = None) -> str:
         if s["kind"] == "heading":
             cols = []
             out += ["", "#" * max(2, s["level"]) + f" {s['text']}", ""]
+        elif s["kind"] == "nav":
+            out.append("(a list of contents or an index, left out)")
         elif s["kind"] == "code":
             lines = s["text"].splitlines()
             more = f"\n(+{len(lines) - CODE_LINES} lines in source.md)" if len(lines) > CODE_LINES else ""

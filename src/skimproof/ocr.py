@@ -72,6 +72,35 @@ def read(path: Path, use: list[str] | None = None) -> dict[str, list[dict]]:
     return out
 
 
+def page_text(lines: list[dict]) -> str:
+    """Lines of one page, from top to bottom, with indents. Pieces on one height are one line, and columns stay apart."""
+    if not lines:
+        return ""
+    left = min(x["box"][0] for x in lines)
+    size = sorted(x["box"][2] / max(1, len(x["text"])) for x in lines)[len(lines) // 2] or 0.01
+    right = [x for x in lines if x["box"][0] > 0.48 and len(x["text"].split()) >= 3]
+    first = [x for x in lines if x["box"][0] + x["box"][2] < 0.55 and len(x["text"].split()) >= 3]
+    if min(len(right), len(first)) > 0.3 * len(lines):  # two columns
+        a = [x for x in lines if x["box"][0] <= 0.48]
+        return page_text_rows(a, left, size) + "\n" + page_text_rows([x for x in lines if x["box"][0] > 0.48], min(x["box"][0] for x in right), size)
+    return page_text_rows(lines, left, size)
+
+
+def page_text_rows(lines: list[dict], left: float, size: float) -> str:
+    rows: list[list[dict]] = []
+    for x in sorted(lines, key=lambda x: x["box"][1]):
+        mid = x["box"][1] + x["box"][3] / 2
+        if rows and rows[-1][0]["box"][1] <= mid <= rows[-1][0]["box"][1] + rows[-1][0]["box"][3]:
+            rows[-1].append(x)
+        else:
+            rows.append([x])
+    out = []
+    for r in rows:
+        r.sort(key=lambda x: x["box"][0])
+        out.append(" " * max(0, round((r[0]["box"][0] - left) / size)) + " ".join(x["text"] for x in r))
+    return "\n".join(out)
+
+
 _NUM = re.compile(r"\d[\d,]*\.?\d*\s?(?:%|[kKMGTB]\b|ms\b)?")
 
 

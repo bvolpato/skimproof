@@ -140,7 +140,7 @@ def _ingest(targets: list[str], out: Path, run_ocr: bool | str, storage_state: s
 def _read_images(got: list[tuple[str, Path, dict]], mode: str) -> None:
     """OCR after capture, several images at a time. Real SVG text is exact, so OCR is only for pixels and for text drawn as outlines."""
     engines = ocr.engines(mode)
-    jobs = [(home / f["view"], f) for _, home, one in got for f in one["figures"] if engines and f.get("view") and len(f["layers"].get("svg") or []) < 3]
+    jobs = [(home / f["view"], f) for _, home, one in got for f in one["figures"] if engines and f.get("view") and len(f["layers"].get("svg") or []) < 3 and f["kind"] != "page render"]
 
     if len(jobs) < 4:
         texts = [ocr.read(path, engines) for path, _ in jobs]
@@ -502,6 +502,39 @@ def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") 
 _CAPTION = re.compile(r"^\s*((?:Figure|Fig\.|Table)\s*\d+[.:].{5,})", re.IGNORECASE | re.MULTILINE)
 
 
+def _trim(im):
+    """Without the empty margins of the page."""
+    from PIL import ImageChops, ImageOps
+
+    gray = im.convert("L")
+    box = ImageChops.invert(gray).getbbox()
+    return ImageOps.expand(im.crop(box), 24, "white") if box else im
+
+
+def _read_scans(doc, texts: list[str], scans: list[int], out: Path) -> tuple[list[str], int]:
+    """Pages that are images have no text, so OCR them. Returns the texts and how many pages stay unread."""
+    engines = ocr.engines("fast")
+    if not scans or not engines:
+        return texts, len(scans)
+    home = out / "input" / "pages"
+    home.mkdir(parents=True, exist_ok=True)
+    files = []
+    for n in scans:
+        f = home / f"{n + 1:04d}.png"
+        doc[n].render(scale=2.4).to_pil().convert("L").save(f, compress_level=3)
+        files.append(f)
+    if len(files) < 4:
+        got = [ocr.read(f, engines) for f in files]
+    else:
+        with ProcessPoolExecutor(min(4, len(files))) as pool:
+            got = list(pool.map(ocr.read, files, [engines] * len(files)))
+    texts = list(texts)
+    for n, layers in zip(scans, got, strict=True):
+        lines = next(iter(layers.values()), [])
+        texts[n] = ocr.page_text(lines) or texts[n]
+    return texts, sum(not texts[n].strip() for n in scans)
+
+
 def _pdf(path: Path, out: Path, url: str = "") -> dict:
     """Text by page. Figures are embedded images, plus a page render for each page with a numbered caption."""
     import pypdfium2 as pdfium
@@ -523,7 +556,9 @@ def _pdf(path: Path, out: Path, url: str = "") -> dict:
     texts = []
     for n in range(len(doc)):
         tp = doc[n].get_textpage()
-        texts.append((pdf_lines(tp, doc[n].get_width()) or tp.get_text_bounded().replace("\r\n", "\n")).replace("\ufffe", "-"))
+        texts.append(pdf_lines(tp, doc[n].get_width()) or tp.get_text_bounded().replace("\r\n", "\n"))
+    scans = [n for n, t in enumerate(texts) if len(t.split()) < 12 and any(doc[n].get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]))]
+    texts, unread = _read_scans(doc, texts, scans, out)
     blocks = pdf_blocks(texts)
     if not any(b.kind == "heading" for b in blocks):  # a page number is better than no place at all
         at, placed = 0, []
@@ -542,13 +577,13 @@ def _pdf(path: Path, out: Path, url: str = "") -> dict:
                 im = obj.get_bitmap(render=True).to_pil()
             except Exception:
                 continue
-            if im.width >= 200 and im.height >= 120:
+            if im.width >= 200 and im.height >= 120 and n not in scans:  # the image of a scanned page is its text
                 refs.append(add(im, "", "embedded image", n + 1))
         if caps:
-            refs.append(add(page.render(scale=2.2).to_pil(), " | ".join(caps)[:600], "page render", n + 1))
+            refs.append(add(_trim(page.render(scale=2.2).to_pil()), " | ".join(caps)[:600], "page render", n + 1))
         if refs:
             last = max((i for i, b in enumerate(blocks) if 0 < b.page <= n + 1), default=-1)
             blocks.insert(last + 1, Block("figure", "", figures=refs, page=n + 1))
     first = next((b.text for b in blocks if b.kind == "heading" and b.level == 1), "")
     title = (doc.get_metadata_dict().get("Title") or first or path.stem).strip()
-    return build({"title": title, "path": "" if url else path.name, "url": url, "named": bool(url and title != path.stem), "kind": "pdf", "extractor": "pypdfium2", "pages": len(doc)}, blocks, figs)
+    return build({"title": title, "path": "" if url else path.name, "url": url, "named": bool(url and title != path.stem), "kind": "pdf", "extractor": "pypdfium2" + (f", OCR for {len(scans) - unread} of {len(doc)} pages" if scans else ""), "pages": len(doc), "unread_pages": unread}, blocks, figs)

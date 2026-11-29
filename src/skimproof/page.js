@@ -71,6 +71,14 @@
       .map((t) => t.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
   }
 
+  // The same image in another size is a duplicate. Another image of the same image server is not.
+  function imageKey(src) {
+    if (!/^https?:/.test(src)) return src.slice(0, 400);
+    const u = new URL(src);
+    for (const k of [...u.searchParams.keys()]) if (/^(w|h|q|width|height|quality|dpr|fit|crop|auto|format|fm|s|size|resize|fl|f)$/i.test(k)) u.searchParams.delete(k);
+    return u.href;
+  }
+
   function tag() {
     for (const d of document.querySelectorAll('details')) d.open = true;
     const root = pickRoot();
@@ -87,7 +95,7 @@
       const strip = r.width >= 400 && (e.naturalHeight || 0) >= 150;
       if (r.width < 100 || (r.height < 60 && !strip)) { small++; continue; }
       const src = e.currentSrc || e.src || e.data || e.querySelector('source')?.src || '';
-      const key = src ? src.split('?')[0] : '';
+      const key = imageKey(src);
       if (key && seen.has(key)) { dup++; e.setAttribute('data-skimproof-hidden', ''); continue; }
       if (key) seen.add(key);
       const id = 'f' + String(out.length + 1).padStart(2, '0');
@@ -134,6 +142,23 @@
     }
   }
 
+  // KaTeX can draw a formula with no TeX in the page. Its layout says what is a fraction, an index, or a power.
+  function katexText(n) {
+    if (n.nodeType === 3) return n.nodeValue.replace(/[\u200b\u2061]/g, '');
+    if (n.nodeType !== 1) return '';
+    const is = (...c) => c.some((x) => n.classList.contains(x));
+    if (is('strut', 'pstrut', 'frac-line', 'vlist-s', 'nulldelimiter', 'katex-mathml', 'hide-tail', 'overline-line', 'underline-line')) return '';
+    const kids = (e) => [...e.childNodes].map(katexText).join('');
+    if (is('mspace')) return parseFloat(n.style.marginRight) > 0.2 ? ' ' : '';
+    const levels = () => [...(n.querySelector('.vlist')?.children || [])].map((e) => [parseFloat(e.style.top) || 0, kids(e).trim()]).filter((x) => x[1]).sort((a, b) => a[0] - b[0]);
+    const group = (t) => /^[\w.∞°%]+$/.test(t) ? t : `(${t})`;
+    if (is('mfrac')) { const l = levels(); return l.length > 1 ? `${group(l[0][1])}/${group(l[l.length - 1][1])}` : kids(n); }
+    if (is('msupsub')) { const l = levels(); return l.length > 1 ? `_${group(l[l.length - 1][1])}^${group(l[0][1])}` : l.length ? (l[0][0] < -2.8 ? '^' : '_') + group(l[0][1]) : ''; }
+    if (is('op-limits')) { const l = levels(), m = l.findIndex((x) => /^[∑∏∫⋃⋂]|^(?:max|min|lim|sup|inf|arg)/.test(x[1])); return m < 0 ? kids(n) : l[m][1] + (l[m + 1] ? `_(${l.slice(m + 1).map((x) => x[1]).join(' ')})` : '') + (m ? `^(${l.slice(0, m).map((x) => x[1]).join(' ')})` : '') + ' '; }
+    if (is('sqrt')) return `sqrt(${levels().map((x) => x[1]).find(Boolean) || kids(n)})`;
+    return kids(n);
+  }
+
   function swap() {
     for (const e of document.querySelectorAll('[data-skimproof-hidden]')) e.remove();
     // Hidden copies of visible text (mobile variants) would count twice. Hidden tabs with other text stay.
@@ -158,6 +183,22 @@
       const link = host.closest('a[href]');
       (link && words(link.innerText) === 0 ? link : host).replaceWith(p);
     }
+    // Math: keep the TeX that the page was made from. The drawn glyphs lose their structure, and some pages hide them from text.
+    const tex = (e) => (e.querySelector('annotation[encoding="application/x-tex"]')?.textContent || e.getAttribute('alttext') || e.querySelector('math[alttext]')?.getAttribute('alttext') || e.getAttribute('data-tex') || e.querySelector('[data-tex]')?.getAttribute('data-tex') || '').trim();
+    for (const e of root.querySelectorAll('.katex-display,.katex,mjx-container,.MathJax,.MathJax_Display,math')) {
+      if (!e.isConnected || e.closest('[data-skimproof-math]')) continue;
+      const t = tex(e) || (e.querySelector('.katex-html') ? katexText(e.querySelector('.katex-html')) : '');
+      if (!t) continue;
+      const big = e.matches('.katex-display,.MathJax_Display,[display="true"],[display="block"]');
+      const span = document.createElement(big ? 'p' : 'span'), code = document.createElement('code');
+      code.textContent = t.replace(/\s+/g, ' ');
+      span.setAttribute('data-skimproof-math', '');
+      span.append(code);
+      e.replaceWith(span);
+    }
+    for (const e of root.querySelectorAll('script[type^="math/tex"]')) { const c = document.createElement('code'); c.textContent = e.textContent.trim(); e.replaceWith(c); }
+    // The controls of a player or a demo are not text of the article.
+    for (const e of root.querySelectorAll('button,input,select,[role=slider],[role=toolbar]')) if (words(e.textContent) <= 4 && !e.querySelector('[data-skimproof],pre,code')) e.remove();
     // A "top" or permalink mark in a heading is not part of its text.
     for (const a of document.querySelectorAll('h1 a[href*="#"],h2 a[href*="#"],h3 a[href*="#"],h4 a[href*="#"]')) if (/^(top|back to top|¶|#|§|🔗|link|permalink)$/i.test(a.textContent.trim())) a.remove();
     // Line-number gutters merge into code text and corrupt numbers.

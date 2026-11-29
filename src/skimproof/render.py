@@ -280,7 +280,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             native = (f.get("native") or {}).get("url") or ""
             link = native if native.startswith("http") else page
             origin = f' <a href="{e(link)}">{"original file" if link == native else "in " + e(docs[f["doc"]]["name"]) if docs else "original page"}</a>' if link else ""
-            put(f'<figure id="{e(b["fig"])}" data-u="{" ".join(m.get("links", []))}"><button class="zoom" title="Enlarge"><img src="{_img(d, f, embed)}" alt="{e(b["text"])}" loading="lazy"></button><figcaption><b>{e(b["text"])}</b>{origin}</figcaption></figure>')
+            put(f'<figure id="{e(b["fig"])}" data-u="{" ".join(m.get("links", []))}"><button class="zoom" title="Enlarge"><img src="{_img(d, f, embed)}" alt="{e(b["text"])}"></button><figcaption><b>{e(b["text"])}</b>{origin}</figcaption></figure>')
         elif b["kind"] == "code":
             used.update(a["s"] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s"))
             put(f'<div class="cb"><pre data-u="{" ".join(b["cites"])}"><code>{e(b["text"])}</code></pre><button class="copy">Copy</button></div>')
