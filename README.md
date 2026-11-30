@@ -13,7 +13,7 @@
   <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">Research</a>
 </p>
 
-Give your coding agent a long article, a paper, a PDF, or a folder of documents. You get one short page in which **each statement shows the source sentences that it rests on, word for word**, and everything that was left out is listed.
+Give your coding agent a long article, a paper, a PDF, a folder of documents, or a whole repository. You get one short page in which **each statement shows the source sentences or the lines of code that it rests on, word for word**, and everything that was left out is listed.
 
 <p align="center">
   <a href="https://bvolpato.github.io/skimproof/#example"><img src="https://raw.githubusercontent.com/bvolpato/skimproof/main/assets/example.png" width="820" alt="A source on the left and its brief on the right. Two threads join a limit in the brief to the source sentences that it rests on, with the verdict of an independent reader below."></a>
@@ -72,6 +72,33 @@ Keep in mind: It was not tested in a storm. [88]
 ![The outer zone started slowest and gained most](f02)
 ```
 
+## Skim a repository
+
+> Skim https://github.com/bvolpato/ivygrep
+
+A repository, or a folder of code, becomes one page that a new contributor reads in 10 to 15 minutes: the parts and **a picture of who calls whom that a script draws from the calls**, flows in which **each arrow cites the line of the call**, what is stored and where, where to start a change, and limits. See the [page about ivygrep](https://bvolpato.github.io/skimproof/demos/ivygrep.html): 84,921 lines of source in 14 minutes.
+
+<p align="center">
+  <a href="https://bvolpato.github.io/skimproof/demos/ivygrep.html"><img src="https://raw.githubusercontent.com/bvolpato/skimproof/main/assets/repository.png" width="620" alt="The page of a repository: boxes for the parts with arrows for the calls between them, and below it a flow in which each step names two functions and shows the line of the call."></a>
+</p>
+
+| | Step | Who | LLM |
+|---|---|---|---|
+| 1 | `skimproof capture <folder or repository link>` sorts the committed files into source, tests, generated, and vendored code, parses the source, and writes a map of what is central | script | no |
+| 2 | The agent writes `outline.json`: the parts, the flows, and what is set aside. `build` checks that each source file has a place, and writes `focus.md`, the code to read | **your agent** | **yes** |
+| 3 | The agent reads the code and writes `brief.md` | **your agent** | **yes** |
+| 4 | `skimproof build <folder>` checks each citation and arrow, draws the picture, and writes `brief.html` | script | no |
+
+- **An arrow is proved, a name match, or inferred, and the page shows which.** Proved: an import, a path, or a known type names the target. On four public Python projects, 3,404 of the 3,405 proved calls that [jedi](https://github.com/davidhalter/jedi) could decide were the same. Name match: the line names it, and the type is not known. Inferred: HTTP, a queue, a trait. The picture uses proved calls only.
+- **`build` stops** at a line that does not exist, a name that is not in the cited lines, a call outside the function that it claims, a citation that shows only a signature, or a source file that no part has and nobody set aside.
+- **Vendored code is mentioned and not read**: its name, its version, and who imports it. `.gitattributes` decides if it says something.
+- **Documents and code that disagree** are on the page as conflicts.
+- **No code of the repository runs**, only committed files are read, and links go to that commit. With `--no-snippets`, the page links to lines and has no code in it.
+
+Calls are parsed for Rust, Python, TypeScript, JavaScript, Go, and Java. In other languages, files can be cited, and arrows are name matches or inferred. The skill has what it needs. In Python, install `skimproof[code]`. For a very large repository, give a folder of it. For more depth, add `--team` (several readers, two to three times the tokens).
+
+Tested on three public repositories with 15 questions each that were written from the code before any page existed ([evals/CODE.md](https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md)). Closed book, fresh readers answered 73% to 85% of the points from the page, and 2% to 8% from the README. Readers who explored the code with the questions in hand answered 90% to 97%. One page costs 300,000 to 540,000 tokens and 6 to 12 minutes.
+
 ## Use it from Python
 
 The same two steps, and a function of yours in place of the agent:
@@ -109,7 +136,7 @@ r = skimproof.build(b)        # no model
 r.errors, r.warnings, r.statements, r.left_out
 ```
 
-If a model call fails, the folder stays, and `skimproof.finish("article", llm=llm)` runs only the missing calls. Failures that you can act on raise `skimproof.SkimError`. For scanned pages and text in images, install `skimproof[ocr]`. A function that gets only text does not see the figures. An agent that follows `task.file` can open them.
+If a model call fails, the folder stays, and `skimproof.finish("article", llm=llm)` runs only the missing calls. Failures that you can act on raise `skimproof.SkimError`. For scanned pages and text in images, install `skimproof[ocr]`. For repositories, install `skimproof[code]`: `skimproof.skim("path/to/project", "project", llm=llm)`. A function that gets only text does not see the figures. An agent that follows `task.file` can open them.
 
 ## What the scripts check
 
@@ -145,12 +172,13 @@ Lock with `uv lock --config-file uv.toml`. A plain `uv lock` can copy settings f
 
 ## Privacy
 
-The tool stores nothing outside the bundle directory. Capture uses a browser on your machine and downloads only the page and its images. The saved source and `brief.html` have local file names and no local paths. The task files have the path of the bundle, so share `brief.html` and not the folder. Your agent decides where the text goes, so use it with documents that your model provider may see.
+The tool stores nothing outside the bundle directory. Capture uses a browser on your machine and downloads only the page and its images. The saved source and `brief.html` have local file names and no local paths. The task files have the path of the bundle, so share `brief.html` and not the folder. The page of a repository has lines of its code, and the bundle has a copy of it: use `--no-snippets` for code that others must not see. Your agent decides where the text goes, so use it with documents that your model provider may see.
 
 ## Limits
 
 - Text and images only. A table drawn as an image is read by OCR, not as rows. OCR makes mistakes, so look at the page before you use a number from a scan. Audio and video files are not read.
 - Capture runs page scripts, so do not point it at a page that you would not open.
+- For code, the checks see a wrong line, and not a wrong story: for a decision, use a second reader. Plugins, macros, and events are inferred at best. Reasons come only from documents and comments.
 - The checks prove form. A verdict from a model is evidence, not proof.
 - No second reader runs unless you ask. The full proof costs about 5 times a one-shot brief.
 

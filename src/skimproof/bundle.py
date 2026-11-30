@@ -23,7 +23,12 @@ def sha256(data: bytes) -> str:
 
 
 def load(d: Path) -> dict:
-    return json.loads((d / "source.json").read_text(encoding="utf-8"))
+    src = json.loads((d / "source.json").read_text(encoding="utf-8"))
+    if (d / "code.json").exists():
+        from .codemap import open_code
+
+        src["code"] = open_code(d)  # a repository: citations can also name lines of code
+    return src
 
 
 def save(d: Path, src: dict) -> None:
@@ -256,9 +261,9 @@ def to_read(src: dict, ids: set[str] | None = None) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)) + "\n"
 
 
-def tokens(text: str) -> int:
-    """A rough count, to plan the reading."""
-    return len(text) // 4
+def tokens(text: str, code: bool = False) -> int:
+    """A rough count, to plan the reading. Code with line numbers takes about twice the tokens of prose."""
+    return int(len(text) / (2.2 if code else 4))
 
 
 def figure_text(f: dict) -> dict[str, str]:

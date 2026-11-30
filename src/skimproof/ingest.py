@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import io
 import re
 import shutil
@@ -115,7 +116,16 @@ def is_bundle(d: Path) -> bool:
     return (d / "source.json").exists() and (d / "source.md").exists()
 
 
-def ingest(targets: str | list[str], out: Path, *, run_ocr: bool | str = True, storage_state: str | None = None, force: bool = False) -> dict:
+def is_code(targets: list[str]) -> bool:
+    """One target that is a repository or a folder of code. Several targets are documents."""
+    from . import repo
+
+    if len(targets) != 1:
+        return False
+    return repo.is_repo_url(targets[0]) or (targets[0] != "-" and not re.match(r"https?://", targets[0]) and repo.has_code(Path(targets[0]).expanduser()))
+
+
+def ingest(targets: str | list[str], out: Path, *, run_ocr: bool | str = True, storage_state: str | None = None, force: bool = False, docs_only: bool = False, snippets: bool = True) -> dict:
     """Capture one or more documents into one bundle. A failed capture leaves nothing behind and changes nothing."""
     targets = [targets] if isinstance(targets, str) else targets
     mode = "fast" if run_ocr is True else (run_ocr or "none")
@@ -132,7 +142,7 @@ def ingest(targets: str | list[str], out: Path, *, run_ocr: bool | str = True, s
         try:
             if full:
                 new = Path(tempfile.mkdtemp(prefix=f".{home.name}.", dir=home.parent))
-            src = _ingest(targets, new, mode, storage_state)
+            src = _ingest(targets, new, mode, storage_state) if docs_only or not is_code(targets) else _ingest_code(targets[0], new, mode, snippets)
             if full:
                 _swap(home, new)
             return src
@@ -179,6 +189,46 @@ def _ingest(targets: list[str], out: Path, mode: str, storage_state: str | None)
     if not any(s["kind"] != "heading" for s in src["sentences"]):
         unread = sum(one["meta"].get("unread_pages") or 0 for _, _, one in got)
         raise SkimError(f"There is no text to cite in {', '.join(targets)}." + (f" {unread} pages are images: install an OCR engine (skimproof[ocr]), or do not use --ocr none." if unread else ""))
+    save(out, src)
+    return src
+
+
+def _ingest_code(target: str, out: Path, mode: str, snippets: bool) -> dict:
+    """A repository: the code that can be cited, its map, and the documents that explain it. No code of it runs."""
+    from . import codemap, repo, syntax
+    from .bundle import SCHEMA
+
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = None
+    try:
+        folder = ""
+        d = Path(target).expanduser()
+        if repo.is_repo_url(target):
+            tmp = Path(tempfile.mkdtemp(prefix="skimproof-"))
+            d, folder = repo.clone(target, tmp / "clone")
+        r = repo.inventory(d, folder)
+        if not r.of("source"):
+            raise SkimError(f"There is no source code in {target}. To read only its documents, add --docs.")
+        codemap.save(out, r, syntax.index(r), snippets)
+        take, _ = repo.documents(r)
+        for p, data in repo.images(r, take).items():
+            f = out / "code" / p
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data)
+        got: list[tuple[str, Path, dict]] = []
+        for n, f in enumerate(take, 1):
+            home = out / f"d{n}"
+            home.mkdir()
+            one = _one(str(out / "code" / f.path), home, None, mode) if f.path.endswith((".md", ".markdown")) else _from_markdown(f.text, home, base=str(out / "code" / f.path), name=f.path)
+            one["meta"] |= {"named": True, "title": f.path, "url": r.link(f.path), "path": f.path, "group": ""}
+            got.append((f.path, home, one))
+    finally:
+        _run.close()
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+    _read_images(got, mode)
+    src: dict = merge([(home.name, t, one) for t, home, one in got]) if got else {"meta": {"title": "", "url": "", "path": "", "lang": "en", "docs": [], "words": 0, "ocr": [], "schema": SCHEMA, "captured": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), "extractor": "", "duplicate_blocks_dropped": 0}, "sentences": [], "figures": []}
+    src["meta"] |= {"title": r.name, "kind": "repository", "url": r.base and re.sub(r"/(?:-/)?blob/.*$|/src/commit/.*$", "", r.base)}
     save(out, src)
     return src
 

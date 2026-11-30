@@ -9,11 +9,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import codecheck
 from .bundle import expand, figure_text, load, load_blind, load_ledger, only
 from .figures import svg_text
 from .ocr import numbers
 from .text import norm
 
+# A step of a flow: 1. Part `function` -> Part `function`: what happens. [call -> target]
+STEP = re.compile(r"^(?P<a>[^`]*?)\s*`(?P<s>[^`]+)`\s*(?P<arrow>->|~>|→|⇢)\s*(?P<b>[^`]*?)\s*`(?P<t>[^`]+)`\s*:?\s*(?P<text>.*)$")
 TIERS = ("must", "should", "could")
 TYPES = ("claim", "evidence", "mechanism", "definition", "caveat", "action", "example", "context", "conflict", "derived")
 ROLES = ("evidence", "interpretational", "organizational", "representational", "decorative")
@@ -52,6 +55,10 @@ class Issue:
 
 _ONE = r"(?:u\d+[a-z]?|f\d+|s?\d+(?:-s?\d+)?)"
 _CITE = re.compile(rf"\[({_ONE}(?:[ ,]+{_ONE})*)\]\s*$")
+# In a repository, a citation can also be lines of a file, and a step has an arrow between two of them.
+_PLACE = r"[^\s\[\],`]*[^\s\[\],`:]:\d+(?:-\d+)?"
+_ANY = rf"(?:{_ONE}|{_PLACE}|->|~>)"
+_CITE_CODE = re.compile(rf"(?:(?<=\s)|^)\[({_ANY}(?:,? +{_ANY})*)\]\s*$")
 _DRAW = re.compile(r"^!\[([^\]]*)\]\(([\w.-]+\.svg)\)\s*(?:\[([^\]]*)\])?\s*$")
 _FIG = re.compile(r"^!\[[^\]]*\]\((f\d+)\)(?:\s*(.*))?$")
 
@@ -61,16 +68,28 @@ def plain(text: str) -> str:
     return re.sub(r"`([^`]+)`", r"\1", re.sub(r"\*\*(.+?)\*\*", r"\1", text))
 
 
+def _cited(line: str, code: bool) -> tuple[str, list[str]]:
+    """The text, and the citations at its end. In a repository they can be in several brackets: [12 40-42] [src/a.rs:10]."""
+    if not code:
+        c = _CITE.search(line)
+        return (line[: c.start()].strip(), re.split(r"[ ,]+", c[1])) if c else (line, [])
+    cites: list[str] = []
+    while (c := _CITE_CODE.search(line)) and not (cites and re.fullmatch(r"\d+(?:,\s*\d+)+", c[1])):  # [0, 100] before a citation is an interval
+        cites = re.split(r"[ ,]+", c[1]) + cites
+        line = line[: c.start()].rstrip()
+    return line, cites
+
+
 def _cells(line: str) -> list[str]:
     """The cells of a table row. A pipe in code or after a backslash is text."""
     hide = re.sub(r"`[^`]*`|\\\|", lambda m: m[0].replace("|", "\x00"), line.strip().strip("|"))
     return [c.replace("\\\x00", "|").replace("\x00", "|").strip() for c in hide.split("|")]
 
 
-def parse_brief(text: str) -> list[dict]:
+def parse_brief(text: str, places: bool = False) -> list[dict]:
     """One sentence per line, with citations at the end. Figures are ![reading](f03) on their own line.
 
-    ## is a section and ### is a topic in it. A row of a Markdown table is one statement, with its citations after the last cell.
+    With places, a citation can be lines of a file. ## is a section and ### is a topic in it. A row of a Markdown table is one statement, with its citations after the last cell.
     """
     out: list[dict] = []
     section = topic = ""
@@ -81,8 +100,8 @@ def parse_brief(text: str) -> list[dict]:
         line = raw.strip()
         if line.startswith("```"):
             if code is None:
-                c = _CITE.search(line)
-                code = {"kind": "code", "text": "", "lang": _CITE.sub("", line).strip("` "), "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n}
+                body, cites = _cited(line, places)
+                code = {"kind": "code", "text": "", "lang": body.strip("` "), "cites": cites, "section": section, "topic": topic, "line": n}
             else:
                 out.append(code)
                 code = None
@@ -103,36 +122,50 @@ def parse_brief(text: str) -> list[dict]:
             out.append({"kind": "heading", "text": title, "level": 3 if deep else 2, "line": n})
             continue
         if line.startswith("|"):
-            c = _CITE.search(line.rstrip("| "))
-            row = _cells(line.rstrip("| ")[: c.start()] if c else line)
+            body, cites = _cited(line.rstrip("| "), places)
+            row = _cells(body if cites else line)
             if heads is None:
                 heads, table = row, n
             elif not all(re.fullmatch(r":?-+:?", x) for x in row if x) or not any(row):
+                # A cell can have its own citations. They count for the row.
+                if places:
+                    pairs = [_cited(x, True) for x in row]
+                    row, cites = [x for x, _ in pairs], [c for _, cs in pairs for c in cs] + cites
                 row = (row + [""] * len(heads))[: max(len(heads), len([x for x in row if x]))]
                 said = [f"{h}: {x}" if h else x for h, x in zip(heads + [""] * len(row), row, strict=False) if x]
                 out.append({"kind": "sentence", "text": plain("; ".join(said)), "rich": "; ".join(said), "cells": row, "heads": [x for x in heads], "table": table,
-                            "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": False})
+                            "cites": cites, "section": section, "topic": topic, "line": n, "bullet": False})
             continue
         g = _DRAW.match(line)
         if g:
-            c = _CITE.search(line)
-            out.append({"kind": "sentence", "draw": g[2], "text": plain(g[1]), "rich": g[1], "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": False})
+            out.append({"kind": "sentence", "draw": g[2], "text": plain(g[1]), "rich": g[1], "cites": _cited(line, places)[1], "section": section, "topic": topic, "line": n, "bullet": False})
             continue
         f = _FIG.match(line)
         if f:
-            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "rest": _CITE.sub("", f[2] or "").strip(), "section": section, "topic": topic, "line": n})
+            out.append({"kind": "figure", "fig": f[1], "text": re.match(r"^!\[([^\]]*)\]", line)[1], "rest": _cited(f[2] or "", places)[0].strip(), "section": section, "topic": topic, "line": n})
             continue
-        c = _CITE.search(line)
-        body = _CITE.sub("", line).strip() if c else line
+        body, cites = _cited(line, places)
         bullet = bool(re.match(r"[-*] |\d+[.)] ", body))
+        numbered = bool(re.match(r"\d+[.)] ", body))
         body = re.sub(r"^(?:[-*]|\d+[.)]) ", "", body)
         low = section.lower()
         kind = "recall" if low == "check yourself" else "pointer" if low in ("read the source", "read the source for") else "sentence"
         out.append({"kind": kind,
-                    "text": plain(body), "rich": body, "cites": re.split(r"[ ,]+", c[1]) if c else [], "section": section, "topic": topic, "line": n, "bullet": bullet})
+                    "text": plain(body), "rich": body, "cites": cites, "section": section, "topic": topic, "line": n, "bullet": bullet, "numbered": numbered})
+        if places and bullet and (m := STEP.match(body)):
+            out[-1]["step"] = {**m.groupdict(), **_ends(out[-1]["cites"])}
     if code is not None:  # no closing fence: all lines after it are code, and the checks must see them
         out.append(code)
     return out
+
+
+def _ends(cites: list[str]) -> dict[str, str]:
+    """The call and the target of a step: [src/a.rs:10 -> src/b.rs:20]."""
+    at = next((i for i, c in enumerate(cites) if c in ("->", "~>")), None)
+    if at is None:
+        return {}
+    before, after = [c for c in cites[:at] if ":" in c], [c for c in cites[at + 1 :] if ":" in c]
+    return {"call": before[-1], "to": after[0]} if before and after else {}
 
 
 ANAPHOR = re.compile(r"(?:It|Its|This|These|They|Their|That|Those|Such|Both|The (?:flag|option|feature|value|default|specified|argument|file|process|command|tool|same|latter|former))\b")
@@ -152,7 +185,7 @@ def load_brief(d: Path, src: dict) -> tuple[list[dict], dict]:
 
 
 def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
-    brief = parse_brief(text)
+    brief = parse_brief(text, places=bool(src.get("code")))
     number = {int(s["id"][1:]): s["id"] for s in src["sentences"]}
     L = {**L, "units": list(L.get("units", [])), "figures": list(L.get("figures", []))}
     by = {s["id"]: s for s in src["sentences"]}
@@ -169,13 +202,21 @@ def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
         return before["id"] if i and same and by[sid]["kind"] not in ("row", "code") and ANAPHOR.match(by[sid]["text"]) else ""
 
     for b in brief:
-        raw = [c for c in b.get("cites", []) if not c.startswith("u")]
+        raw = [c for c in b.get("cites", []) if not re.fullmatch(r"u\d+[a-z]?", c)]
         if not raw:
             continue
         direct = True
         anchors: list[dict] = []
         lost: list[str] = []
         for c in raw:
+            if c in ("->", "~>"):
+                continue
+            if ":" in c and src.get("code"):
+                if (code := src.get("code")) and (at := codecheck.anchor(code, c)):
+                    anchors += [at] if at not in anchors else []
+                else:
+                    lost.append(codecheck.why_lost(code, c) if code else c)
+                continue
             if c.startswith("f"):
                 (anchors if c in figs else lost).append({"fig": c, "layer": "vision", "quote": "", "reading": "structure"} if c in figs else c)
                 continue
@@ -207,7 +248,10 @@ def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
                     b["text"] = plain(b["rich"])
         uid = f"q{b['line']}"
         L["units"].append({"id": uid, "tier": "could", "type": kind, "text": b["text"], "anchors": anchors, "auto": True, "lost": lost})
-        b["cites"] = [uid, *(c for c in b["cites"] if c.startswith("u"))]
+        b["cites"] = [uid, *(c for c in b["cites"] if re.fullmatch(r"u\d+[a-z]?", c))]
+        if src.get("code"):
+            b["code"] = [a for a in anchors if a.get("code")]
+            b["docs"] = [a["quote"] for a in anchors if a.get("s")]
     L["quick"] = direct and all(u.get("auto") for u in L["units"])
     if L["quick"]:
         known = {f["id"] for f in L["figures"]}
@@ -226,8 +270,8 @@ def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
 
 # ---------------------------------------------------------------- evidence
 
-def evidence(u: dict, src: dict) -> str:
-    return " ".join(a.get("quote", "") for a in u.get("anchors", []))
+def evidence(u: dict, src: dict, code: bool = True) -> str:
+    return " ".join(a.get("quote", "") for a in u.get("anchors", []) if code or not a.get("code"))
 
 
 def context(units: dict | list[dict], src: dict, width: int = 2) -> str:
@@ -511,6 +555,9 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
         if b["kind"] == "code":
             # An example is useful only if it is exact.
             said = [sents[a["s"]] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s") in sents]
+            said += [{"kind": "para", "text": a["quote"]} for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("code")]
+            if gone := [x for c in b["cites"] if c in units for x in units[c].get("lost", [])]:
+                err("unknown-sentence", f"line {b['line']}", f"the source has no {', '.join(gone)}")
             origin = {_command(x) for s in said for x in s["text"].splitlines()}
             # Text that is not a code block can hold a command in a line, and a PDF can lose the ends of lines. A code block must be copied by whole lines, because a lost flag changes a command.
             loose = " ".join(norm(s["text"]) for s in said if pdf or s["kind"] != "code")
@@ -543,9 +590,11 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
         if b["kind"] != "recall":
             for c in b["cites"]:
                 cited.setdefault(c, i)
-        ev = norm(" ".join(evidence(u, src) for u in cs))
+        # Words in code are not qualifiers of a claim, so the checks of wording look only at documents.
+        ev = norm(" ".join(evidence(u, src, code=False) for u in cs))
+        lines = "\n".join(a["quote"] for u in cs for a in u.get("anchors", []) if a.get("code"))
         own = norm(" ".join("" if u.get("auto") else u["text"] for u in cs))
-        allowed = _nums(ev, words=True) | {n for u in cs if u.get("type") == "derived" for n in _nums(str(u["derived"].get("value", "")))}
+        allowed = _nums(ev, words=True) | (_nums(norm(lines), words=True) | codecheck.numbers(lines) if lines else set()) | {n for u in cs if u.get("type") == "derived" for n in _nums(str(u["derived"].get("value", "")))}
         for u in cs:
             if any(a.get("layer") == "vision" for a in u.get("anchors", [])):
                 seen = {n for a in u["anchors"] if a.get("layer") == "vision" for t_ in figure_text(sfigs[a["fig"]]).values() for n in _nums(t_)} if u.get("auto") and all(a.get("fig") in sfigs for a in u["anchors"] if a.get("fig")) else set()
@@ -557,6 +606,8 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
         if b.get("draw") and (off := _nums(" ".join(b.get("drawn", []))) - _nums(ev, words=True)):
             err("drawing", w, f"{b['draw']} shows {', '.join(sorted(off))}, which is not in the cited quotes")
         extra = _nums(names.sub("", t)) - allowed
+        if lines:  # a count of things that the lines show, and digits in a name such as `sha256`
+            extra -= ({"0", "1", "2"} - set(_units(t))) | _nums(" ".join(re.findall(r"\b[A-Za-z_]+\d\w*", t)))
         near = _nums(norm(context(cs, src)), words=True)
         if extra - near:
             err("number", w, f"{', '.join(sorted(extra - near))} is not in the cited quotes")
@@ -567,6 +618,8 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             off = us - theirs.get(n, set())
             if n in quoted and off and not any(u.get("type") == "derived" for u in cs) and (theirs.get(n) or off & _SCALE):
                 err("unit", w, f"{n} {'/'.join(sorted(off))} is {n} {'/'.join(sorted(theirs.get(n) or {'alone'}))} in the cited quotes")
+        for x in codecheck.times(t, lines) if lines else []:
+            err("unit", w, x)
         if words := _words(t) - {x for x in _words(ev)} - {x for x in allowed}:
             warn("number-word", w, f"{', '.join(sorted(words))} as a word is not in the cited quotes")
         lost = []
@@ -574,16 +627,18 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
             if g in NUMERIC_HEDGES and _hedged_number(g, ev, t) and not _has(g, t):
                 err("hedge", w, f"the source bounds a number with {_has(g, ev)!r} and the sentence does not")
             elif g in ("scope", "partial", "modality", "frequency") and not _has(g, t):
-                lost += [f"{_has(g, norm(evidence(u, src)))!r} " + (f"[{next((int(a['s'][1:]) for a in u.get('anchors', []) if a.get('s') and _has(g, norm(a['quote']))), '')}]" if u.get("auto") else f"({u['id']})") for u in cs if (u.get("auto") or u["tier"] != "could") and u.get("type") != "derived" and _has(g, norm(evidence(u, src)))]
+                lost += [f"{_has(g, norm(evidence(u, src, code=False)))!r} " + (f"[{next((int(a['s'][1:]) for a in u.get('anchors', []) if a.get('s') and _has(g, norm(a['quote']))), '')}]" if u.get("auto") else f"({u['id']})") for u in cs if (u.get("auto") or u["tier"] != "could") and u.get("type") != "derived" and _has(g, norm(evidence(u, src, code=False)))]
         if lost:
             warn("hedge", w, f"qualifiers in the quotes and not in the sentence: {', '.join(lost[:4])}. Keep the ones that change the meaning.")
-        if any(u["type"] == "caveat" for u in cs) and NEGATION.search(ev) and not NEGATION.search(t) and not re.search(r"\bun\w+|\bin(?:complete|conclusive)|\black\w*|only\b", t, re.IGNORECASE):
+        if not lines and any(u["type"] == "caveat" for u in cs) and NEGATION.search(ev) and not NEGATION.search(t) and not re.search(r"\bun\w+|\bin(?:complete|conclusive)|\black\w*|only\b", t, re.IGNORECASE):
             warn("negation", w, "the cited caveat is negative and the sentence is not")
-        if PRESCRIBE.search(t) and not PRESCRIBE.search(ev):
+        if lines:
+            pass  # code says what happens, and not how strongly
+        elif PRESCRIBE.search(t) and not PRESCRIBE.search(ev):
             warn("scope-drift", w, "the sentence recommends or requires, and the quote only describes")
-        if UNIVERSAL.search(t) and not UNIVERSAL.search(ev) and not UNIVERSAL.search(own):
+        if not lines and UNIVERSAL.search(t) and not UNIVERSAL.search(ev) and not UNIVERSAL.search(own):
             warn("scope-drift", w, f"universal word {UNIVERSAL.search(t)[0]!r} is not in the quote")
-        if PAST.search(ev) and not PAST.search(t) and any(u["type"] == "evidence" for u in cs) and not re.search(r"\w+ed\b", t):
+        if not lines and PAST.search(ev) and not PAST.search(t) and any(u["type"] == "evidence" for u in cs) and not re.search(r"\w+ed\b", t):
             warn("scope-drift", w, "the quote reports a past result and the sentence states a general fact")
         if b["kind"] == "sentence" and not b.get("cells") and (len(t.split()) > 45 or len(b["cites"]) > 6):
             warn("dense", w, f"{len(t.split())} words, {len(b['cites'])} units. Split it.")
@@ -711,10 +766,12 @@ def run(d: Path, part: str = "") -> list[Issue]:
         return [*E, Issue("error", "missing", "brief.md", "an agent writes it: see task.md")]
     brief, L = load_brief(d, src)
     E += check_brief(brief, L, src)
+    if code := src.get("code"):
+        E += [Issue(*x) for x in codecheck.check(d, code, brief)]
     # A heading has no citation, so its numbers must be somewhere in the source.
     known = _nums(" ".join(s["text"] for s in src["sentences"]), words=True) | _nums(" ".join(x["name"] for x in src["meta"].get("docs", [])))
     for n, line in enumerate((d / "brief.md").read_text(encoding="utf-8").splitlines(), 1):
-        if re.match(r"#+\s", line) and (odd := _nums(norm(line)) - known):
+        if not src.get("code") and re.match(r"#+\s", line) and (odd := _nums(norm(line)) - known):
             E.append(Issue("warning", "heading", f"line {n}", f"{', '.join(sorted(odd))} is not in the source, and a heading has no citation"))
     if not has_verdicts(d):
         return E
@@ -743,7 +800,7 @@ def stats(d: Path) -> dict:
             out["writeoffs"][k] = out["writeoffs"].get(k, 0) + len(expand(w.get("ids", [])))
         out["figure_use"] = {u: sum(f.get("use") == u for f in L.get("figures", [])) for u in USES}
     if (d / "brief.md").exists():
-        b = parse_brief((d / "brief.md").read_text(encoding="utf-8"))
+        b = parse_brief((d / "brief.md").read_text(encoding="utf-8"), places=bool(src.get("code")))
         n = brief_words(b)
         out["brief_words"] = n
         out["ratio"] = round(n / max(1, src["meta"]["words"]), 3)

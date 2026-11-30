@@ -30,4 +30,4 @@ jobs:
       - name: The built package works outside the checkout
         run: |
           uv build
-          uv run --isolated --no-project --with "$(ls dist/*.whl)" python -I tests/smoke_wheel.py
+          uv run --isolated --no-project --with "skimproof[code] @ file://$(realpath dist/*.whl)" python -I tests/smoke_wheel.py

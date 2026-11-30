@@ -24,14 +24,14 @@
 <a class="skip" href="#example">Skip to the example</a>
 <header class="top wrap">
   <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="52" height="48" alt=""></picture><span>skimproof</span></a>
-  <nav aria-label="Main"><a href="#how">How it works</a><a href="#example">Example</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#example">Example</a><a href="#repositories">Repositories</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
 </header>
 
 <main>
 <div class="hero wrap">
   <div>
     <h1>Skim the text.<br>Keep the proof.</h1>
-    <p class="lede">skimproof turns a long article, paper, or chapter into a short brief. Each sentence rests on a word-for-word quote. Figures that carry facts stay. Everything left out is listed.</p>
+    <p class="lede">skimproof turns a long article, paper, or chapter, or a whole code repository, into a short brief. Each sentence rests on a word-for-word quote or on lines of code. Figures that carry facts stay. Everything left out is listed.</p>
     <div class="install" role="group" aria-label="Install">
       <div class="tabs" role="tablist">
         <button role="tab" aria-selected="true" data-tab="claude">Claude Code</button><button role="tab" aria-selected="false" data-tab="agent">Other agents</button>
@@ -40,7 +40,7 @@
 claude plugin install skimproof@skimproof</pre><pre data-panel="agent" hidden>git clone https://github.com/bvolpato/skimproof
 cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><button class="copy" type="button">Copy</button></div>
     </div>
-    <p class="ask">Then ask your agent: <em>&ldquo;Skim this&rdquo;</em> with a link, a file, or a folder. That is all that you type.</p>
+    <p class="ask">Then ask your agent: <em>&ldquo;Skim this&rdquo;</em> with a link, a file, a folder, or a repository. That is all that you type.</p>
   </div>
   <figure class="map">
     <svg viewBox="0 0 520 470" role="img" aria-label="Each bar is one sentence of a technical document. A skimmer flies along the lines and marks the sentences that the brief rests on."></svg>
@@ -83,6 +83,20 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><button class="copy" typ
       <svg class="threads" aria-hidden="true"></svg>
     </div>
     <p class="after"><a href="demos/lanternfish.html">Open this brief as a page</a>, or a brief of a real document: <a href="demos/omnisession-architecture.html">omnisession architecture</a>.</p>
+  </div>
+</section>
+
+<section id="repositories">
+  <div class="wrap">
+    <h2>A whole repository, with a proof for each arrow</h2>
+    <p class="intro">Ask: <em>&ldquo;Skim github.com/owner/project&rdquo;</em>. You get one page that a new contributor reads in 10 to 15 minutes: the parts, the flows, what is stored, where to start a change, and limits. A script draws the picture from the calls that it counts, and each step of a flow cites the line of the call.</p>
+    <figure class="repo"><a href="demos/ivygrep.html"><picture><source media="(prefers-color-scheme: dark)" srcset="repository-dark.png"><img src="repository.png" width="1364" height="2188" alt="The page about ivygrep: nine boxes for its parts with arrows for the calls between them, and a flow whose steps name two functions and show the line of the call." loading="lazy"></picture></a><figcaption><b><a href="demos/ivygrep.html">Open the page about ivygrep</a>.</b> 84,921 lines of source, 14 minutes of reading. Links go to the lines at that commit.</figcaption></figure>
+    <div class="stats">
+      <figure class="stat"><b>Proved, or it says so</b><figcaption>An import, a path, or a known type names the target of a proved call. A name match and an inferred link have a label, and the picture does not use name matches.</figcaption></figure>
+      <figure class="stat"><b>3,404 of 3,405</b><figcaption>proved calls that jedi could decide in four public Python projects were the same.</figcaption></figure>
+      <figure class="stat"><b>73% to 85%</b><figcaption>of 59 or 60 points answered from the page, closed book, and 2% to 8% from the README. Agents that explored the code with the questions in hand: 90% to 97%. <a href="https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md">The test</a>.</figcaption></figure>
+    </div>
+    <p class="note">Vendored code is listed with its version and who imports it, and nobody reads it. No code of the repository runs, only committed files are read, and <code>--no-snippets</code> keeps code out of the page. Where documents and code disagree, the page says so.</p>
   </div>
 </section>
 

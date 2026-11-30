@@ -11,6 +11,7 @@ from . import __version__
 from .api import bundle_name
 from .bundle import SkimError
 from .checks import has_ledger, risky
+from .codemap import is_repo
 from .render import minutes
 
 HINT = {
@@ -22,6 +23,8 @@ ABOUT = """Skim the text. Keep the proof.
   1. skimproof capture <link, file, or folder> -o <bundle>   a script: saves the text with numbered sentences, and writes task.md
   2. your agent follows task.md                              the only step with an LLM: reads, and writes brief.md
   3. skimproof build <bundle>                                a script: checks each statement against its quotes, and writes brief.html
+
+A repository (a folder of code, or its link) has one more step for the agent: outline.json. build says what comes next.
 
 The bundle is a new folder with any name. Without -o, it is <last part of the first source>.skim in the current directory.
 
@@ -64,7 +67,9 @@ def capture(ns: argparse.Namespace) -> int:
     from .plan import budget, make
 
     d = ns.out or bundle_name(ns.source[0])
-    src = ingest(ns.source, d, run_ocr=ns.ocr, storage_state=str(ns.storage_state) if ns.storage_state else None, force=ns.force)
+    src = ingest(ns.source, d, run_ocr=ns.ocr, storage_state=str(ns.storage_state) if ns.storage_state else None, force=ns.force, docs_only=ns.docs, snippets=not ns.no_snippets)
+    if is_repo(d):
+        return _captured_code(d, src, ns)
     m = src["meta"]
     how = f"{len(m['docs'])} documents" if m.get("docs") else m["extractor"]
     print(f"{d}: {m['words']:,} words, {len(src['sentences']):,} sentences, {_n(len(src['figures']), 'figure')} ({how}; OCR: {', '.join(m['ocr']) or 'none'})")
@@ -88,12 +93,43 @@ def capture(ns: argparse.Namespace) -> int:
     return 0
 
 
+def _captured_code(d: Path, src: dict, ns: argparse.Namespace) -> int:
+    from .codemap import open_code
+    from .codeplan import make, source_lines
+
+    code = open_code(d)
+    c = code.data
+    by = {k: [f for f in c["files"] if f["k"] == k] for k in ("source", "test", "generated")}
+    print(f"{d}: {c['name']}" + (f" at commit {c['commit'][:10]}" if c["commit"] else "") + f", {source_lines(code):,} lines of source in {_n(len(by['source']), 'file')} without tests, {_n(len(src['meta'].get('docs', [])), 'document')} with {src['meta']['words']:,} words")
+    if c["vendored"]:
+        print(f"  vendored, only mentioned: {_n(len(c['vendored']), 'package')}, {sum(v['lines'] for v in c['vendored']):,} lines ({', '.join(v['name'] for v in c['vendored'][:6])}{', and more' if len(c['vendored']) > 6 else ''})")
+    print(f"  not read: {_n(len(by['generated']), 'generated file')}, {_n(len(c['docs_left']), 'other document')}. {_n(len(by['test']), 'test file')} can be cited.")
+    if c["dirty"]:
+        print(f"  {_n(c['dirty'], 'changed file')} in the folder {'is' if c['dirty'] == 1 else 'are'} not committed and not read: the page is about the commit.")
+    if c["commit"] and not c["base"]:
+        print("  no links to the code: " + ("the commit is not on a remote that has a known web page." if c["remote"] else "there is no remote."))
+    if c["not_parsed"]:
+        print(f"  no syntax for {', '.join(c['not_parsed'])}: these files can be cited, and their calls are not in the map")
+    if c["not_copied"]:
+        print(f"  {_n(c['not_copied'], 'source file')} of the least central ones cannot be cited, because the repository is very large")
+    if c["clash"]:
+        print(f"  {_n(len(c['clash']), 'file')} cannot be cited, because another path differs only in upper and lower case: {', '.join(c['clash'][:4])}")
+    if source_lines(code) > 250_000:
+        print("  This is large for one page. For more depth, capture one folder of it.")
+    if c["failed"]:
+        print(f"  could not parse: {', '.join(c['failed'][:5])}")
+    print("\n".join(make(d, words=ns.words, purpose=ns.purpose, team=ns.team)))
+    return 0
+
+
 def build(d: Path, part: str = "") -> int:
     from . import api
 
     b = api.Bundle(d)
     if part:
         return _report(api.check(d, part))
+    if is_repo(d) and not (d / "brief.md").exists():
+        return _next_code(d)
     if not (d / "brief.md").exists() and not has_ledger(d):
         print(f"There is no {d / 'brief.md'} yet. An agent writes it, and this command only checks it. Tell your agent:")
         print("\n".join(f"  Follow {t.file.absolute()}" for t in b.tasks if not t.done))
@@ -109,8 +145,27 @@ def build(d: Path, part: str = "") -> int:
     if r.page is None:
         print("No page: an error stops it. Repair the errors, and run build again.")
     else:
-        print(f"{r.page}: {r.source_words:,} words to {r.brief_words:,} ({minutes(r.source_words)} to {minutes(r.brief_words)})" + (f", target {r.target_words:,}" if r.target_words else ""))
+        of = "" if is_repo(d) else f"{r.source_words:,} words to "
+        print(f"{r.page}: {of}{r.brief_words:,} {'words ' if is_repo(d) else ''}({minutes(r.source_words) + ' to ' if of else ''}{minutes(r.brief_words)})" + (f", target {r.target_words:,}" if r.target_words else ""))
     return 1 if r.errors else 0
+
+
+def _next_code(d: Path) -> int:
+    """A repository has steps before the page: an outline, and then readers."""
+    from . import codeplan
+    from .codemap import open_code
+
+    if not (d / "outline.json").exists():
+        print("There is no outline.json yet. Tell your agent:\n  Follow " + str((d / ("outline.task.md" if (d / "outline.task.md").exists() else "task.md")).absolute()))
+        return 1
+    if bad := codeplan.check_outline(d, open_code(d)):
+        print("outline.json is not complete. Repair it, and run build again:\n" + "\n".join(f"  {x}" for x in bad))
+        return 1
+    if (d / "outline.task.md").exists():
+        print("outline.json is complete.\n" + "\n".join(codeplan.trace(d)))
+    else:
+        print("outline.json is complete.\n" + "\n".join(codeplan.focus(d)))
+    return 0
 
 
 def _report(issues: list) -> int:
@@ -125,13 +180,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="cmd", required=True, metavar="{capture,build}")
     a = sub.add_parser("capture", help="save the sources, and write the task for the agent")
-    a.add_argument("source", nargs="+", help="a URL, an HTML, Markdown, or PDF file, a folder of them, or - for Markdown on standard input")
+    a.add_argument("source", nargs="+", help="a URL, an HTML, Markdown, or PDF file, a folder of them, a repository (a folder of code or a link to its home page), or - for Markdown on standard input")
     a.add_argument("-o", "--out", type=_path, metavar="BUNDLE", help="the new folder to write, with any name (default: <last part of the first source>.skim)")
     a.add_argument("--for", dest="purpose", default="", help="who reads the brief, and what for")
     length = a.add_mutually_exclusive_group()
     length.add_argument("--words", type=int, default=0, metavar="N", help="aim for about N words in the final brief, at 238 words a minute (default: no target, the content decides)")
     length.add_argument("--suggest-words", action="store_true", help="use a word target based on source length and document count")
     a.add_argument("--storage-state", type=_path, metavar="FILE", help="Playwright storage state, for pages that need a sign-in")
+    a.add_argument("--docs", action="store_true", help="read only the documents of a folder that also has code")
+    a.add_argument("--team", action="store_true", help="for a repository: several agents read at the same time. More depth, for two to three times the tokens")
+    a.add_argument("--no-snippets", action="store_true", help="for private code: the page links to lines and does not include them")
     a.add_argument("--ocr", choices=["fast", "both", "none"], default="fast", help="text in images: one engine, two that check each other, or none")
     a.add_argument("--force", action="store_true", help="capture again into the same bundle, and keep the old one as <bundle>.old")
     a = sub.add_parser("build", help="check brief.md against its quotes, and write brief.html")

@@ -12,8 +12,10 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import quote
 
+from . import codepage
 from .bundle import expand, load, load_verdicts
 from .checks import PROSE, brief_words, load_brief
+from .codecheck import step as prove
 
 WPM = 238  # mean silent reading rate for adult English non-fiction, Brysbaert 2019
 e = html.escape
@@ -83,6 +85,7 @@ TAGS = {
     "caveat": ("Keep in mind", "Something the source does not do, does not support, or has not tested, or a condition that it sets"),
     "conflict": ("Source contradicts itself", "Two places in the source do not agree"),
 }
+CODE_DOCS = ("Docs and code disagree", "A document says one thing, and the code does another")
 ACROSS = ("Documents disagree", "Two of the documents do not agree")
 DOUBT = ("Not confirmed", "An independent reader did not find this in the quotes")
 VERDICT = {"SUPPORTED": "supported", "NEIGHBOR": "supported by the sentences next to it", "SCOPE": "broader than the source", "UNSUPPORTED": "not supported"}
@@ -105,6 +108,8 @@ class _Source:
 
     def __init__(self, src: dict) -> None:
         self.meta = src["meta"]
+        self.code = src.get("code")
+        self.hide = bool(self.code) and not self.code.data.get("snippets", True)  # no code on the page, also not from a document
         self.docs = {x["id"]: x for x in src["meta"].get("docs", [])}
         self.figs = {f["id"]: f for f in src["figures"]}
         self.all = {s["id"]: s for s in src["sentences"]}
@@ -154,8 +159,13 @@ class _Source:
 def _quotes(S: _Source, cs: list[dict], verdict: dict | None) -> str:
     rows = []
     for a in (a for u in cs for a in u.get("anchors", [])):
-        if a.get("s"):
+        if a.get("code"):
+            rows.append(codepage.snippet(S.code, a))
+        elif a.get("s"):
             q, code = a.get("quote", ""), S.all.get(a["s"], {}).get("kind") == "code"
+            if code and S.hide:
+                rows.append(f"<p>{S.link(a['s'])}</p>")
+                continue
             body = f'<pre class="qc">{e(q)}</pre>' if code else f"<q>{e(q)}</q>"
             rows.append(f"<p>{body} {S.link(a['s'], q)}</p>" if not code else f"<div>{body}{S.link(a['s'], q)}</div>")
         else:
@@ -181,11 +191,16 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     v = load_verdicts(d)
     verdicts = {x["line"]: v[x["key"]] for x in items if x["key"] in v}
 
+    if S.code:
+        for b in brief:
+            if b.get("step"):
+                b["how"] = prove(S.code, b)[0]
     cited = {c for b in brief for c in b.get("cites", []) if b["kind"] != "recall"}
     used: set[str] = set()
     ids_seen: set[str] = set()
     sections: list[dict] = []
     flow: list[tuple[str, str, bool]] = []  # html, label, is a list item
+    numbered: set[int] = set()  # the items of flow that have a number
 
     def close_flow() -> str:
         """Join statements. A run of statements with one label shows the label one time."""
@@ -196,24 +211,26 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             while j < len(flow) and flow[j][1] == label and label and not flow[j][2] and not flow[i][2]:
                 j += 1
             if j - i > 1:
-                tip = next((t for n, t in [*TAGS.values(), ACROSS, DOUBT] if n == label), "")
+                tip = next((t for n, t in [*TAGS.values(), ACROSS, CODE_DOCS, DOUBT] if n == label), "")
                 parts.append(f'<div class="run"><p class="rl"><span class="tag" title="{e(tip)}">{e(label)}</span></p>' + "".join(h.replace("\x00TAG\x00", "") for h, _, _ in flow[i:j]) + "</div>")
                 i = j
                 continue
             if flow[i][2]:
                 j = i
-                while j < len(flow) and flow[j][2]:
+                while j < len(flow) and flow[j][2] and (j in numbered) == (i in numbered):
                     j += 1
-                parts.append('<ul class="b">' + "".join(f"<li>{h.replace(chr(0) + 'TAG' + chr(0), _tag(lab))}</li>" for h, lab, _ in flow[i:j]) + "</ul>")
+                tag, cls = ("ol", "fl") if S.code and i in numbered else ("ul", "b")
+                parts.append(f'<{tag} class="{cls}">' + "".join(f"<li>{h.replace(chr(0) + 'TAG' + chr(0), _tag(lab))}</li>" for h, lab, _ in flow[i:j]) + f"</{tag}>")
                 i = j
                 continue
             parts.append(flow[i][0].replace("\x00TAG\x00", _tag(label)))
             i += 1
         flow.clear()
+        numbered.clear()
         return "".join(parts)
 
     def _tag(label: str) -> str:
-        tip = next((t for n, t in [*TAGS.values(), ACROSS, DOUBT] if n == label), "")
+        tip = next((t for n, t in [*TAGS.values(), ACROSS, CODE_DOCS, DOUBT] if n == label), "")
         return f'<span class="tag" title="{e(tip)}">{e(label)}</span> ' if label else ""
 
     def put(text: str) -> None:
@@ -246,12 +263,14 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 v = verdicts.get(x["line"])
                 kind = next((t for t in TAGS if any(u["type"] == t for u in cs)), "")
                 label = TAGS[kind][0] if kind else ""
-                if kind == "conflict" and len({S.doc(a) for u in cs if u["type"] == "conflict" for a in u.get("anchors", [])}) > 1:
+                if kind == "conflict" and S.code and any(a.get("code") for u in cs for a in u.get("anchors", [])):
+                    label = CODE_DOCS[0] if any(a.get("s") for u in cs for a in u.get("anchors", [])) else "Code disagrees with itself"
+                elif kind == "conflict" and len({S.doc(a) for u in cs if u["type"] == "conflict" for a in u.get("anchors", [])}) > 1:
                     label = ACROSS[0]
                 if v and v["verdict"] in ("SCOPE", "UNSUPPORTED"):
                     label = DOUBT[0]
-                froms = list(dict.fromkeys(S.doc(a) for u in cs for a in u.get("anchors", [])))
-                tip = f"Show {n} quote{'s' * (n != 1)}" + (f" from {_and([docs[k]['name'] for k in froms if k in docs][:3])}" + (" and others" if len(froms) > 3 else "") if docs and froms else "")
+                froms = [k for k in dict.fromkeys(S.doc(a) for u in cs for a in u.get("anchors", [])) if k]
+                tip = f"Show {n} {'place' if S.code else 'quote'}{'s' * (n != 1)}" + (f" from {_and([docs[k]['name'] for k in froms if k in docs][:3])}" + (" and others" if len(froms) > 3 else "") if docs and froms else "")
                 attrs = f'data-u="{" ".join(x["cites"])}" data-s="{" ".join(ids)}"'
                 if sections:
                     sections[-1]["words"] += len((" ".join(x["cells"]) if x.get("cells") else x["text"]).split())
@@ -267,7 +286,10 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 more = ""
                 if x["kind"] == "pointer" and docs:
                     more = " " + " ".join(f'<a class="go" href="{e(S.url(k))}">{e(docs[k]["name"])}</a>' for k in froms if k in docs and S.url(k))
-                flow.append((f'<details class="s" {attrs}><summary>\x00TAG\x00{_rich(x.get("rich", x["text"]))}&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details>{more and f"<p class=gos>{more}</p>"}', label, bool(x.get("bullet"))))
+                said = codepage.step(x, _rich) if S.code and x.get("step") else _rich(x.get("rich", x["text"]))
+                if x.get("numbered"):
+                    numbered.add(len(flow))
+                flow.append((f'<details class="s" {attrs}><summary>\x00TAG\x00{said}&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details>{more and f"<p class=gos>{more}</p>"}', label, bool(x.get("bullet"))))
             if rows:
                 heads = group[0]["heads"] + [""] * (len(group[0]["cells"]) - len(group[0]["heads"]))
                 put(f'<div class="tw"><table><thead><tr>{"".join(f"<th>{_rich(h)}</th>" for h in heads)}<th class="nc"><span class="vh">Quotes</span></th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
@@ -283,6 +305,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             link = native if native.startswith("http") else page
             origin = f' <a href="{e(link)}">{"original file" if link == native else "in " + e(docs[f["doc"]]["name"]) if docs else "original page"}</a>' if link else ""
             put(f'<figure id="{e(b["fig"])}" data-u="{" ".join(m.get("links", []))}"><button class="zoom" title="Enlarge"><img src="{_img(d, f, embed)}" alt="{e(b["text"])}"></button><figcaption><b>{e(b["text"])}</b>{origin}</figcaption></figure>')
+        elif b["kind"] == "code" and S.code and not S.code.data.get("snippets", True):
+            put(_quotes(S, [units[c] for c in b["cites"] if c in units], None))
         elif b["kind"] == "code":
             used.update(a["s"] for c in b["cites"] if c in units for a in units[c].get("anchors", []) if a.get("s"))
             put(f'<div class="cb"><pre data-u="{" ".join(b["cites"])}"><code>{e(b["text"])}</code></pre><button class="copy">Copy</button></div>')
@@ -310,7 +334,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     for k in [*docs] or [""]:
         mine = [s for s in S.prose if s.get("doc", "") == k]
         if mine:
-            data.append({"k": k, "name": docs[k]["name"] if docs else "", "s": [[s["id"], s["text"], "" if s["id"] in used else reason(s["id"])] for s in mine]})
+            data.append({"k": k, "name": docs[k]["name"] if docs else "", "s": [[s["id"], "(a block of code)" if S.hide and s["kind"] == "code" else s["text"], "" if s["id"] in used else reason(s["id"])] for s in mine]})
 
     def strip(x: dict) -> str:
         n, stops, i = len(x["s"]), [], 0
@@ -334,8 +358,10 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     by_group: dict[str, list[dict]] = {}
     for x in data:
         by_group.setdefault(docs[x["k"]].get("group", "") if docs else "", []).append(x)
-    longest = max(len(x["s"]) for x in data)
-    if not docs:
+    longest = max((len(x["s"]) for x in data), default=1)
+    if not data:
+        strips = ""
+    elif not docs:
         strips = strip(data[0])
     elif len(by_group) > 1:
         strips = ""
@@ -405,10 +431,12 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
         head = f'<a href="{e(url)}">{e(url.split("//")[-1].rstrip("/"))}</a>, {w:,} words' if url else f"{e(Path(src['meta'].get('path', '')).name)}, {w:,} words"
     ratio = n / max(1, w)
     meta = f"<p>{head}. Here: {n:,} words ({ratio:.0%}). About {minutes(w)} of reading becomes {minutes(n)}.</p><p>{trust} {fresh}</p>"
+    if S.code:
+        meta = codepage.head(S.code, brief, n, minutes(n), len(docs)) + f" {trust.removeprefix('The quotes are exact. ')} {fresh}</p>"
 
-    figure_map = f"""<section class="map" id="sources"><div class="mh"><b>{"The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept:,})</span><span class="key"><i></i>left out ({total - kept:,})</span></div>
+    figure_map = f"""<section class="map" id="sources"><div class="mh"><b>{"The documents" if S.code else "The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept:,})</span><span class="key"><i></i>left out ({total - kept:,})</span></div>
 {strips}
-<p class="readout" aria-live="polite">Select a sentence of the brief to see its quotes. The number after it counts them. Select a mark here to read the original.</p></section>"""
+<p class="readout" aria-live="polite">Select a sentence of the brief to see its quotes. The number after it counts them. Select a mark here to read the original.</p></section>""" if data else ""
 
     body = []
     for x in sections:
@@ -421,12 +449,18 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             body.append(f'<section id="{x["id"]}"{cls}>{h}{"".join(x["html"])}</section>')
     # The answer comes first. The map of the originals follows it.
     at = 1 if sections and sections[0]["title"].lower() in ("answer", "bottom line") else 0
-    body.insert(at, figure_map)
+    code_left = ""
+    if S.code:
+        o = codepage.outline_of(d)
+        body.insert(at, codepage.picture(S.code, o, brief, codepage.slugs(sections, [x["name"] for x in o["parts"]])))
+        code_left = f'<div class="cut code">{codepage.coverage(S.code, o, brief)}</div>'
+    else:
+        body.insert(at, figure_map)
     toc = ""
     named = [x for x in sections if x["title"]]
     if len(named) >= 4 and n >= 500:
         rows = "".join(f'<li><a href="#{x["id"]}">{e(x["title"])}</a>' + (f' <span>{minutes(x["words"])}</span>' if x["words"] >= WPM else "") + (f"<ol>{''.join(f'<li><a href=#{k}>{e(t)}</a></li>' for k, t in x['topics'])}</ol>" if len(x["topics"]) > 1 else "") + "</li>" for x in named)
-        rows += ('<li><a href="#disagree">Disagreements</a></li>' if conf else "") + '<li><a href="#left-out">What was left out</a></li>'
+        rows += ('<li><a href="#disagree">Disagreements</a></li>' if conf else "") + '<li><a href="#left-out">' + ("What was not read" if S.code else "What was left out") + '</a></li>'
         toc = f'<nav class="toc" aria-label="Contents"><details><summary>Contents</summary><ol>{rows}</ol></details></nav>'
     said = "documents" if docs else "source"
     heading = f"Where the {said} disagree" if docs else "Where the source disagrees with itself"
@@ -435,8 +469,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
 <h1>{e(title)}</h1><div class="meta">{meta}</div>
 {''.join(body)}
 {f'<section id="disagree"><h2>{heading}</h2><div class="cut">{conf}</div></section>' if conf else ''}
-<section id="left-out"><h2>What was left out</h2><div class="cut">{cut or '<p>Nothing.</p>'}</div></section>
-<footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each statement rests on quotes from the original.</footer></main><dialog id="zoom"><form method="dialog"><button>Close</button></form><div><img alt=""></div></dialog>
+<section id="left-out"><h2>{"What was read, and what was not" if S.code else "What was left out"}</h2>{code_left}{figure_map if S.code else ""}<div class="cut">{cut or ('' if S.code else '<p>Nothing.</p>')}</div></section>
+<footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each statement rests on {"lines of code or sentences" if S.code else "quotes from the original"}.</footer></main><dialog id="zoom"><form method="dialog"><button>Close</button></form><div><img alt=""></div></dialog>
 <script type="application/json" id="data">{json.dumps(data, ensure_ascii=False).replace("</", "<" + chr(92) + "/").replace("<!--", "<" + chr(92) + "u0021--")}</script><script>{_asset('brief.js')}</script></html>"""
     out = out or d / "brief.html"
     out.write_text(doc, encoding="utf-8")

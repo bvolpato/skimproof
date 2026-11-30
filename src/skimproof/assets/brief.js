@@ -1,9 +1,9 @@
 (() => {
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  const data = JSON.parse($('#data').textContent), many = data.length > 1 || !!data[0].k;
+  const data = JSON.parse($('#data').textContent), many = data.length > 1 || !!data[0]?.k;
   const at = new Map(), docs = new Map(data.map((d) => [d.k, d]));
   for (const d of data) d.s.forEach((x, i) => at.set(x[0], [d, i]));
-  const strips = new Map($$('.strip').map((e) => [e.dataset.k, e])), out = $('.readout'), rest = out.textContent;
+  const strips = new Map($$('.strip').map((e) => [e.dataset.k, e])), out = $('.readout') || document.createElement('p'), rest = out.textContent;
   const units = (e) => new Set((e.dataset.u || '').split(' ').filter(Boolean));
   const statements = $$('.s'), figures = $$('figure[data-u]');
   const shares = (a, b) => [...a].some((x) => b.has(x));
@@ -25,7 +25,7 @@
   }
   function from(s) {
     const sel = ids(s); light(sel);
-    if (!sel.length) say('This rests on a figure, not on a sentence.');
+    if (!sel.length) say($('.parts') ? 'This rests on code, not on a sentence.' : 'This rests on a figure, not on a sentence.');
     else {
       const by = new Map(); for (const id of sel) { const [d, i] = at.get(id); by.set(d, [...(by.get(d) || []), i + 1]); }
       const parts = ['This comes from ']; let k = 0;
@@ -87,6 +87,11 @@
     });
   });
   for (const b of $$('.copy')) b.addEventListener('click', () => navigator.clipboard?.writeText($('pre', b.parentElement).textContent).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500); }));
+  const pic = $('.parts svg');
+  if (pic) for (const b of $$('a.b', pic)) {
+    const n = b.dataset.n, set = (on) => { pic.classList.toggle('on', on); for (const p of $$('path.e', pic)) p.classList.toggle('hi', on && (p.dataset.a === n || p.dataset.b === n)); for (const o of $$('a.b', pic)) o.classList.toggle('hi', on && (o === b || $$('path.e.hi', pic).some((p) => p.dataset.a === o.dataset.n || p.dataset.b === o.dataset.n))); };
+    for (const x of ['mouseenter', 'focus']) b.addEventListener(x, () => set(true)); for (const x of ['mouseleave', 'blur']) b.addEventListener(x, () => set(false));
+  }
   const toc = $('.toc details');
   if (toc) {
     const wide = matchMedia('(min-width:76rem)'), set = () => { toc.open = wide.matches; }; set(); wide.addEventListener('change', set);

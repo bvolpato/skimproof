@@ -49,6 +49,19 @@ No study tests this combination of methods. The design has support for its parts
 | Compare at equal length, with questions, not with votes. | LLM judges preferred LLM-styled text when the two texts shared few words ([2602.07673](https://arxiv.org/abs/2602.07673), full) | Ledger briefs were not tested |
 | Expect a small gain. | "List claims and evidence, then write" moved human win rate over models from 0.71 to 0.66 ([2606.08000](https://arxiv.org/abs/2606.08000), full) | n = 120, no interval |
 
+## Repositories
+
+One agent read these sources later, so they are not in the counts at the top of this page. The tests of the tool itself are in [CODE.md](../evals/CODE.md).
+
+| Rule | Evidence | Limit |
+|---|---|---|
+| Make the graph of the code complete before you improve the prompt. | CodeWiki 2.0 rose from 69.8 to 82.2 on its benchmark, mostly in C, C++, Java, and C#, where the old graph missed structure, and almost not where the analyzers did not change ([README](https://github.com/FSoft-AI4Code/CodeWiki), read) | Its authors ran it, with an LLM as the judge, and it scores what a wiki covers and not what is wrong |
+| Treat build files, CI, and manifests as part of the code. | The topic build and deployment rose from 28.2 to 71.9 (same source) | Same |
+| Give each file a place, and check it with a script. | CodeWiki adds a module by itself if fewer than 80% of these files have one ([guide](https://github.com/FSoft-AI4Code/CodeWiki/blob/main/guides/artifact-aware-generation.md), read) | A design, not a measured effect |
+| Rank callers and callees apart, and let an agent decide. | On two Java projects, static measures of coupling that know about polymorphism found 43% to 50% of the key classes, and run traces found 90% ([Zaidman 2006](https://azaidman.github.io/publications/azaidmanICPC2006.pdf), partial) | Two projects. skimproof has no run traces |
+| Give less weight to private and to very common names, and fit a budget of tokens. | The map of Aider does this ([code](https://github.com/Aider-AI/aider/blob/main/aider/repomap.py), read) | It chooses context for an edit, and no measurement was read |
+| Check more than the syntax of a diagram. | In CodeWiki, the checks of diagrams that were found are about Mermaid syntax (code, partial) | Absence in the files that were read |
+
 ## Corrections to an earlier version of this page
 
 - The first design cited summaries as better than chapters "up to 6 to 12 months later". At the longest delay the difference is not significant (.595 against .575), and the authors say that a floor effect is possible.

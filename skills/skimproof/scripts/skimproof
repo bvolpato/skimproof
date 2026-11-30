@@ -6,6 +6,6 @@ root="$(cd "$here/../../.." && pwd)"
 if ! command -v uv >/dev/null; then echo "skimproof needs uv: https://docs.astral.sh/uv/" >&2; exit 127; fi
 export SKIMPROOF_CMD="$here/skimproof"
 if [ -f "$root/pyproject.toml" ] && grep -q '^name = "skimproof"' "$root/pyproject.toml"; then
-  exec uv run --quiet --project "$root" --extra ocr skimproof "$@"
+  exec uv run --quiet --project "$root" --extra ocr --extra code skimproof "$@"
 fi
-exec uvx --quiet --from "skimproof[ocr] @ git+https://github.com/bvolpato/skimproof@${SKIMPROOF_REF:-v0.8.0}" skimproof "$@"
+exec uvx --quiet --from "skimproof[ocr,code] @ git+https://github.com/bvolpato/skimproof@${SKIMPROOF_REF:-v0.8.0}" skimproof "$@"

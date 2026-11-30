@@ -129,11 +129,13 @@ def main() -> None:
         if (ROOT / "site" / name).exists():
             shutil.copy(ROOT / "site" / name, OUT / name)
     shutil.copytree(ROOT / "site" / "fonts", OUT / "fonts", dirs_exist_ok=True)
-    for name in ("mark.svg", "mark-dark.svg"):
+    for name in ("mark.svg", "mark-dark.svg", "repository.png", "repository-dark.png"):
         shutil.copy(ROOT / "assets" / name, OUT / name)
     for d in sorted(p for p in (ROOT / "demos").iterdir() if (p / "ledger.json").exists()):
         shutil.copytree(d, OUT / "demos" / d.name, dirs_exist_ok=True)
         render(d, OUT / "demos" / f"{d.name}.html")
+    for page in sorted((ROOT / "demos" / "pages").glob("*.html")):  # a page of a public repository, made once: the bundle has a copy of its code
+        shutil.copy(page, OUT / "demos" / page.name)
     demo = ROOT / "demos" / "lanternfish"
     data = {"example": example(demo), "map": minimap(ROOT / "demos" / "omnisession-architecture"), "catches": catches(demo)}
     (OUT / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

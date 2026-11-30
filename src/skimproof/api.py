@@ -11,9 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import plan
+from . import codeplan, plan
 from .bundle import SkimError, load
 from .checks import Issue, brief_words, load_brief, run, todo
+from .codemap import is_repo, open_code
 from .ingest import ingest
 from .render import render
 from .verify import write_sheets
@@ -31,15 +32,15 @@ class Task:
 
     @property
     def file(self) -> Path:
-        return self.bundle / "task.md" if self.name == "brief" else self.bundle / "parts" / f"{self.name}.task.md"
+        return self.bundle / {"brief": "task.md", "outline": "outline.task.md" if (self.bundle / "outline.task.md").exists() else "task.md"}.get(self.name, f"parts/{self.name}.task.md")
 
     @property
     def output(self) -> Path:
-        return self.bundle / "brief.md" if self.name == "brief" else self.bundle / "parts" / f"{self.name}.brief.md"
+        return self.bundle / {"brief": "brief.md", "outline": "outline.json"}.get(self.name, f"parts/{self.name}.brief.md")
 
     @property
     def prompt(self) -> str:
-        return plan.prompt(self.bundle, "" if self.name == "brief" else self.name)
+        return codeplan.prompt(self.bundle, self.name) if is_repo(self.bundle) else plan.prompt(self.bundle, "" if self.name == "brief" else self.name)
 
     def save(self, reply: str) -> Path:
         text = reply.strip()
@@ -50,6 +51,15 @@ class Task:
             raise SkimError(f"The model gave an empty reply for {self.output}.")
         new = self.output.with_suffix(".new")
         new.write_text(text + "\n", encoding="utf-8")
+        if self.name == "outline":
+            old = self.output.read_text(encoding="utf-8") if self.output.exists() else None
+            new.replace(self.output)
+            if bad := codeplan.check_outline(self.bundle, open_code(self.bundle)):
+                self.output.unlink() if old is None else self.output.write_text(old, encoding="utf-8")
+                raise SkimError("The outline is not complete:\n" + "\n".join(f"  {x}" for x in bad))
+            if (self.bundle / "outline.task.md").exists():
+                codeplan.trace(self.bundle)
+            return self.output
         if self.name != "brief" and not plan.cites(new):
             new.unlink()
             raise SkimError(f"The reply for {self.output} cites no sentence: {text[:200]!r}")
@@ -58,7 +68,7 @@ class Task:
 
     @property
     def done(self) -> bool:
-        return self.output.exists() if self.name == "brief" else plan.cites(self.output)
+        return self.output.exists() if self.name in ("brief", "outline") else plan.cites(self.output)
 
 
 class Bundle:
@@ -79,15 +89,16 @@ class Bundle:
 
     @property
     def tasks(self) -> list[Task]:
-        """The work for models. All tasks but the last can run at the same time. The last one writes the brief."""
+        """The work for models. All tasks but the last can run at the same time. The last one writes the brief. A large repository has the task "outline" first, and it makes the tasks of the readers: look at this list again after it."""
         if not (self.path / "plan.json").exists():
             raise SkimError(f"{self.path} has no plan. An earlier version of skimproof made it, so capture again.")
-        return [Task(self.path, n) for n in (*plan.readers(self.path), "brief")]
+        first = ["outline"] if is_repo(self.path) and not plan.readers(self.path) else []
+        return [Task(self.path, n) for n in (*first, *plan.readers(self.path), "brief")]
 
 
 @dataclass(frozen=True)
 class Quote:
-    """A source sentence that a statement cites. `text` is word for word."""
+    """A source sentence that a statement cites, or lines of code. `text` is word for word. For code, `document` is the path, and `number` is the first line."""
 
     number: int
     text: str
@@ -139,7 +150,7 @@ def _statements(brief: list[dict], L: dict, by: dict, names: dict) -> list[State
         mine = [units[c] for c in b.get("cites", []) if c in units]
         if b["kind"] not in ("sentence", "code") or b.get("draw"):
             continue
-        quotes = {a["s"]: _quote(by[a["s"]], names, a["quote"]) for u in mine for a in u.get("anchors", []) if a.get("s") in by}
+        quotes = {a.get("s") or (a["code"], a["a"]): _quote(by[a["s"]], names, a["quote"]) if a.get("s") else Quote(a["a"], a["quote"], a["code"]) for u in mine for a in u.get("anchors", []) if a.get("s") in by or a.get("code")}
         out.append(Statement(b["text"], "code" if b["kind"] == "code" else mine[0].get("type", "claim") if mine else "claim", b.get("section", ""), b.get("topic", ""), b["line"], tuple(quotes.values())))
     return out
 
@@ -151,8 +162,8 @@ def bundle_name(target: str) -> Path:
     return Path((re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-") or "brief") + ".skim")
 
 
-def capture(source: str | Path | Iterable[str | Path], out: str | Path | None = None, *, purpose: str = "", words: int = 0, suggest_words: bool = False, storage_state: str | Path | None = None, ocr: str = "fast", force: bool = False) -> Bundle:
-    """Save the numbered sources and reading tasks without calling a model. The final brief has no length target unless you pass words=N or suggest_words=True."""
+def capture(source: str | Path | Iterable[str | Path], out: str | Path | None = None, *, purpose: str = "", words: int = 0, suggest_words: bool = False, storage_state: str | Path | None = None, ocr: str = "fast", force: bool = False, docs: bool = False, snippets: bool = True, team: bool = False) -> Bundle:
+    """Save the numbered sources and reading tasks without calling a model. The final brief has no length target unless you pass words=N or suggest_words=True. A repository (a folder of code, or the link of its home page) needs the extra "code". Pass docs=True to read only its documents, team=True for several readers, and snippets=False for a page without code."""
     targets = [str(x) for x in ([source] if isinstance(source, str | Path) else source)]
     if not targets:
         raise SkimError("There is nothing to capture.")
@@ -164,8 +175,11 @@ def capture(source: str | Path | Iterable[str | Path], out: str | Path | None = 
         raise ValueError("Choose either words or suggest_words.")
     d = Path(out).expanduser() if out else bundle_name(targets[0])
     state = str(Path(storage_state).expanduser()) if storage_state else None
-    _outside_loop(lambda: ingest(targets, d, run_ocr=ocr, storage_state=state, force=force))
-    plan.make(d, words=words, purpose=purpose, suggest_words=suggest_words)
+    _outside_loop(lambda: ingest(targets, d, run_ocr=ocr, storage_state=state, force=force, docs_only=docs, snippets=snippets))
+    if is_repo(d):
+        codeplan.make(d, words=words, purpose=purpose, team=team)
+    else:
+        plan.make(d, words=words, purpose=purpose, suggest_words=suggest_words)
     return Bundle(d)
 
 
@@ -232,7 +246,13 @@ def skim(source: str | Path | Iterable[str | Path], out: str | Path | None = Non
 def finish(bundle: Bundle | str | Path, *, llm: Callable[[str], str], repairs: int = 1, readers: int = 8) -> Result:
     """The rest of a skim: the tasks that have no reply yet, the build, and the repairs. Use it again after a model call failed."""
     b = bundle if isinstance(bundle, Bundle) else Bundle(bundle)
-    *parts, last = b.tasks
+    if (first := b.tasks[0]).name == "outline" and not first.done:
+        reply = _ask(llm, first.prompt)
+        try:
+            first.save(reply)
+        except SkimError as e:  # one more time, with the reasons
+            first.save(_ask(llm, f"{first.prompt}\n\nYour reply was:\n\n{reply}\n\nIt was refused:\n\n{e}\n\nReply with the repaired JSON object, and nothing else."))
+    *parts, last = [t for t in b.tasks if t.name != "outline"]
     todo_now = [t for t in parts if not t.done]
     if todo_now:
         with ThreadPoolExecutor(max(1, min(readers, len(todo_now)))) as pool:

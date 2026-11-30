@@ -1,0 +1,584 @@
+"""What is in a repository: what to read, what only to mention, and what to leave out. No code of the repository runs."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import tomllib
+from collections import Counter
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
+from pathlib import Path, PurePosixPath
+
+from .bundle import SkimError
+
+LANG = {
+    ".rs": "Rust", ".py": "Python", ".pyi": "Python", ".ts": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript", ".tsx": "TSX", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
+    ".go": "Go", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin", ".scala": "Scala", ".c": "C", ".h": "C", ".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++", ".hh": "C++", ".cs": "C#", ".rb": "Ruby", ".php": "PHP",
+    ".swift": "Swift", ".m": "Objective-C", ".mm": "Objective-C", ".sh": "Shell", ".bash": "Shell", ".zsh": "Shell", ".fish": "Shell", ".ps1": "PowerShell", ".sql": "SQL", ".lua": "Lua", ".zig": "Zig", ".ex": "Elixir", ".exs": "Elixir",
+    ".erl": "Erlang", ".hs": "Haskell", ".ml": "OCaml", ".clj": "Clojure", ".dart": "Dart", ".r": "R", ".jl": "Julia", ".pl": "Perl", ".vue": "Vue", ".svelte": "Svelte", ".proto": "Protobuf", ".graphql": "GraphQL", ".tla": "TLA+", ".lean": "Lean",
+    ".groovy": "Groovy", ".cu": "CUDA", ".cuh": "CUDA", ".bzl": "Starlark", ".star": "Starlark", ".nix": "Nix", ".tf": "Terraform",
+}
+DOC = {".md", ".mdx", ".markdown", ".rst", ".adoc"}
+CONFIG = {".toml", ".yaml", ".yml", ".json", ".ini", ".cfg", ".conf", ".gradle", ".properties", ".xml", ".env", ".hcl"}
+MANIFEST = {"Cargo.toml", "package.json", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Package.swift", "mix.exs", "CMakeLists.txt", "Makefile", "justfile", "Taskfile.yml", "Dockerfile", "docker-compose.yml", "compose.yaml", "compose.yml", "Procfile", "WORKSPACE", "MODULE.bazel", "pnpm-workspace.yaml"}
+PROJECT = {"Cargo.toml", "package.json", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Package.swift", "mix.exs", "CMakeLists.txt"}
+LOCK = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "uv.lock", "poetry.lock", "go.sum", "Gemfile.lock", "composer.lock", "bun.lock", "bun.lockb", "flake.lock"}
+INSTALLED = {"node_modules", "bower_components", "site-packages", "Pods", "Carthage"}  # a package manager puts code there
+VENDOR = {"vendor", "vendored", "_vendor", "third_party", "third-party", "thirdparty", "3rdparty"} | INSTALLED
+MAYBE_VENDOR = {"external", "extern", "externals", "deps"}  # these can also be first-party code, so they need a license
+OUTPUT = {"dist", "__generated__", ".next", "storybook-static"}
+NOT_A_DOC = re.compile(r"^(?:licen[cs]e|copying|notice|contributing|contributors|code[_-]of[_-]conduct|changelog|changes|history|news|releases?|authors|maintainers|security|support|governance|codeowners|pull_request_template|issue_template)\b", re.IGNORECASE)
+DESIGN_DOC = re.compile(r"architect|design|overview|internals|how[-_]?it[-_]?works|guide|concepts|getting[-_]?started|structure|data[-_]?flow|pipeline|development|contract|protocol|glossary", re.IGNORECASE)
+TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e|testdata|__snapshots__|__mocks__)/|^(?:[^/]+/)?(?:specs?|benches|benchmarks?|fixtures)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|[._-](?:tests?|bench)\.[a-z]+$|\.spec\.[a-z]+$|_spec\.rb$|(?:^|/)tests?\.rs$", re.IGNORECASE)
+EXAMPLE = re.compile(r"^(?:[^/]+/)?(?:examples?|demos?|samples?|playground)/", re.IGNORECASE)
+GENERATED_NAME = re.compile(r"(?:_pb2(?:_grpc)?\.pyi?|\.pb\.go|\.g\.dart|\.(?:generated|gen)\.[a-z]+|_generated\.[a-z]+|\.min\.(?:js|css)|\.bundle\.js|-bundle\.js)$", re.IGNORECASE)
+GENERATED_HEAD = re.compile(rb"^\s{0,4}(?://|#|/\*|\*|--|;|<!--|\"\"\")\W{0,8}(?:.{0,80}@generated\b|.{0,60}code generated .{0,60}do not edit|.{0,80}do not edit.{0,60}generated|.{0,40}(?:this file (?:is|was|has been) )?auto(?:matically)?[- ]?generated (?:by|from|file|with|using)|.{0,20}this file (?:is|was) generated)", re.IGNORECASE)
+LICENSE = re.compile(r"^(?:licen[cs]e|copying|unlicense)", re.IGNORECASE)
+BIG = 1_500_000  # bytes. A larger source file is data or output.
+DOC_WORDS = 25_000  # words of documents that the agent reads in full
+
+
+@dataclass
+class File:
+    path: str
+    kind: str  # source, test, example, doc, config, generated, vendored, other
+    lang: str = ""
+    lines: int = 0
+    size: int = 0
+    why: str = ""
+    data: bytes = b""
+
+    @property
+    def text(self) -> str:
+        return self.data.decode("utf-8", "replace")
+
+
+@dataclass
+class Vendored:
+    root: str
+    name: str
+    version: str = ""
+    license: str = ""
+    files: int = 0
+    lines: int = 0
+    langs: Counter = field(default_factory=Counter)
+    used: int = 0  # files that import it
+    uses: list[str] = field(default_factory=list)  # path:line of some imports, and of manifests that point to it
+
+
+@dataclass
+class Repo:
+    name: str
+    root: Path
+    commit: str
+    remote: str
+    base: str  # a link to a file at this commit starts with this
+    tree: str  # the folder in the repository, or ""
+    dirty: int
+    files: list[File]
+    vendored: list[Vendored]
+    churn: Counter
+    blobs: dict[str, str]  # path: object, for all files of a git repository
+
+    def of(self, *kinds: str) -> list[File]:
+        return [f for f in self.files if f.kind in kinds]
+
+    def link(self, path: str, a: int = 0, b: int = 0) -> str:
+        if not self.base:
+            return ""
+        from urllib.parse import quote
+
+        return self.base + quote(self.tree + path) + (f"#L{a}" + (f"-L{b}" if b > a else "") if a else "")
+
+
+def safe(p: str) -> bool:
+    """A path that stays in its folder. A tree can hold others."""
+    q = PurePosixPath(p)
+    return not q.is_absolute() and ".." not in q.parts and "\\" not in p and "\0" not in p
+
+
+# ---------------------------------------------------------------- git
+
+
+def git(d: Path, *args: str, data: bytes | None = None, check: bool = True) -> bytes:
+    """Read objects and lists from git, and nothing that can run a command that a repository brings: no hooks, monitors, filters, signatures, or fetches of missing objects."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "none"}
+    cmd = ["git", "-C", str(d), "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "safe.bareRepository=explicit", *args]
+    try:
+        r = subprocess.run(cmd, input=data, capture_output=True, env=env)
+    except FileNotFoundError:
+        raise SkimError("git is not installed, and a repository needs it.") from None
+    if r.returncode and check:
+        raise SkimError(f"git {args[0]}: {r.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return r.stdout if not r.returncode else b""
+
+
+_HOST = re.compile(r"https://(github\.com|gitlab\.com|codeberg\.org|bitbucket\.org)/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(?:-/)?tree/([^/?#]+)(?:/([^?#]*))?)?/?(?:[?#].*)?$")
+
+
+def is_repo_url(target: str) -> bool:
+    m = _HOST.fullmatch(target)
+    return bool(m) and not (m[1] == "github.com" and m[2].lower() in _SITE)
+
+
+# Pages of the site, and not owners of repositories.
+_SITE = set("about account apps blog codespaces collections contact copilot customer-stories dashboard docs edu education enterprise events explore features gist github-copilot issues join login logout marketplace mobile new nonprofit notifications orgs organizations partners premium-support pricing pulls readme resources search security sessions settings site solutions sponsors stars team topics trending trust-center users watching why-github".split())
+
+
+def clone(url: str, to: Path) -> tuple[Path, str]:
+    """The history and the objects, without a checkout. Returns the clone and the folder that the link names."""
+    m = _HOST.fullmatch(url)
+    assert m, url
+    src = f"https://{m[1]}/{m[2]}/{m[3]}"
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")} | {"GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1", "GIT_ALLOW_PROTOCOL": "https"}
+    cmd = ["git", "-c", "core.hooksPath=/dev/null", "clone", "--quiet", "--no-checkout", "--depth", "400", "--single-branch", "--no-tags", *(["--branch", m[4]] if m[4] else []), "--", src, str(to)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, env=env, timeout=900)
+    except FileNotFoundError:
+        raise SkimError("git is not installed, and a repository needs it.") from None
+    except subprocess.TimeoutExpired:
+        raise SkimError(f"{src}: git clone took more than 15 minutes. Clone it yourself, and give the folder.") from None
+    if r.returncode:
+        raise SkimError(f"{src}: {r.stderr.decode('utf-8', 'replace').strip().splitlines()[-1][:300] if r.stderr else 'git clone failed'}")
+    return to, (m[5] or "").strip("/")
+
+
+def public_remote(url: str) -> str:
+    """The host and the path of a remote, without a user, a password, or a token. A folder of this machine is private."""
+    from urllib.parse import urlsplit
+
+    if m := re.fullmatch(r"(?:[\w.-]+@)?([\w-]+(?:\.[\w-]+)+):(?!//)([\w./~-]+)", url):  # git@github.com:owner/name.git
+        host, path = m[1], m[2]
+    else:
+        u = urlsplit(url)
+        if u.scheme not in ("https", "http", "ssh", "git") or not u.hostname:
+            return ""
+        host, path = u.hostname, u.path
+    path = re.sub(r"\.git$", "", path.strip("/"))
+    return f"{host}/{path}" if re.fullmatch(r"[\w./~-]+", path) else ""
+
+
+def _web_base(remote: str, commit: str) -> str:
+    host, _, path = remote.partition("/")
+    if not path or not commit:
+        return ""
+    if host == "github.com" or host.startswith("github."):
+        return f"https://{host}/{path}/blob/{commit}/"
+    if host == "gitlab.com" or host.startswith("gitlab."):
+        return f"https://{host}/{path}/-/blob/{commit}/"
+    if host == "codeberg.org":
+        return f"https://{host}/{path}/src/commit/{commit}/"
+    return ""
+
+
+def has_code(d: Path) -> bool:
+    """A folder to read as code: a project, or mostly source files. A folder of documents with a few scripts is not."""
+    if not d.is_dir():
+        return False
+    top = {x.name for x in d.iterdir()}
+    if top == {".git"}:  # a clone without a checkout
+        return sum(os.path.splitext(x)[1].lower() in LANG for x in git(d, "ls-tree", "-r", "--name-only", "HEAD", check=False).decode("utf-8", "replace").splitlines()) >= 5
+    project = bool(top & PROJECT) or any((x / m).exists() for x in d.iterdir() if x.is_dir() and not x.name.startswith(".") for m in PROJECT)
+    code = docs = n = 0
+    for _, dirs, names in os.walk(d):
+        dirs[:] = [x for x in dirs if not x.startswith(".") and x not in VENDOR | OUTPUT]
+        for name in names:
+            e = os.path.splitext(name)[1].lower()
+            code += e in LANG and LANG[e] not in ("Shell", "PowerShell", "SQL")
+            docs += e in DOC or e in (".html", ".htm", ".pdf", ".txt")
+            n += 1
+        if n > 20_000:
+            break
+    # A website of documents has a manifest and some scripts too.
+    return code >= 5 and (code * 3 >= docs if project else code > docs)
+
+
+# ---------------------------------------------------------------- inventory
+
+
+def _attributes(text: str) -> list[tuple[str, str, bool]]:
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        for x in parts[1:]:
+            m = re.fullmatch(r"(-?)(linguist-(?:vendored|generated))(?:=(true|false))?", x)
+            if m and not line.startswith("#"):
+                out.append((parts[0], m[2], not m[1] and m[3] != "false"))
+    return out
+
+
+def _matches(pattern: str, path: str) -> bool:
+    p = pattern.lstrip("/")
+    if p.endswith("/**") or p.endswith("/*") or p.endswith("/"):
+        return path.startswith(p.rstrip("*").rstrip("/") + "/")
+    return fnmatch(path, p) if "/" in p else fnmatch(PurePosixPath(path).name, p)
+
+
+def _package(parts: tuple[str, ...], i: int) -> str:
+    """The folder of one vendored package: vendor/name, vendor/@scope/name, or vendor/github.com/owner/name."""
+    rest = parts[i + 1 : -1]
+    if not rest:
+        return "/".join(parts[: i + 1])  # a note or a list next to the packages
+    n = 2 if rest[0].startswith("@") else 3 if re.fullmatch(r"[\w-]+\.[a-z.]{2,}", rest[0]) and len(rest) >= 3 else 1
+    return "/".join(parts[: i + 1] + rest[:n])
+
+
+def _minified(data: bytes) -> bool:
+    n = data.count(b"\n") + 1
+    return len(data) > 20_000 and len(data) / n > 250
+
+
+def inventory(d: Path, folder: str = "", keep_vendored: bool = False) -> Repo:
+    """Every file with what it is. In a git repository these are the committed files, so that each line has a lasting link."""
+    d = d.expanduser().resolve()
+    inside = git(d, "rev-parse", "--is-inside-work-tree", "--is-bare-repository", check=False) if d.is_dir() else b""
+    commit = git(d, "rev-parse", "HEAD", check=False).decode().strip() if inside else ""
+    entries: list[tuple[str, str, int, str]] = []  # mode, blob, size, path
+    dirty, remote, tree, top = 0, "", "", d
+    if commit:
+        tree = git(d, "rev-parse", "--show-prefix", check=False).decode().strip() or (folder + "/" if folder else "")
+        top = Path(git(d, "rev-parse", "--show-toplevel", check=False).decode().strip() or d)
+        spec = [f"HEAD:{tree.rstrip('/')}"] if tree else ["HEAD"]
+        for row in git(d, "ls-tree", "-r", "-l", "-z", "--full-tree", *spec, check=False).split(b"\0"):
+            if row:
+                head, _, path = row.partition(b"\t")
+                mode, _, blob, size = head.decode().split()
+                entries.append((mode, blob, int(size) if size.isdigit() else 0, path.decode("utf-8", "replace")))
+        remote = public_remote(git(d, "remote", "get-url", "origin", check=False).decode("utf-8", "replace").strip())
+    if not entries:  # no repository, or a folder that is not in the commit
+        commit, tree, remote = "", "", ""
+        for base, dirs, names in os.walk(d):
+            dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("node_modules", "__pycache__") and not (Path(base) / x / "pyvenv.cfg").exists() and not (Path(base) / x / "source.json").exists() and not (x == "lib" and Path(base).name == "build"))
+            for name in sorted(names):
+                p = Path(base) / name
+                if not name.startswith(".") and p.is_file() and not p.is_symlink():
+                    entries.append(("100644", "", p.stat().st_size, p.relative_to(d).as_posix()))
+    if not entries:
+        raise SkimError(f"{d} has no {'committed ' if commit else ''}files.")
+    paths = {x[3] for x in entries}
+    licensed = {str(PurePosixPath(p).parent) for p in paths if LICENSE.match(PurePosixPath(p).name)}
+    projects = {str(PurePosixPath(p).parent) for p in paths if PurePosixPath(p).name in PROJECT}
+
+    def vendor_root(p: str) -> str:
+        parts = PurePosixPath(p).parts
+        for i, x in enumerate(parts[:-1]):
+            if x in VENDOR or x in MAYBE_VENDOR:
+                home, pack = "/".join(parts[: i + 1]), _package(parts, i)
+                known = any(h == home or h == pack or h.startswith(pack + "/") for h in licensed | projects) or f"{home}/modules.txt" in paths
+                with_license = any(h == home or h == pack or h.startswith(pack + "/") for h in licensed)
+                # A folder named "vendor" deep in the source can be about suppliers. Copied code brings a license or a manifest.
+                if x in INSTALLED or (x in VENDOR and (known or i == 0)) or (x in MAYBE_VENDOR and with_license):
+                    return pack
+        return ""
+
+    attrs: list[tuple[str, str, bool]] = []
+    blob_of = {p: b for _, b, _, p in entries}
+    want = [(m, b, s, p) for m, b, s, p in entries if m not in ("160000", "120000") and s <= BIG and _wanted(p)]
+    data = _read(d, want, bool(commit))
+    if commit and any(x.name != ".git" for x in top.iterdir()):
+        dirty = _changed(d, data)
+    raw = git(d, "cat-file", "blob", "HEAD:.gitattributes", check=False) if commit else (d / ".gitattributes").read_bytes() if (d / ".gitattributes").is_file() else b""
+    attrs = _attributes(raw.decode("utf-8", "replace"))
+    files: list[File] = []
+    packs: dict[str, Vendored] = {}
+    for mode, _, size, p in entries:
+        name, ext = PurePosixPath(p).name, PurePosixPath(p).suffix.lower()
+        lang = LANG.get(ext, "")
+        body = data.get(p, b"")
+        f = File(p, "other", lang, body.count(b"\n") + bool(body and not body.endswith(b"\n")), size, data=body)
+        said = {k: v for pat, k, v in attrs if _matches(pat, tree + p)}
+        root = vendor_root(p) if said.get("linguist-vendored") is not False else ""
+        if mode == "160000":
+            root = root or p
+        if said.get("linguist-vendored") and not root:
+            root = str(PurePosixPath(p).parent)
+        if mode == "120000" or not safe(p):
+            f.kind, f.data = "other", b""
+        elif root and not keep_vendored:
+            f.kind, f.why = "vendored", root
+            v = packs.setdefault(root, Vendored(root, PurePosixPath(root).name))
+            if PurePosixPath(root).name in VENDOR and not lang:
+                v.files -= 1
+            v.files += 1
+            if lang:
+                v.langs[lang] += f.lines
+                v.lines += f.lines
+            if LICENSE.match(name) and not v.license:
+                v.license = p
+        elif name in LOCK:
+            f.kind = "other"
+        elif ext in DOC or (ext == ".txt" and re.match(r"readme|architecture|design", name, re.IGNORECASE)):
+            f.kind = "doc"
+        elif lang:
+            f.kind = "source"
+            segs = set(PurePosixPath(p).parts[:-1])
+            if said.get("linguist-generated") or (said.get("linguist-generated") is not False and (GENERATED_NAME.search(p) or segs & OUTPUT or size > BIG or _minified(body) or any(GENERATED_HEAD.match(x) for x in body[:1500].splitlines()[:6]))):
+                f.kind, f.why = "generated", "generated"
+            elif TEST.search(p):
+                f.kind = "test"
+            elif EXAMPLE.search(p):
+                f.kind = "example"
+        elif name in MANIFEST or name.startswith("Dockerfile") or ext in CONFIG:
+            f.kind = "config"
+        files.append(f)
+    for f in files:
+        # A vendored or a generated file is only counted.
+        if f.kind in ("vendored", "generated", "other") and PurePosixPath(f.path).name not in MANIFEST:
+            f.data = b""
+    packs = {k: v for k, v in packs.items() if v.files or v.lines}
+    for v in packs.values():
+        _describe(v, files)
+    churn: Counter = Counter()
+    if commit:
+        rel = [f"--relative={tree}"] if tree else []
+        for x in git(d, "log", "-n", "400", "--no-merges", "--name-only", "--pretty=format:", *rel, check=False).decode("utf-8", "replace").splitlines():
+            churn[x] += 1
+    pushed = True
+    if commit and (refs := git(d, "for-each-ref", "refs/remotes", "--format=%(refname)", check=False).strip()):
+        pushed = bool(git(d, "for-each-ref", "refs/remotes", "--contains", commit, "--format=%(refname)", check=False).strip()) if refs else True
+    name = PurePosixPath(remote).name if remote else top.name
+    if tree:
+        name += "/" + tree.rstrip("/")
+    r = Repo(name or d.name, d, commit, remote, _web_base(remote, commit) if pushed else "", tree, dirty, files, sorted(packs.values(), key=lambda v: -v.lines), churn, blob_of)
+    _usage(r)
+    return r
+
+
+def _changed(d: Path, data: dict[str, bytes]) -> int:
+    """Files that are not as committed. This compares the bytes, because git would run the filters of the repository to do it."""
+    n = 0
+    for p, body in data.items():
+        q = d / p
+        try:
+            n += not q.is_symlink() and (not q.is_file() or q.read_bytes().replace(b"\r\n", b"\n") != body.replace(b"\r\n", b"\n"))
+        except OSError:
+            n += 1
+    new = git(d, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", check=False).split(b"\0")
+    return n + len([x for x in new if x])
+
+
+def _wanted(p: str) -> bool:
+    n, e = PurePosixPath(p).name, PurePosixPath(p).suffix.lower()
+    return e in LANG or e in DOC or e in CONFIG or e == ".txt" or n in MANIFEST or n.startswith(("Dockerfile", "README", "Makefile"))
+
+
+def _read(d: Path, want: list[tuple[str, str, int, str]], from_git: bool) -> dict[str, bytes]:
+    if not from_git:
+        return {p: (d / p).read_bytes() for _, _, _, p in want}
+    out: dict[str, bytes] = {}
+    raw = git(d, "cat-file", "--batch", data="\n".join(b for _, b, _, _ in want).encode() + b"\n") if want else b""
+    at = 0
+    for _, _, _, p in want:
+        end = raw.index(b"\n", at)
+        head = raw[at:end].split()
+        if len(head) < 3:  # the object is not here, for example in a partial clone
+            at = end + 1
+            continue
+        n = int(head[2])
+        out[p] = raw[end + 1 : end + 1 + n]
+        at = end + 2 + n
+    return out
+
+
+# ---------------------------------------------------------------- vendored code
+
+
+def _describe(v: Vendored, files: list[File]) -> None:
+    mine = {f.path[len(v.root) + 1 :]: f for f in files if f.kind == "vendored" and f.why == v.root}
+    for name, pat_name, pat_ver in (("Cargo.toml", r'^name\s*=\s*"([^"]+)"', r'^version\s*=\s*"([^"]+)"'), ("package.json", r'"name"\s*:\s*"([^"]+)"', r'"version"\s*:\s*"([^"]+)"'), ("pyproject.toml", r'^name\s*=\s*"([^"]+)"', r'^version\s*=\s*"([^"]+)"'), ("setup.py", r'name\s*=\s*["\']([^"\']+)', r'version\s*=\s*["\']([^"\']+)'), ("VERSION", r"(?!)", r"^\s*v?(\d[\w.]*)\s*$")):
+        f = mine.get(name)
+        if f and f.data:
+            if m := re.search(pat_name, f.text, re.MULTILINE):
+                v.name = m[1]
+            if m := re.search(pat_ver, f.text, re.MULTILINE):
+                v.version = m[1]
+            break
+
+
+def _usage(r: Repo) -> None:
+    """Who uses each vendored package: source files that import it, and manifests that point to its folder."""
+    own = [f for k in ("source", "example", "test", "config") for f in r.files if f.kind == k and f.data and (k != "config" or (PurePosixPath(f.path).name in MANIFEST or not f.path.endswith(".json")))]
+    top: dict[str, set[str]] = {}
+    for f in r.files:
+        if f.kind == "vendored" and f.path.endswith("/__init__.py"):
+            rest = f.path[len(f.why) + 1 :].split("/")
+            if len(rest) == 2 or (len(rest) == 3 and rest[0] in ("src", "lib", "python")):
+                top.setdefault(f.why, set()).add(rest[-2])
+    for v in r.vendored:
+        base = v.name.split("/")[-1] if not v.name.startswith("@") else v.name
+        names = {v.name, v.name.replace("-", "_"), base, base.replace("-", "_")} | top.get(v.root, set())
+        alts = "|".join(sorted((re.escape(x) for x in names if len(x) > 2), key=len, reverse=True))
+        pat = re.compile(rf"^\s*(?:from|import)\s+(?:{alts})\b|\b(?:use|extern crate)\s+(?:::)?(?:{alts})\b|(?:from|require\(|import)\s*['\"](?:{alts})['\"/]|^\s*(?:[\w.]+\s+)?\"[^\"]*(?:{re.escape('/'.join(v.root.split('/')[1:]))})\"", re.MULTILINE) if alts else None
+        for f in own:
+            t = f.text
+            if f.kind == "config":
+                if (at := re.search(rf"(?<![\w/-]){re.escape(v.root)}(?![\w-])", t)) and PurePosixPath(f.path).name in MANIFEST:
+                    v.uses.insert(0, f"{f.path}:{t[: at.start()].count(chr(10)) + 1}")
+            elif pat and any(n in t for n in names if len(n) > 2) and (m := pat.search(t)):
+                v.used += 1
+                if len(v.uses) < 4:
+                    v.uses.append(f"{f.path}:{t[: m.end() - len(m[0].lstrip())].count(chr(10)) + 1}")
+        v.uses = v.uses[:4]
+
+
+# ---------------------------------------------------------------- documents
+
+
+IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(?!https?:|data:)([^)\s>]+)|<img[^>]+src=[\"'](?!https?:|data:)([^\"']+)", re.IGNORECASE)
+
+
+def images(r: Repo, docs: list[File]) -> dict[str, bytes]:
+    """The images that these documents show, from the same commit."""
+    known = {f.path: f for f in r.files}
+    out: dict[str, bytes] = {}
+    for f in docs:
+        for m in IMAGE.finditer(f.text):
+            raw = re.sub(r"[?#].*$", "", m[1] or m[2])
+            p = os.path.normpath(raw.lstrip("/") if raw.startswith("/") else os.path.join(os.path.dirname(f.path), raw)).replace(os.sep, "/")
+            g = known.get(p)
+            if g and safe(p) and p not in out and g.size <= 4_000_000 and PurePosixPath(p).suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"):
+                out[p] = git(r.root, "cat-file", "blob", r.blobs[p], check=False) if r.commit else (r.root / p).read_bytes()
+    return {p: b for p, b in out.items() if b and not b.startswith(b"version https://git-lfs")}
+
+
+def documents(r: Repo, limit: int = DOC_WORDS) -> tuple[list[File], list[tuple[File, str]]]:
+    """The documents to read in full, best first, and the others with the reason."""
+    docs = [f for f in r.of("doc") if f.data.strip()]
+    left: list[tuple[File, str]] = []
+    rank: list[tuple[float, File]] = []
+    readme = min((f for f in docs if re.match(r"readme", PurePosixPath(f.path).name, re.IGNORECASE)), key=lambda f: (f.path.count("/"), len(f.path)), default=None)
+    linked: set[str] = set()
+    if readme and "/" not in readme.path:
+        for m in re.finditer(r"\]\(\s*<?(?!https?:|mailto:|#)([^)\s>#?]+)", readme.text):
+            p = os.path.normpath(os.path.join(os.path.dirname(readme.path), m[1])).replace(os.sep, "/")
+            linked |= {p, p.rstrip("/") + "/README.md", p.rstrip("/") + "/index.md"}
+    many = Counter(str(PurePosixPath(f.path).parent) for f in docs)
+    home = Counter(str(q) for f in r.of("source") for q in [PurePosixPath(f.path).parent])
+    for f in docs:
+        p = PurePosixPath(f.path)
+        where = str(p.parent)
+        if NOT_A_DOC.match(p.name) or any(NOT_A_DOC.match(x) for x in p.parts[:-1] if x.lower() not in ("support", "security", "history", "releases", "news")) or re.search(r"(?:^|/)\.(?:github|gitlab)/", f.path):
+            left.append((f, "not about how it works"))
+        elif re.search(r"(?:^|/)(?:tests?|fixtures|testdata|examples?|node_modules|templates?|results?|data|prompts?)/", f.path, re.IGNORECASE) and not re.match(r"readme", p.name, re.IGNORECASE):
+            left.append((f, "test, example, or data"))
+        elif re.search(r"\d{4}-\d{2}-\d{2}|(?:^|/)(?:blog|posts?|archive|adr|rfcs?|decisions|proposals?|experiments?|research|studies|benchmarks?|reports?|logs?|notes|plans?)/", f.path, re.IGNORECASE):
+            rank.append((9 + len(p.parts), f))
+        elif many[where] >= 6 and not re.search(r"(?:^|/)(?:docs?|documentation|wiki|website|content)(?:/|$)", where, re.IGNORECASE) and not re.match(r"readme|agents|claude", p.name, re.IGNORECASE):
+            left.append((f, "one of many similar files"))
+        else:
+            agent = p.name.upper() in ("AGENTS.MD", "CLAUDE.MD", "GEMINI.MD") or p.name == "SKILL.md" or p.parts[0].startswith(".")
+            score = 0 if f is readme else 1 if f.path in linked and DESIGN_DOC.search(f.path) else 2 if DESIGN_DOC.search(p.name) and len(p.parts) <= 3 else 3 if f.path in linked else (2.5 if home[where] >= 3 or any(home[x] for x in (f"{where}/src", f"{where}/lib")) else 4) if re.match(r"readme", p.name, re.IGNORECASE) and len(p.parts) <= 4 else 5 if agent and len(p.parts) == 1 else 8 if agent else 6
+            long = 1.5 if score and len(f.data.split()) > 8_000 and not re.search(r"architect|design|internals", p.name, re.IGNORECASE) else 0
+            rank.append((score + long + 0.1 * len(p.parts), f))
+    rank.sort(key=lambda x: (x[0], len(x[1].data)))
+    take, n = [], 0
+    seen: set[bytes] = set()
+    for score, f in rank:
+        w = len(f.data.split())
+        if f.data in seen:
+            left.append((f, "a copy"))
+        elif score >= 9:
+            left.append((f, "a dated or a detailed record"))
+        elif n and n + w > limit:
+            left.append((f, "past the reading limit"))
+        else:
+            take.append(f)
+            seen.add(f.data)
+            n += w
+    return take, left
+
+
+# ---------------------------------------------------------------- where it starts, and what it offers
+
+
+def _line(text: str, pattern: str, flags: int = re.MULTILINE) -> int:
+    m = re.search(pattern, text, flags)
+    return text[: m.start()].count("\n") + 1 if m else 1
+
+
+def entries(r: Repo) -> list[dict]:
+    """Where execution starts, from manifests and from main functions."""
+    out: list[dict] = []
+    by = {f.path: f for f in r.files}
+    own = {f.path: f for f in r.files if f.kind in ("source", "example", "config", "generated") and f.data}
+
+    def add(kind: str, name: str, at: str, target: str = "") -> None:
+        if not any(x["at"] == at and x["name"] == name for x in out):
+            out.append({"kind": kind, "name": name, "at": at, "target": target})
+
+    for p, f in own.items():
+        q = PurePosixPath(p)
+        home = "" if str(q.parent) == "." else str(q.parent) + "/"
+        try:
+            if q.name == "Cargo.toml":
+                t = tomllib.loads(f.text)
+                crate = t.get("package", {}).get("name", "")
+                for b in t.get("bin", []):
+                    add("binary", b.get("name", crate), f"{p}:{_line(f.text, r'^\[\[bin\]\]')}", home + b.get("path", "src/main.rs"))
+                if f"{home}src/main.rs" in by:
+                    add("binary", crate, f"{home}src/main.rs:{_line(by[home + 'src/main.rs'].text, r'^[ \t]*(?:pub )?(?:async )?fn main')}")
+                if crate and f"{home}src/lib.rs" in by:
+                    add("library", crate, f"{home}src/lib.rs:1")
+                for x in own:
+                    if x.startswith(f"{home}src/bin/") and x.endswith(".rs"):
+                        add("binary", PurePosixPath(x).stem, f"{x}:{_line(own[x].text, r'^[ \t]*(?:pub )?(?:async )?fn main')}")
+            elif q.name == "package.json":
+                t = json.loads(f.text)
+                bins = t.get("bin") or {}
+                for n, x in ({t.get("name", ""): bins} if isinstance(bins, str) else bins).items():
+                    add("command", n, f"{p}:{_line(f.text, r'\"bin\"')}", os.path.normpath(home + x))
+                for k in ("main", "module", "browser"):
+                    if isinstance(t.get(k), str):
+                        add("package", f"{t.get('name', '')} {k}", f"{p}:{_line(f.text, rf'\"{k}\"')}", os.path.normpath(home + t[k]))
+                if t.get("scripts"):
+                    add("scripts", ", ".join(list(t["scripts"])[:12]), f"{p}:{_line(f.text, r'\"scripts\"')}")
+            elif q.name == "pyproject.toml":
+                t = tomllib.loads(f.text)
+                for n, x in {**t.get("project", {}).get("scripts", {}), **t.get("tool", {}).get("poetry", {}).get("scripts", {})}.items():
+                    add("command", n, f"{p}:{_line(f.text, rf'^[ \t]*[\"\']?{re.escape(n)}[\"\']?\s*=')}", str(x))
+            elif q.name.startswith("Dockerfile"):
+                for m in re.finditer(r"^(?:CMD|ENTRYPOINT)\s+(.+)$", f.text, re.MULTILINE):
+                    add("container", m[1][:90], f"{p}:{f.text[: m.start()].count(chr(10)) + 1}")
+            elif q.name in ("docker-compose.yml", "compose.yml", "compose.yaml"):
+                add("services", ", ".join(re.findall(r"^  ([\w-]+):\s*$", f.text, re.MULTILINE)[:10]), f"{p}:{_line(f.text, r'^services:')}")
+        except (ValueError, AttributeError, TypeError, RecursionError):  # a manifest that cannot be read has no entries
+            pass
+        if f.kind != "source":
+            continue
+        if q.suffix == ".go" and re.search(r"^func main\(\)", f.text, re.MULTILINE) and re.search(r"^package main\b", f.text, re.MULTILINE):
+            add("binary", q.parent.name or r.name, f"{p}:{_line(f.text, r'^func main')}")
+        elif q.suffix == ".java" and re.search(r"public static void main\s*\(", f.text):
+            add("main", q.stem, f"{p}:{_line(f.text, r'public static void main')}")
+        elif q.name == "__main__.py":
+            add("module", "python -m " + ".".join(x for x in q.parent.parts if x not in ("src", "lib")), f"{p}:1")
+        elif q.suffix == ".py" and (m := re.search(r"^if __name__ == [\"']__main__[\"']:", f.text, re.MULTILINE)):
+            add("script", q.name, f"{p}:{f.text[: m.start()].count(chr(10)) + 1}")
+        elif q.suffix == ".sh" and ("/" not in p or p.startswith(("bin/", "scripts/"))):
+            add("script", q.name, f"{p}:1")
+    order = {"binary": 0, "command": 1, "main": 1, "module": 2, "package": 3, "library": 3, "services": 4, "container": 4, "scripts": 5, "script": 6}
+    return sorted(out, key=lambda x: (order.get(x["kind"], 9), x["at"].count("/"), x["at"]))
+
+
+SURFACES = (
+    ("HTTP route", re.compile(r"@\w+\.(get|post|put|delete|patch|route|websocket)\(\s*[frb]?[\"']([^\"']*)|\b(?:app|router|fastify|server|api|mux|r)\.(get|post|put|delete|patch|all|HandleFunc|Handle)\(\s*[\"'`](/[^\"'`]*)|\.route\(\s*\"(/[^\"]*)\"", re.IGNORECASE)),
+    ("command", re.compile(r"\.add_parser\(\s*[\"']([\w:-]+)|@\w+\.command\(\s*(?:name\s*=\s*)?[\"']([\w:-]+)|\.command\(\s*[\"'`]([\w:-]+)")),
+    ("environment", re.compile(r"(?:os\.environ(?:\.get)?[\[(]|os\.getenv\(|env::var(?:_os)?\(|os\.Getenv\(|System\.getenv\()\s*[\"']([A-Z][A-Z0-9_]+)|process\.env\.([A-Z][A-Z0-9_]+)")),
+    ("table", re.compile(r"CREATE\s+(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[\"'`]?(?!IF\b)([A-Za-z_][\w.{}]*)", re.IGNORECASE)),
+)
+
+
+def surfaces(r: Repo) -> dict[str, list[tuple[str, str]]]:
+    """Names that a user or another system sees: routes, commands, environment variables, and tables, each with its first place."""
+    out: dict[str, dict[str, str]] = {k: {} for k, _ in SURFACES}
+    for f in r.of("source"):
+        t = f.text
+        for kind, pat in SURFACES:
+            for m in pat.finditer(t):
+                g = [x for x in m.groups() if x]
+                name = " ".join([g[0].upper(), g[1]]) if kind == "HTTP route" and len(g) > 1 else (g[-1] if g else "")
+                if name and name not in out[kind]:
+                    out[kind][name] = f"{f.path}:{t[: m.start()].count(chr(10)) + 1}"
+    return {k: list(v.items()) for k, v in out.items() if v}

@@ -28,7 +28,7 @@ jobs:
       - run: uv run ruff check src tests
       - run: uv run pytest -q
       - run: uv build
-      - run: uv run --isolated --no-project --with "$(ls dist/*.whl)" python -I tests/smoke_wheel.py
+      - run: uv run --isolated --no-project --with "skimproof[code] @ file://$(realpath dist/*.whl)" python -I tests/smoke_wheel.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
