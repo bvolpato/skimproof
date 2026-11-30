@@ -84,7 +84,11 @@ def test_source_size_target_is_opt_in(source, tmp_path):
     b = skimproof.capture(source, folder, suggest_words=True, ocr="none")
     saved = json.loads((b.path / "plan.json").read_text())
     assert 0 < saved["words"] <= b.source["meta"]["words"]
-    assert plan.budget(9_465, 9) == 1_140
+
+
+def test_a_longer_source_never_gets_a_shorter_suggestion():
+    sizes = [plan.budget(n) for n in range(1, 400_000, 37)]
+    assert sizes == sorted(sizes) and sizes[0] == 1 and sizes[-1] == plan.LONGEST
 
 
 def test_estimate_for_a_code_example_counts_the_code(tmp_path):
@@ -122,7 +126,7 @@ def test_readers_of_a_large_source_and_then_one_editor(large, words):
     with pytest.raises(skimproof.SkimError, match="not done"):
         _ = large.tasks[-1].prompt
     r = skimproof.finish(large.path, llm=reader)
-    assert r.page and r.errors == [] and len(r.statements) == len(large.tasks) - 1
+    assert r.page and r.errors == [] and len(r.statements) == len(large.tasks) - 1 and r.target_words == words
     for task in large.tasks:
         for instructions in (task.prompt, task.file.read_text()):
             expected = [str(words)] if words and task.name == "brief" else []

@@ -117,6 +117,7 @@ class Result:
     left_out: list[Quote] = field(default_factory=list)  # all source sentences that no statement cites, the riskiest first
     source_words: int = 0
     brief_words: int = 0
+    target_words: int = 0  # the words that the user wants, or 0
 
     @property
     def errors(self) -> list[Issue]:
@@ -183,7 +184,7 @@ def build(bundle: Bundle | str | Path) -> Result:
     """Check the brief against its quotes, and write brief.html. No model runs."""
     b = bundle if isinstance(bundle, Bundle) else Bundle(bundle)
     src = b.source
-    r = Result(b, issues=check(b.path), source_words=src["meta"]["words"])
+    r = Result(b, issues=check(b.path), source_words=src["meta"]["words"], target_words=plan.target(b.path))
     page = b.path / "brief.html"
     if (b.path / "brief.md").exists() and not any(i.code == "json" for i in r.issues):
         by, names = {s["id"]: s for s in src["sentences"]}, {x["id"]: x["name"] for x in src["meta"].get("docs", [])}

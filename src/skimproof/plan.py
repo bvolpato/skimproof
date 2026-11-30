@@ -15,12 +15,23 @@ ALONE = 3_000  # words up to which the agent that talks with the user reads by i
 PART = 18_000  # words that one reader takes. Each reader also costs its own start, so a few large parts are cheaper than many small ones.
 
 
-def budget(words: int, docs: int) -> int:
-    """Estimate the length of the whole brief when the user requests a suggestion."""
-    share = 0.2 if words <= 8_000 else 0.12 if words <= 20_000 else 0.06 if words <= 60_000 else 0.045
-    cap = 4_500 if docs > 1 or words > 60_000 else 2_500 if words > 12_000 else 900
-    floor = min(150, words)
-    return max(floor, min(int(round(words * share, -1)), cap))
+SHARES = ((8_000, 0.2), (12_000, 0.1), (40_000, 0.05))  # of the first 8,000 source words, of the next 12,000, and of the next 40,000
+LONGEST = 6_000  # words, about 25 minutes
+
+
+def budget(words: int) -> int:
+    """A length to suggest for the whole brief. Each range adds its own share, so a longer source never gets a shorter brief."""
+    total, left = 0.0, words
+    for size, share in SHARES:
+        total += min(left, size) * share
+        left = max(0, left - size)
+    return max(min(150, words), min(int(round(total + left * 0.025, -1)), LONGEST))
+
+
+def target(d: Path) -> int:
+    """The words that the user wants in the brief, or 0."""
+    p = d / "plan.json"
+    return int(json.loads(p.read_text(encoding="utf-8")).get("words", 0)) if p.exists() else 0
 
 
 def _size(rows: list[dict]) -> int:
@@ -64,7 +75,7 @@ def make(d: Path, size: int = PART, words: int = 0, purpose: str = "", *, sugges
     src = load(d)
     docs = src["meta"].get("docs", [])
     total = _size(src["sentences"])
-    goal = budget(src["meta"]["words"], len(docs)) if suggest_words else words
+    goal = budget(src["meta"]["words"]) if suggest_words else words
     home = d / "parts"
     if list(home.glob("*.brief.md")):
         raise SkimError(f"{home} has the work of readers. Use it, or give another name with -o.")
@@ -81,7 +92,7 @@ def make(d: Path, size: int = PART, words: int = 0, purpose: str = "", *, sugges
         plan["readers"][f"{i:02d}"] = 0
     (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     task = d.absolute() / "task.md"
-    told = {"who": _who(purpose), "d": d.absolute(), "length": _length(goal), "build": f"{_command()} build {shlex.quote(str(d.absolute()))}", "look": LOOK}
+    told = {"who": _who(purpose), "d": d.absolute(), "length": _length(goal), "fit": FIT if goal else "", "build": f"{_command()} build {shlex.quote(str(d.absolute()))}", "look": LOOK}
     length = f" (about {goal:,} {'word' if goal == 1 else 'words'})" if goal else ""
     if not parts:
         task.write_text(SOLO.format(**told), encoding="utf-8")
@@ -107,7 +118,7 @@ def _length(goal: int, *, part: bool = False) -> str:
     amount = f"{goal} {'word' if goal == 1 else 'words'}"
     if part:  # Only older bundles have a target for each part.
         return f" Aim for about {amount} in this part."
-    return f" The target for the entire final brief is about {amount}, including table cells and code. Exclude headings and citation numbers. Do not pad the brief or cut essential qualifications to meet this target."
+    return f" The target for the entire final brief is about {amount}, including table cells and code. Exclude headings and citation numbers. If not everything fits, keep first what changes a decision. Do not pad the brief or cut essential qualifications to meet this target."
 
 
 def _who(purpose: str) -> str:
@@ -163,14 +174,18 @@ STYLE = """- One statement on each line, with the numbers of its source sentence
 - Start a limit, a gap, or a warning with `Keep in mind:`. Start a contradiction with `Conflict:` and cite both places. A rule with an exception is not a contradiction.
 - For a command, use a fence with its number: ```` ```sh [91] ````, with lines copied from the source.
 - Show a figure next to a statement only if it explains more than a sentence: `![what to see](f02)`. {look}
-- Choose the level of detail by what the reader needs to understand or do. Combine repeated facts. Give dense topics room for the steps, evidence, conditions and disagreements that change the answer. Stop when more detail would repeat a point or distract from the reader's purpose.{length}
+- Keep what the reader acts on or decides by, for each main topic: what it is, how it works, rules, requirements, defaults, numbers to plan with, limits, exceptions, risks, what is not supported or still open, the evidence for a main claim, contradictions, and one exact example of a command that matters. A small fact that changes what the reader does belongs here.
+- Details to look up, such as all options, codes, or fields, or the steps of a setup: one line that says what is there, with the numbers of those sentences. The page shows their text.
+- Leave this out, unless the reader asks for it: repeats, motivation, general background, second examples, history, credits, and how to contribute or to run the tests.{length}
 - Before you finish, check for a missed topic or exception that would change the answer. Keep each statement concise and each qualification beside its claim. Use `**bold**` for the few words that change a decision.
 """
 
 DRAW = """- If a structure or a flow is hard to say in words and no figure shows it, make one drawing: `![what to see](rings.svg) [45-48 372]`, an SVG file in `{d}` that shows only what the cited sentences say. No scripts, links, or web fonts. Support dark mode with `prefers-color-scheme`.
 """
 
-FINISH = """3. Run `{build}`. Repair the errors in one pass. Look one time at the warnings and at what it left out, and repair only what changes the meaning. To see a sentence that they name, search its number in `{d}/read.md`. If you changed the brief, run it again.
+FIT = " If the word count that it prints is more than a quarter away from the target, adjust the brief in the same pass."
+
+FINISH = """3. Run `{build}`. Repair the errors in one pass. Look one time at the warnings and at what it left out, and repair only what changes the meaning or what the reader would miss.{fit} To see a sentence that they name, search its number in `{d}/read.md`. If you changed the brief, run it again.
 4. Answer with the path of brief.html, the Answer section, the contradictions, and each doubt about the brief that you left in it, and nothing else.
 
 How to write:
@@ -179,8 +194,8 @@ How to write:
 
 STRUCTURE = "Start with `# Title` and a short `## Answer` that states the main result and its most important qualification. If the reader needs more detail, group it by question under `##` headings. Use `###` for subtopics."
 WHOLE = "one brief of the source. " + STRUCTURE
-PART_OF = "a cited draft of this part for the editor. Use `##` headings for distinct topics. The editor relies on your draft for the facts, examples and limits in this part. If another part might contradict a count, date, name, rule or status, list it with its citations under `## Cross-check`."
-MERGED = "one brief from the parts. " + STRUCTURE + " Merge repeated facts and keep their citations. Compare the Cross-check entries. Carry forward the facts the reader needs and omit the Cross-check headings. Report each real contradiction under `## Where the pages disagree` with a `Conflict:` line that cites both sources."
+PART_OF = "a cited draft of this part for the editor. Use `##` headings for distinct topics. The editor sees only your draft, so it must hold all that the list below says to keep. If another part might contradict a count, date, name, rule or status, list it with its citations under `## Cross-check`."
+MERGED = "one brief from the parts. " + STRUCTURE + " Merge repeated facts and keep their citations. Compare the Cross-check entries. Carry forward what the list below says to keep, and omit the Cross-check headings. Report each real contradiction under `## Where the pages disagree` with a `Conflict:` line that cites both sources."
 
 SOLO = """# Task: read, and write the brief
 

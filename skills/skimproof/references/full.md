@@ -10,7 +10,7 @@ Draft first, then prove the draft: a brief built up from a ledger is more accura
 "$SK" capture "<url, file, or folder>" [more ...] -o "$B" --ocr both
 ```
 
-Pass the reader’s question with `--for`. If the user requests a length, pass `--words N` or `--suggest-words`. Read the purpose and any length target in `$B/plan.json`. A value of zero means there is no word target. Skip the task for the quick way.
+Pass the reader’s question with `--for`. If the user names a length, pass `--words N`. Read the purpose and any length target in `$B/plan.json`. A value of zero means there is no word target. Skip the task for the quick way.
 
 For several documents, give them all in one command, or give a folder. The bundle has one set of sentence IDs, and each sentence belongs to one document.
 

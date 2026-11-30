@@ -76,6 +76,6 @@ Keep bounds on numbers: at least, up to, nearly, about, so far. Do not round a b
 
 ## Length and density
 
-By default, there is no word target. A narrow question or repetitive source may need only a short answer. Give procedures, conflicts and exceptions room when they change what the reader should do. Stop when more detail would add little. Keep each `must` unit and the conditions that qualify it.
+By default, there is no word target. Keep what the reader acts on or decides by: how it works, rules, requirements, defaults, numbers, limits, exceptions, risks, what is not supported or still open, the evidence for a main claim, contradictions, and exact examples of the commands that matter. For details to look up, write one line that says what is there, with its units. Leave out repeats, motivation, general background, second examples, history, and credits. A narrow question or a repetitive source needs only a short answer. Keep a small fact if it changes what the reader does. Keep each `must` unit and the conditions that qualify it.
 
 If `words` in `plan.json` is positive, use that target for the final brief. Prose, table cells and code count. Figures, headings and recall questions do not. If necessary facts exceed the target, explain why. If the user set a hard limit and the facts cannot fit, ask which topics to prioritize.

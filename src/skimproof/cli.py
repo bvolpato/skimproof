@@ -61,7 +61,7 @@ def _short(issues: list) -> list[str]:
 
 def capture(ns: argparse.Namespace) -> int:
     from .ingest import ingest
-    from .plan import make
+    from .plan import budget, make
 
     d = ns.out or bundle_name(ns.source[0])
     src = ingest(ns.source, d, run_ocr=ns.ocr, storage_state=str(ns.storage_state) if ns.storage_state else None, force=ns.force)
@@ -82,6 +82,9 @@ def capture(ns: argparse.Namespace) -> int:
         if f.get("flags") or len(src["figures"]) <= 6:
             print(f"  {f['id']} {f['kind']} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}".rstrip())
     print("\n".join(make(d, words=ns.words, purpose=ns.purpose, suggest_words=ns.suggest_words)))
+    if not ns.words and not ns.suggest_words:
+        n = budget(m["words"])
+        print(f"Length: by content, with no word target. Only if the user wants a target, capture again with --force --words N. The size of this source suggests {n:,} ({minutes(n)}).")
     return 0
 
 
@@ -106,7 +109,7 @@ def build(d: Path, part: str = "") -> int:
     if r.page is None:
         print("No page: an error stops it. Repair the errors, and run build again.")
     else:
-        print(f"{r.page}: {r.source_words:,} words to {r.brief_words:,} ({minutes(r.source_words)} to {minutes(r.brief_words)})")
+        print(f"{r.page}: {r.source_words:,} words to {r.brief_words:,} ({minutes(r.source_words)} to {minutes(r.brief_words)})" + (f", target {r.target_words:,}" if r.target_words else ""))
     return 1 if r.errors else 0
 
 
@@ -126,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("-o", "--out", type=_path, metavar="BUNDLE", help="the new folder to write, with any name (default: <last part of the first source>.skim)")
     a.add_argument("--for", dest="purpose", default="", help="who reads the brief, and what for")
     length = a.add_mutually_exclusive_group()
-    length.add_argument("--words", type=int, default=0, metavar="N", help="aim for N words in the final brief (default: no target)")
+    length.add_argument("--words", type=int, default=0, metavar="N", help="aim for about N words in the final brief, at 238 words a minute (default: no target, the content decides)")
     length.add_argument("--suggest-words", action="store_true", help="use a word target based on source length and document count")
     a.add_argument("--storage-state", type=_path, metavar="FILE", help="Playwright storage state, for pages that need a sign-in")
     a.add_argument("--ocr", choices=["fast", "both", "none"], default="fast", help="text in images: one engine, two that check each other, or none")

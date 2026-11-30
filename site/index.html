@@ -66,6 +66,7 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><button class="copy" typ
         <tr><td>You ask for a second opinion</td><td>One fresh agent that sees only the statements and their quotes</td></tr>
       </tbody>
     </table>
+    <p class="note">The content decides the length: the task says what to keep and what to leave out. For a target, tell your agent, for example &ldquo;in about 2,000 words&rdquo; or &ldquo;in 10 minutes&rdquo;.</p>
     <p class="note">In a Python program, a function that calls your model takes the place of the agent: <code>skimproof.skim(link, "article", llm=ask_model)</code>. The <a href="https://github.com/bvolpato/skimproof#use-it-from-python">README</a> has the details.</p>
     <p class="note">Each task is a file, so you can read exactly what a model was told. The rules in it come from 63 papers and reviews, 51 of them read in full. The <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">research page</a> lists what each one shows, what it does not, and where our first design cited it wrong.</p>
   </div>
