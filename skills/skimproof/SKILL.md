@@ -15,5 +15,6 @@ Two commands, with the work of an agent between them. The commands are scripts a
 
 ## Only when the user asks
 
+- For a specific length, add `--words N` to `capture`. For a length based on the source size, add `--suggest-words`. Otherwise leave both options out. Use the reader’s purpose and the distinct information in the sources to decide how much detail to keep.
 - To evaluate the quality, or before a decision with much at stake: a second reader, [verify.md](references/verify.md).
 - To account for each sentence that is left out: [full.md](references/full.md), several times slower.

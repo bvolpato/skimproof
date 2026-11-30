@@ -60,6 +60,8 @@ Step 2 uses one agent or more, by the size of the source. `capture` decides, and
 
 Each task is a file, so you can read exactly what a model was told. An agent that supports no other agents follows the tasks itself, one after the other. In one run with version 0.5, six documents with 7,500 words took one agent 5.7 minutes and 82,000 tokens ([evals/QUICK.md](https://github.com/bvolpato/skimproof/blob/main/evals/QUICK.md)).
 
+By default, the brief has no word target. The reader combines repeated information and keeps the facts, conditions and disagreements that matter to your question. For an approximate length, pass `--words N` to `capture`. To use an estimate based on the source length and document count, pass `--suggest-words`. In Python, use `words=N` or `suggest_words=True` with `capture` or `skim`. Each option guides the length of the whole brief. The HTML shows the actual word count and estimated reading time.
+
 A brief is plain text. Each line ends with the numbers of its source sentences, and `f02` is a figure:
 
 ```markdown

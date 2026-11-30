@@ -1,6 +1,7 @@
 """skimproof from Python. A function takes the place of the model."""
 
 import asyncio
+import json
 import re
 import subprocess
 import sys
@@ -75,6 +76,26 @@ def test_an_async_function_is_refused_with_the_reason(source, tmp_path):
         skimproof.skim(source, tmp_path / "b", llm=llm, ocr="none")
 
 
+def test_source_size_target_is_opt_in(source, tmp_path):
+    folder = tmp_path / "b"
+    with pytest.raises(ValueError):
+        skimproof.capture(source, folder, words=300, suggest_words=True)
+    assert not folder.exists()
+    b = skimproof.capture(source, folder, suggest_words=True, ocr="none")
+    saved = json.loads((b.path / "plan.json").read_text())
+    assert 0 < saved["words"] <= b.source["meta"]["words"]
+    assert plan.budget(9_465, 9) == 1_140
+
+
+def test_estimate_for_a_code_example_counts_the_code(tmp_path):
+    src = tmp_path / "example.md"
+    code = "SELECT name, color FROM paints ORDER BY name"
+    src.write_text(f"# Colors\n\n```sql\n{code}\n```\n")
+    bundle = skimproof.capture(src, tmp_path / "b", suggest_words=True, ocr="none")
+    target = json.loads((bundle.path / "plan.json").read_text())["words"]
+    assert target == bundle.source["meta"]["words"] == len(code.split())
+
+
 @pytest.fixture
 def large(tmp_path):
     (tmp_path / "a.md").write_text("# T\n\n" + "\n\n".join(f"## Part {i}\n\n" + " ".join(f"Fact {i} {j} is here." for j in range(40)) for i in range(12)))
@@ -90,12 +111,22 @@ def reader(prompt):
     return f"## Facts\n{said} [{n}]\n## Cross-check\n{said} [{n}]"
 
 
-def test_readers_of_a_large_source_and_then_one_editor(large):
+@pytest.mark.parametrize("words", [0, 240])
+def test_readers_of_a_large_source_and_then_one_editor(large, words):
+    if words:
+        plan.make(large.path, 500, words=words)
+    saved = json.loads((large.path / "plan.json").read_text())
+    assert saved["words"] == words
+    assert not any(saved["readers"].values())
     assert len(large.tasks) > 3 and large.tasks[-1].name == "brief"
     with pytest.raises(skimproof.SkimError, match="not done"):
         _ = large.tasks[-1].prompt
-    r = skimproof.finish(large, llm=reader)
+    r = skimproof.finish(large.path, llm=reader)
     assert r.page and r.errors == [] and len(r.statements) == len(large.tasks) - 1
+    for task in large.tasks:
+        for instructions in (task.prompt, task.file.read_text()):
+            expected = [str(words)] if words and task.name == "brief" else []
+            assert re.findall(r"\b(\d+) words\b", instructions) == expected
 
 
 def test_after_a_failed_call_only_the_missing_work_runs_again(large):

@@ -135,7 +135,7 @@ def build(meta: dict, blocks: list[Block], figures: list[dict]) -> dict:
             f["after"] = ""
             f.setdefault("flags", []).append("unplaced")
     meta = {**meta, "schema": SCHEMA, "captured": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}
-    meta["words"] = sum(len(s["text"].split()) for s in sentences if s["kind"] in ("para", "item", "quote", "row"))
+    meta["words"] = sum(len(s["text"].split()) for s in sentences if s["kind"] in ("para", "item", "quote", "row", "code"))
     meta["duplicate_blocks_dropped"] = dropped
     return {"meta": meta, "sentences": sentences, "figures": figures}
 

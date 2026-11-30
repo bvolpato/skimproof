@@ -150,17 +150,21 @@ def bundle_name(target: str) -> Path:
     return Path((re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-") or "brief") + ".skim")
 
 
-def capture(source: str | Path | Iterable[str | Path], out: str | Path | None = None, *, purpose: str = "", words: int = 0, storage_state: str | Path | None = None, ocr: str = "fast", force: bool = False) -> Bundle:
-    """Save links, files, or folders into a new folder, with a number for each sentence, and write the tasks. No model runs."""
+def capture(source: str | Path | Iterable[str | Path], out: str | Path | None = None, *, purpose: str = "", words: int = 0, suggest_words: bool = False, storage_state: str | Path | None = None, ocr: str = "fast", force: bool = False) -> Bundle:
+    """Save the numbered sources and reading tasks without calling a model. The final brief has no length target unless you pass words=N or suggest_words=True."""
     targets = [str(x) for x in ([source] if isinstance(source, str | Path) else source)]
     if not targets:
         raise SkimError("There is nothing to capture.")
     if ocr not in ("fast", "both", "none"):
         raise ValueError('ocr is "fast", "both", or "none"')
+    if words < 0:
+        raise ValueError("words cannot be negative")
+    if words and suggest_words:
+        raise ValueError("Choose either words or suggest_words.")
     d = Path(out).expanduser() if out else bundle_name(targets[0])
     state = str(Path(storage_state).expanduser()) if storage_state else None
     _outside_loop(lambda: ingest(targets, d, run_ocr=ocr, storage_state=state, force=force))
-    plan.make(d, words=words, purpose=purpose)
+    plan.make(d, words=words, purpose=purpose, suggest_words=suggest_words)
     return Bundle(d)
 
 

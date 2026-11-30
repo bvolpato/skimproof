@@ -6,7 +6,6 @@
 {
  "title": "Short title",
  "reader": "What the reader knows, and what the reading is for",
- "budget_words": 320,
  "units": [
   {"id": "u01", "tier": "must", "type": "claim",
    "text": "Standalone restatement. Names the subject, the population, and the condition.",
@@ -23,6 +22,8 @@
  "conflicts": [{"note": "The text says up to 100 replicas (s0230). The chart stops at 75 (f11)."}]
 }
 ```
+
+If the user sets a hard word limit, put it in `budget_words` in the main ledger. Otherwise omit the field. The optional length target in `plan.json` is a guide for the writer.
 
 ## Units
 

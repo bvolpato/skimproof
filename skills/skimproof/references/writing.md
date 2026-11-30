@@ -38,18 +38,18 @@ Leave out a section that has nothing in it.
 ## Content
 
 - Start with `## Answer`: the result, its size, and the limit that most changes it.
-- Spend the budget on facts. In step 1, a dense one-pass brief covered 13 points more than a brief that followed more style rules at the same length. Bullets and short sentences are fine.
+- Give distinct facts the space they need. Combine repeated points and keep their citations.
 - Put a limit in the same section as the claim that it limits.
-- A brief over about 1,200 words needs categories: 4 to 10 `##` sections that name what the reader looks for, such as "Status", "How data is made", "Rules", or "Open decisions". Use `###` only when a section has two or more topics. Do not use a heading for one sentence.
+- If the reader needs detail beyond the answer, group it by question under `##` headings. Use `###` for subtopics.
 - For several documents, order the sections by the questions of the reader, not by document. Name a document only when the reader needs to know which one says it.
 - Put a figure next to the sentence that uses it. In the brackets, say what to see.
 - For a procedure, command, API, or configuration, keep one exact example from the source, for experts also.
 - If the source does not answer an obvious question of the reader, say that the source does not say. Use a unit for what it does say.
 - Use `## Read the source for` to name the parts where this brief is not enough.
-- If you do not know that the reader knows the background, add a closed `## Background` section when the budget allows.
+- If the reader needs background, add a closed `## Background` section.
 - Put the few words that would change a decision in `**bold**`: a size, a limit, or a rule. Use at most one phrase in a sentence, and under 15% of all words. If much is bold, nothing stands out.
 - Use `code` marks for commands and identifiers. Bold and code are layout, so they do not make a verdict invalid.
-- End with 3 to 5 recall questions for a later day, about main points and limits. Give each answer its unit.
+- If the reader will study the material, end with recall questions about the main points and limits. Give each answer its unit.
 - Keep the source open while you prove the draft. Do not add facts without a unit.
 
 ## Readable style
@@ -76,4 +76,6 @@ Keep bounds on numbers: at least, up to, nearly, about, so far. Do not round a b
 
 ## Length and density
 
-Default budget: 20% of the source words, from 150 to 900 words, or to 1,500 words for several documents. For a set of more than 30,000 words, use 4% to 6% and tell the user the reading time. Prose and code count. Figures, headings, and recall questions do not. Use most of the budget. If the `must` units do not fit, raise the budget and tell the user. Do not pack them into fewer sentences. Aim for one or two units in each sentence and under 30 words.
+By default, there is no word target. A narrow question or repetitive source may need only a short answer. Give procedures, conflicts and exceptions room when they change what the reader should do. Stop when more detail would add little. Keep each `must` unit and the conditions that qualify it.
+
+If `words` in `plan.json` is positive, use that target for the final brief. Prose, table cells and code count. Figures, headings and recall questions do not. If necessary facts exceed the target, explain why. If the user set a hard limit and the facts cannot fit, ask which topics to prioritize.

@@ -16,10 +16,11 @@ PART = 18_000  # words that one reader takes. Each reader also costs its own sta
 
 
 def budget(words: int, docs: int) -> int:
-    """Words for the whole brief: a fifth of a short source, a twentieth of a large set."""
+    """Estimate the length of the whole brief when the user requests a suggestion."""
     share = 0.2 if words <= 8_000 else 0.12 if words <= 20_000 else 0.06 if words <= 60_000 else 0.045
     cap = 4_500 if docs > 1 or words > 60_000 else 2_500 if words > 12_000 else 900
-    return int(max(150, min(round(words * share, -1), cap)))
+    floor = min(150, words)
+    return max(floor, min(int(round(words * share, -1)), cap))
 
 
 def _size(rows: list[dict]) -> int:
@@ -58,12 +59,12 @@ def _parts(src: dict, size: int) -> list[list[dict]]:
     return parts
 
 
-def make(d: Path, size: int = PART, words: int = 0, purpose: str = "") -> list[str]:
+def make(d: Path, size: int = PART, words: int = 0, purpose: str = "", *, suggest_words: bool = False) -> list[str]:
     """Write task.md, and one task for each reader of a large source. Return what to do next."""
     src = load(d)
     docs = src["meta"].get("docs", [])
     total = _size(src["sentences"])
-    goal = words or budget(src["meta"]["words"], len(docs))
+    goal = budget(src["meta"]["words"], len(docs)) if suggest_words else words
     home = d / "parts"
     if list(home.glob("*.brief.md")):
         raise SkimError(f"{home} has the work of readers. Use it, or give another name with -o.")
@@ -73,29 +74,40 @@ def make(d: Path, size: int = PART, words: int = 0, purpose: str = "") -> list[s
     parts = [] if total <= size * 1.4 else _parts(src, size)
     if parts and [s["id"] for p in parts for s in p] != [s["id"] for s in src["sentences"]]:
         raise SkimError("The plan does not give each sentence to one reader. Report this, and do not use it.")
-    weight = [_size(p) ** 0.7 for p in parts]
     for i, p in enumerate(parts, 1):
         home.mkdir(exist_ok=True)
         (home / f"{i:02d}.md").write_text(to_read(src, {s["id"] for s in p}), encoding="utf-8")
-        plan["readers"][f"{i:02d}"] = max(120, int(round(1.2 * goal * weight[i - 1] / sum(weight), -1)))
+        # A part has no quota. Older bundles store a word target for each reader.
+        plan["readers"][f"{i:02d}"] = 0
     (d / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
     task = d.absolute() / "task.md"
-    told = {"who": _who(purpose), "d": d.absolute(), "words": goal, "build": f"{_command()} build {shlex.quote(str(d.absolute()))}", "look": LOOK}
+    told = {"who": _who(purpose), "d": d.absolute(), "length": _length(goal), "build": f"{_command()} build {shlex.quote(str(d.absolute()))}", "look": LOOK}
+    length = f" (about {goal:,} {'word' if goal == 1 else 'words'})" if goal else ""
     if not parts:
         task.write_text(SOLO.format(**told), encoding="utf-8")
         cost = tokens((d / "read.md").read_text(encoding="utf-8"))
         how = "The agent that ran this does it" if total <= ALONE else "Start one agent with this as its whole prompt. If you cannot start agents, do it yourself"
-        return [f"Next, the LLM step: read about {cost:,} tokens, and write about {goal:,} words. {how}:", f"  Follow {task}"]
+        return [f"Read about {cost:,} tokens and write the brief{length}. {how}:", f"  Follow {task}"]
     names = {x["id"]: x["name"] for x in docs}
     out = [f"Next, the LLM steps. Start {len(parts)} agents at the same time, each with one line as its whole prompt. If you cannot start agents, do the tasks yourself, in order:"]
-    for (name, share), p in zip(plan["readers"].items(), parts, strict=True):
-        (home / f"{name}.task.md").write_text(TASK.format(**told | {"words": share}, read=(home / f"{name}.md").absolute(), out=(home / f"{name}.brief.md").absolute()), encoding="utf-8")
+    part_instructions = told | {"length": ""}
+    for name, p in zip(plan["readers"], parts, strict=True):
+        (home / f"{name}.task.md").write_text(TASK.format(**part_instructions, read=(home / f"{name}.md").absolute(), out=(home / f"{name}.brief.md").absolute()), encoding="utf-8")
         inside = list(dict.fromkeys(names.get(s.get("doc", ""), "the source") for s in p))
         cost = tokens((home / f"{name}.md").read_text(encoding="utf-8"))
         out.append(f"  Follow {home.absolute() / f'{name}.task.md'}   ({cost:,} tokens: {', '.join(inside)[:90]})")
     briefs = "\n".join(f"   - `{home.absolute() / f'{name}.brief.md'}`" for name in plan["readers"])
     task.write_text(EDIT.format(**told, briefs=briefs), encoding="utf-8")
-    return [*out, f"When all are done, start one agent that writes about {goal:,} words:", f"  Follow {task}"]
+    return [*out, f"When all are done, start one agent to write the final brief{length}:", f"  Follow {task}"]
+
+
+def _length(goal: int, *, part: bool = False) -> str:
+    if not goal:
+        return ""
+    amount = f"{goal} {'word' if goal == 1 else 'words'}"
+    if part:  # Only older bundles have a target for each part.
+        return f" Aim for about {amount} in this part."
+    return f" The target for the entire final brief is about {amount}, including table cells and code. Exclude headings and citation numbers. Do not pad the brief or cut essential qualifications to meet this target."
 
 
 def _who(purpose: str) -> str:
@@ -116,15 +128,16 @@ def prompt(d: Path, name: str = "") -> str:
     """The same task for a model that cannot open files: the text is inside, and the reply is the file."""
     plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     if name:
-        what, words, files = PART_OF, plan["readers"][name], [d / "parts" / f"{name}.md"]
+        what, files = PART_OF, [d / "parts" / f"{name}.md"]
     elif plan["readers"]:
-        what, words, files = MERGED, plan["words"], [d / "parts" / f"{n}.brief.md" for n in plan["readers"]]
+        what, files = MERGED, [d / "parts" / f"{n}.brief.md" for n in plan["readers"]]
         if lost := [f.name for f in files if not f.exists()]:
             raise SkimError(f"These readers are not done: {', '.join(lost)}. Run their tasks first.")
     else:
-        what, words, files = WHOLE, plan["words"], [d / "read.md"]
+        what, files = WHOLE, [d / "read.md"]
     text = "\n\n".join(f"<{'part' if len(files) > 1 else 'source'}>\n{f.read_text(encoding='utf-8').strip()}\n</{'part' if len(files) > 1 else 'source'}>" for f in files)
-    return ASK.format(who=_who(plan["purpose"]), what=what.format(words=words), style=STYLE.format(look=NO_LOOK), text=text)
+    length = _length(plan["readers"][name], part=True) if name else _length(plan["words"])
+    return ASK.format(who=_who(plan["purpose"]), what=what, style=STYLE.format(look=NO_LOOK, length=length), text=text)
 
 
 def lost_parts(d: Path) -> list[str]:
@@ -150,7 +163,8 @@ STYLE = """- One statement on each line, with the numbers of its source sentence
 - Start a limit, a gap, or a warning with `Keep in mind:`. Start a contradiction with `Conflict:` and cite both places. A rule with an exception is not a contradiction.
 - For a command, use a fence with its number: ```` ```sh [91] ````, with lines copied from the source.
 - Show a figure next to a statement only if it explains more than a sentence: `![what to see](f02)`. {look}
-- Under 30 words in a statement. No filler. `**bold**` for the few words that change a decision.
+- Choose the level of detail by what the reader needs to understand or do. Combine repeated facts. Give dense topics room for the steps, evidence, conditions and disagreements that change the answer. Stop when more detail would repeat a point or distract from the reader's purpose.{length}
+- Before you finish, check for a missed topic or exception that would change the answer. Keep each statement concise and each qualification beside its claim. Use `**bold**` for the few words that change a decision.
 """
 
 DRAW = """- If a structure or a flow is hard to say in words and no figure shows it, make one drawing: `![what to see](rings.svg) [45-48 372]`, an SVG file in `{d}` that shows only what the cited sentences say. No scripts, links, or web fonts. Support dark mode with `prefers-color-scheme`.
@@ -163,9 +177,10 @@ How to write:
 
 """
 
-WHOLE = "one brief of the source, about {words} words (table cells count, headings and sentence numbers do not): `# Title`, `## Answer` (3 to 9 statements), then `##` sections by what the reader looks for, not by document. Use `###` topics in a long section."
-PART_OF = "the most useful brief of this part, about {words} words (table cells count, headings and sentence numbers do not). Use `##` headings that name what a reader looks for, and `###` topics if needed. What exists, how it works, numbers, rules, limits, what is not done, what to look up. At the end add `## Cross-check`: at most 8 lines with the counts, dates, names, or statuses that another document can contradict."
-MERGED = "one brief from the parts, about {words} words (table cells count, headings and sentence numbers do not): `# Title`, `## Answer` (5 to 9 statements), then 4 to 12 `##` sections by what the reader looks for, not by document. Merge repeats and keep their numbers. Compare the Cross-check lines. Put each real contradiction, also one that a part found, as a `Conflict:` line in `## Where the pages disagree`. Then drop the Cross-check sections: their facts stay where the parts state them."
+STRUCTURE = "Start with `# Title` and a short `## Answer` that states the main result and its most important qualification. If the reader needs more detail, group it by question under `##` headings. Use `###` for subtopics."
+WHOLE = "one brief of the source. " + STRUCTURE
+PART_OF = "a cited draft of this part for the editor. Use `##` headings for distinct topics. The editor relies on your draft for the facts, examples and limits in this part. If another part might contradict a count, date, name, rule or status, list it with its citations under `## Cross-check`."
+MERGED = "one brief from the parts. " + STRUCTURE + " Merge repeated facts and keep their citations. Compare the Cross-check entries. Carry forward the facts the reader needs and omit the Cross-check headings. Report each real contradiction under `## Where the pages disagree` with a `Conflict:` line that cites both sources."
 
 SOLO = """# Task: read, and write the brief
 

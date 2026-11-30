@@ -10,7 +10,7 @@ Draft first, then prove the draft: a brief built up from a ledger is more accura
 "$SK" capture "<url, file, or folder>" [more ...] -o "$B" --ocr both
 ```
 
-It prints a task for the quick way. Do not follow it here.
+Pass the reader’s question with `--for`. If the user requests a length, pass `--words N` or `--suggest-words`. Read the purpose and any length target in `$B/plan.json`. A value of zero means there is no word target. Skip the task for the quick way.
 
 For several documents, give them all in one command, or give a folder. The bundle has one set of sentence IDs, and each sentence belongs to one document.
 
@@ -28,7 +28,7 @@ Then read `$B/source.md`. It has sentence IDs, and it shows each figure in place
 
 ## 3. Draft
 
-Write `$B/draft.md` from the source in one pass, as the best brief that you can write within the budget. Follow [writing.md](writing.md). Do not think about units or checks yet. A dense first draft covers more than a brief that is built from a ledger.
+Write `$B/draft.md` from the source in one pass. Follow [writing.md](writing.md). Cover the distinct points and limits that answer the reader’s question. Add units and check the draft in the next step.
 
 ## 4. Prove the draft
 
@@ -46,7 +46,7 @@ If the quotes do not support a draft sentence, repair the sentence. Keep its con
 
 `build` also wrote `$B/checks.md`. Its list has each source sentence that no unit and no write-off covers, with limits, qualifiers, and numbers first. For each of the top sentences, decide:
 
-- If the reader would decide or act wrongly without it, add it to the brief. If the budget is full, replace the weakest sentence, and write it off.
+- If the reader would decide or act wrongly without it, add it to the brief.
 - Otherwise write it off with a reason.
 
 Then run `"$SK" build "$B"` again. Repair all errors. Read each warning, and repair it or leave it on purpose.
@@ -75,9 +75,9 @@ Give the brief categories when the documents cover different areas: `##` for a c
 For more than about 15,000 words, share the reading. Do not ask a reader for a summary: ask for a part of the ledger, so that each statement still rests on quotes.
 
 1. Divide the documents that `capture` printed into parts by topic, about 10,000 to 20,000 words each.
-2. Start one agent for each part. Give it its documents, a range of unit IDs (for example `u101` to `u199`), a word limit, and steps 2 to 5 of this skill. It reads `$B/<doc>/source.md`. It writes `$B/blind.d/<part>.json`, a draft, and `$B/ledger.d/<part>.json` with `"docs": ["d1", "d2"]`. It repairs its part until `"$SK" build "$B" --part <part>` has no errors. For a part, the list of step 5 is in `$B/checks-<part>.md`.
+2. Start one agent for each part. Give it its documents, a range of unit IDs, the reader’s purpose and steps 2 to 5 of this skill. Share any word target for the final brief. Do not assign a quota to each part. The agent reads `$B/<doc>/source.md`. It writes `$B/blind.d/<part>.json`, a draft and `$B/ledger.d/<part>.json` with `"docs": ["d1", "d2"]`. It repairs its part until `"$SK" build "$B" --part <part>` has no errors. For a part, the list from step 5 is in `$B/checks-<part>.md`.
 3. Ask each reader also for a list of the facts that another document can contradict: counts, dates, names, owners, statuses. Compare the lists. Put real disagreements in `$B/ledger.json` as `conflict` units with anchors from both documents.
-4. Read the most important document yourself. Write `$B/ledger.json` with the title, the reader, the budget, and your own units. The tool merges it with the parts. Readers mark more facts as `must` than one brief can hold: decide again for the whole, and record it as `"override": {"tiers": {"u123": "should"}, "figure_use": {"f06": "fold"}}`. The parts stay as they are.
+4. Read the most important document yourself. Write `$B/ledger.json` with the title, the reader and your own units. The tool merges it with the parts. Check which facts and figures matter to the whole answer. Record changes in the main ledger with `"override": {"tiers": {"u123": "should"}, "figure_use": {"f06": "fold"}}`. The parts stay as they are.
 5. Write one brief from the drafts. Order it by the questions of the reader, and cut what repeats. Read the source again for each sentence that you change.
 6. `build` writes one file in `$B/verify.d` for each 60 statements. Start one checker for each file.
 

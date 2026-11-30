@@ -81,7 +81,7 @@ def capture(ns: argparse.Namespace) -> int:
     for f in src["figures"]:
         if f.get("flags") or len(src["figures"]) <= 6:
             print(f"  {f['id']} {f['kind']} {f.get('state', 'no view')} {'; '.join(f.get('flags') or [])}".rstrip())
-    print("\n".join(make(d, words=ns.words, purpose=ns.purpose)))
+    print("\n".join(make(d, words=ns.words, purpose=ns.purpose, suggest_words=ns.suggest_words)))
     return 0
 
 
@@ -125,7 +125,9 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("source", nargs="+", help="a URL, an HTML, Markdown, or PDF file, a folder of them, or - for Markdown on standard input")
     a.add_argument("-o", "--out", type=_path, metavar="BUNDLE", help="the new folder to write, with any name (default: <last part of the first source>.skim)")
     a.add_argument("--for", dest="purpose", default="", help="who reads the brief, and what for")
-    a.add_argument("--words", type=int, default=0, help="length of the brief (default: by the size of the source)")
+    length = a.add_mutually_exclusive_group()
+    length.add_argument("--words", type=int, default=0, metavar="N", help="aim for N words in the final brief (default: no target)")
+    length.add_argument("--suggest-words", action="store_true", help="use a word target based on source length and document count")
     a.add_argument("--storage-state", type=_path, metavar="FILE", help="Playwright storage state, for pages that need a sign-in")
     a.add_argument("--ocr", choices=["fast", "both", "none"], default="fast", help="text in images: one engine, two that check each other, or none")
     a.add_argument("--force", action="store_true", help="capture again into the same bundle, and keep the old one as <bundle>.old")
@@ -133,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("bundle", type=_path, help="the folder that capture wrote")
     a.add_argument("--part", default="", help=argparse.SUPPRESS)  # one part of a ledger, for a full proof of a large set
     ns = p.parse_args(argv)
+    if ns.cmd == "capture" and ns.words < 0:
+        p.error("--words cannot be negative")
     try:
         return capture(ns) if ns.cmd == "capture" else build(ns.bundle, ns.part)
     except SkimError as e:
