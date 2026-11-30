@@ -30,10 +30,12 @@ The commands are the same. `capture` takes a folder with code, or the link of a 
 - A citation is `[src/a.rs:10-24]`. The lines must exist. A name in code marks must exist in the repository, and a number must be in the lines.
 - A step of a flow is ``1. CLI `run` -> Search `query`: what happens. [src/cli.rs:120 -> src/search.rs:14]``. The call line must be inside the first function, and must name the second one or be a proved call to it.
 - **Proved**: an import, a path, or a known type names the target. **Name match**: the line names it, and the type of the receiver is not known, so it can be wrong. **Inferred** (`~>`): no line calls it by name, for example over HTTP, a queue, or a trait. The page shows which is which.
-- The picture uses proved calls only.
-- Vendored code is listed with its version and who imports it, and nobody reads it. `.gitattributes` (`linguist-vendored`, `linguist-generated`) decides if it says something.
+- The picture counts proved calls. It has the links of the flows first, and then the strongest, and the table below it has all. A dashed line is a step of a flow that the syntax does not prove. A part that most others call has their number in its box.
+- An inherited method is proved if each type on the way is of this repository, and a method of a mixin if each class that joins it has the same one.
+- Vendored code is listed with its version and who imports it, and nobody reads it. `.gitattributes` (`linguist-vendored`, `linguist-generated`) decides if it says something. Submodules, generated code, and JavaScript that is compiled from TypeScript are set apart too.
+- A notebook is a document: its text and its code, without outputs.
 
-Calls are parsed for Rust, Python, TypeScript, JavaScript, Go, and Java. Other languages can be cited and their arrows are name matches or inferred.
+Calls are parsed for Rust, Go, Java, Python, JavaScript, TypeScript (Node, Bun, and `tsconfig` paths), C, C++, C#, Kotlin, Scala, Swift, Ruby, PHP, shell, and Zig. Other languages can be cited and their arrows are name matches or inferred.
 
 ## Report
 

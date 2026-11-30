@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -601,3 +602,150 @@ def test_a_missing_object_does_not_start_a_command(project, tmp_path, config):
     except skimproof.SkimError:
         pass
     assert not (tmp_path / "ran").exists()
+
+
+def test_compiled_scripts_programs_without_an_extension_and_notebooks(tmp_path):
+    names = ["page", "rail", "cost", "work", "core"]
+    cells = [{"cell_type": "markdown", "source": ["# How to forecast\n", "A model reads past values and it gives the next ones, for each series of the input, with a probability for each value that it gives."]}, {"cell_type": "code", "source": "run(1)", "outputs": [{"data": {"image/png": "AAAA" * 900}}]}]
+    write(tmp_path, {
+        **{f"static/ts/{n}.ts": "export const a: number = 1;\n" for n in names}, **{f"static/js/{n}.js": "export const a = 1;\n" for n in names}, "static/js/own.js": "export const b = 1;\n",
+        "pump": "#!/usr/bin/env python3\nprint(1)\n", "notes": "no program\n", "guide.ipynb": json.dumps({"cells": cells, "metadata": {}}),
+    })
+    (tmp_path / "pump").chmod(0o755)
+    r = repo.inventory(tmp_path)
+    kinds = {f.path: f.kind for f in r.files}
+    assert kinds["static/js/page.js"] == "generated" and kinds["static/ts/page.ts"] == kinds["static/js/own.js"] == "source"
+    assert kinds["pump"] == "source" and kinds["notes"] == "other"
+    book = next(f for f in r.files if f.path == "guide.ipynb")
+    assert "```python\nrun(1)\n```" in book.text and "AAAA" not in book.text and book in repo.documents(r)[0]
+
+
+def test_one_vendored_file_is_not_its_whole_folder(tmp_path):
+    write(tmp_path, {".gitattributes": "viewer/chart.js linguist-vendored\nviewer/min/*.js linguist-vendored\nviewer/copied/** linguist-vendored\n", "viewer/chart.js": "a()\n", "viewer/min/one.js": "a()\n", "viewer/min/two.js": "a()\n", "viewer/copied/x/y.js": "a()\n", "viewer/view.py": "def show():\n    pass\n", "app.py": "import viewer\n"})
+    r = repo.inventory(tmp_path)
+    assert {v.root: (v.files, v.used) for v in r.vendored} == {"viewer/chart.js": (1, 0), "viewer/min/*.js": (2, 0), "viewer/copied": (1, 0)}
+
+
+def test_a_submodule_is_only_named(tmp_path):
+    write(tmp_path, {"a.py": "import viewer\n"})
+    git(tmp_path, "init")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,viewer")
+    git(tmp_path, "commit", "-m", "one")
+    v = repo.inventory(tmp_path).vendored[0]
+    assert (v.root, v.version, v.used) == ("viewer", repo.SUBMODULE, 0)
+
+
+def test_what_has_the_name_of_the_project_starts_it(tmp_path):
+    d = tmp_path / "pump"
+    write(d, {"go.mod": "module ex.com/pump\n", "a/tool/main.go": "package main\n\nfunc main() {}\n", "x/y/cmd/pump/main.go": "package main\n\nfunc main() {}\n", "scripts/fix/main.go": "package main\n\nfunc main() {}\n"})
+    assert [x["name"] for x in repo.entries(repo.inventory(d))] == ["pump", "tool", "fix"]
+
+
+def test_the_document_about_the_whole_project_is_read_before_a_guide_about_one_part(tmp_path):
+    long = "It says how one part of the program works. " * 30
+    write(tmp_path, {"a.py": "def go():\n    pass\n", "README.md": "# P\n\n[g](app/userguide/docs/cost.md)\n\n" + long, "app/userguide/docs/cost.md": long + "cost", "docs/cost-design.md": long + "design", "docs/how-it-works.md": long + "all", "docs/STYLE-GUIDE.md": long + "style"})
+    take, _ = repo.documents(repo.inventory(tmp_path))
+    assert [f.path for f in take][:2] == ["README.md", "docs/how-it-works.md"] and [f.path for f in take][-1] == "docs/STYLE-GUIDE.md"
+
+
+def test_the_largest_folder_is_split_first():
+    size = {**{f"app/core/{a}/x.py": 100 for a in "abcdef"}, "app/web/x.py": 50, "tool/x.py": 10}
+    assert codemap._folders(size, rows=8) == {"app/web": (1, 50), "tool": (1, 10), **{f"app/core/{a}": (1, 100) for a in "abcdef"}}
+
+
+def test_a_method_of_a_base_class_and_of_a_mixin(tmp_path):
+    got = only(tmp_path, {
+        "pyproject.toml": '[project]\nname = "p"\n', "p/__init__.py": "",
+        "p/base.py": "class Base:\n    def keep_it(self):\n        pass\n\n    def close_it(self):\n        pass\n",
+        "p/lib.py": "from threading import Thread\n\nfrom p.base import Base\n\n\nclass Job(Thread, Base):\n    def go(self):\n        self.keep_it()\n",
+        "p/one.py": "from p.base import Base\n\n\nclass One(Base):\n    def go(self):\n        self.keep_it()\n        self.other_part()\n        self.reply_now()\n\n    def close_it(self):\n        super().close_it()\n\n\ndef use(x: One):\n    x.keep_it()\n",
+        "p/two.py": "class Two:\n    def __init__(self):\n        self.reply_now = print\n\n    def other_part(self):\n        self.reply_now()\n\n    def reply_now(self):\n        pass\n",
+        "p/all.py": "from p.one import One\nfrom p.two import Two\n\n\nclass All(One, Two):\n    pass\n",
+    })
+    one = got("p/one.py")
+    assert one["keep_it", 6] == one["keep_it", 15] == ("proved", "p/base.py:Base.keep_it") and one["close_it", 11] == ("proved", "p/base.py:Base.close_it")
+    assert one["other_part", 7] == ("proved", "p/two.py:Two.other_part")
+    assert got("p/lib.py")["keep_it", 8][0] == "name"  # a method of Thread can come first
+    assert got("p/two.py")["reply_now", 6][0] == "name"  # a field with the name of a method
+
+
+def test_inherited_methods_in_go_java_and_typescript(tmp_path):
+    got = only(tmp_path, {
+        "go.mod": "module ex.com/p\n", "store.go": "package p\n\ntype Base struct{}\n\nfunc (b *Base) KeepIt() {}\n\ntype Deep struct{ Base }\n\ntype Store struct {\n\t*Deep\n}\n\nfunc use(s *Store) {\n\ts.KeepIt()\n}\n",
+        "j/Base.java": "class Base {\n  void keepIt() {}\n}\n", "j/Store.java": "class Store extends Base {\n  void go() {\n    keepIt();\n    super.keepIt();\n  }\n}\n",
+        "t/base.ts": "export class Base {\n  keepIt() {}\n}\n", "t/store.ts": "import { Base } from './base';\nimport { View } from 'react';\n\nclass Store extends Base {\n  go() {\n    this.keepIt();\n  }\n}\n\nclass Page extends View {\n  go() {\n    this.keepIt();\n  }\n}\n",
+    })
+    assert got("store.go")["KeepIt", 14] == ("proved", "store.go:Base.KeepIt")
+    assert {k: v for k, v in got("j/Store.java").items()} == {("keepIt", 3): ("proved", "j/Base.java:Base.keepIt"), ("keepIt", 4): ("proved", "j/Base.java:Base.keepIt")}
+    assert got("t/store.ts")["keepIt", 6] == ("proved", "t/base.ts:Base.keepIt") and got("t/store.ts")["keepIt", 12][0] == "name"
+
+
+def test_a_function_in_a_function_has_its_name_only_there(tmp_path):
+    got = only(tmp_path, {"package.json": "{}", "a.ts": "export function one() {\n  const say = () => 1;\n  const inner = () => { say(); };\n  inner();\n}\n\nexport function two() {\n  const say = () => 2;\n  return { cell: () => say() };\n}\n\nexport function three() {\n  cell();\n  say();\n}\n"})("a.ts")
+    assert got["say", 3] == ("proved", "a.ts:say") and got["say", 9] == ("proved", "a.ts:say")
+    assert got["cell", 13][0] == got["say", 14][0] == ""
+
+
+def test_folders_that_the_project_puts_on_the_path(tmp_path):
+    files = {"app/core/shared.py": "def keep_it():\n    pass\n", "app/web/page.py": "import shared\n\n\ndef go():\n    shared.keep_it()\n"}
+    assert only(tmp_path / "a", files)("app/web/page.py")["keep_it", 5][0] == ""
+    files["run.py"] = "import sys\n\nsys.path.insert(0, 'app/core')\n"
+    assert only(tmp_path / "b", files)("app/web/page.py")["keep_it", 5] == ("proved", "app/core/shared.py:keep_it")
+    files["app/old/shared.py"] = "def keep_it():\n    pass\n"
+    assert only(tmp_path / "c", files)("app/web/page.py")["keep_it", 5][0] != "proved"
+
+
+def test_an_empty_file_needs_no_part(bundle):
+    code = codemap.open_code(bundle.path)
+    code.data["files"].append({"p": "src/pump/empty/__init__.py", "k": "source", "l": "Python", "n": 0, "t": 0})
+    try:
+        assert not any("empty" in x for x in codeplan.check_outline(bundle.path, code))
+    finally:
+        code.data["files"].pop()
+
+
+def test_a_name_that_is_imported_and_assigned_and_a_field_that_a_subclass_sets(tmp_path):
+    got = only(tmp_path, {
+        "pyproject.toml": '[project]\nname = "p"\n', "p/__init__.py": "", "p/x.py": "def far_away():\n    pass\n\n\ndef near_by():\n    pass\n",
+        "p/a.py": "from p.x import far_away, near_by\n\nif 1:\n    far_away = print\n\nif 2:\n    near_by = None\n\n\ndef go():\n    far_away()\n    near_by()\n",
+        "p/s.py": "class Disk:\n    def keep_it(self):\n        pass\n\n\nclass Any_:\n    def keep_it(self):\n        pass\n\n\nclass Base:\n    s: Any_\n\n    def go(self):\n        self.s.keep_it()\n        self.t.keep_it()\n\n\nclass One(Base):\n    def __init__(self):\n        self.s = Disk()\n        self.t = Disk()\n\n\nclass Two(Base):\n    pass\n",
+    })
+    assert got("p/a.py")["far_away", 11][0] == "" and got("p/a.py")["near_by", 12] == ("proved", "p/x.py:near_by")
+    assert got("p/s.py")["keep_it", 15] == ("proved", "p/s.py:Any_.keep_it") and got("p/s.py")["keep_it", 16][0] != "proved"
+
+
+ODD = {
+    "a long command": {"package.json": json.dumps({"scripts": {"s": "node " + "--a " * 60 + "!"}})},
+    "a name that is null": {"package.json": '{"name": null, "bin": "a.js"}', "a.js": "1"},
+    "a name that is a number": {"Cargo.toml": "[package]\nname = 5\n", "src/main.rs": "fn main() {}\n"},
+    "a manifest with many brackets": {"pyproject.toml": "a = " + "[" * 3000},
+    "a config that extends itself": {"a.ts": "import { x } from '@/y';\nx();\n", "tsconfig.json": json.dumps({"extends": ["./tsconfig.json"] * 20})},
+    "configs that extend each other": {"a.ts": "", **{f"tsconfig.{i}.json": json.dumps({"extends": [f"./tsconfig.{j}.json" for j in range(12)]}) for i in range(12)}},
+    "open comments": {"a.ts": "", "tsconfig.json": "/*" * 20000},
+    "half a character in a notebook": {"a.ipynb": '{"cells": [{"cell_type": "markdown", "source": "\\ud800 x"}]}'},
+    "many open images in a notebook": {"b.ipynb": json.dumps({"cells": [{"cell_type": "markdown", "source": "![" * 100000}]})},
+    "many classes": {"a.py": "class C0:\n    def m(self): pass\n" + "".join(f"class C{i}(C{i - 1}):\n    def g(self):\n        self.m()\n" for i in range(1, 1300))},
+    "classes in a circle": {"a.py": "class A(B):\n    def f(self): self.g()\nclass B(A):\n    def h(self): self.q()\n"},
+    "many empty lines": {"a.scala": "\n" * 40000, "a.java": "@GetMapping(" + "\n" * 40000},
+}
+
+
+@pytest.mark.parametrize("name", ODD)
+def test_odd_input_is_read_in_some_seconds(tmp_path, name):
+    write(tmp_path, {"z.py": "def go():\n    pass\n", **ODD[name]})
+    start = time.process_time()
+    r = repo.inventory(tmp_path)
+    syntax.index(r), repo.entries(r), repo.surfaces(r), repo.documents(r)
+    assert time.process_time() - start < 10
+
+
+def test_a_link_cannot_be_an_option_of_git():
+    assert repo.is_repo_url("https://github.com/a/b/tree/main/x") and not repo.is_repo_url("https://github.com/a/b/tree/--upload-pack=x")
+
+
+def test_a_package_with_the_names_of_another_is_not_compiled_from_it(tmp_path):
+    names = ["index", "config", "utils", "logger"]
+    write(tmp_path, {**{f"packages/server/src/{n}.js": "go();\n" for n in names}, **{f"packages/client/src/{n}.ts": "go();\n" for n in names}, "AppTests/A.swift": "class A {}\n", "latest.cpp": "int x;\n", "RunTest.java": "class RunTest {}\n"})
+    kinds = {f.path: f.kind for f in repo.inventory(tmp_path).files}
+    assert kinds["packages/server/src/index.js"] == kinds["latest.cpp"] == "source" and kinds["AppTests/A.swift"] == kinds["RunTest.java"] == "test"

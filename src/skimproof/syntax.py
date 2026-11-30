@@ -6,22 +6,28 @@ that two imports bind, a parameter with the name of a function, a variable with 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
+import tomllib
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import PurePosixPath
 
+from . import grammars
+from .binders import bound
 from .bundle import SkimError
+from .hierarchy import Hierarchy
 from .repo import File, Repo
 
-PARSED = ("Rust", "Python", "TypeScript", "TSX", "JavaScript", "Go", "Java")
+PARSED = ("Rust", "Python", "TypeScript", "TSX", "JavaScript", "Go", "Java", *grammars.PARSED)
 PROVED, NAME = "proved", "name"
 MANY = "?"  # a name that the file binds to two things
 
 
-@dataclass
+@dataclass(eq=False)
 class Def:
     id: int
     path: str
@@ -33,6 +39,15 @@ class Def:
     test: bool
     sign: str  # the signature, on one line
     doc: str = ""
+    space: str = ""  # the namespace or the package, where a language has one
+    lo: int = -1  # how many arguments it takes, at least and at most
+    hi: int = -1
+    loose: bool = False  # what runs can be in another type: virtual, override, abstract
+    static: bool = False  # only for its own file
+    held: bool = False  # a field of an object literal, so that its name alone does not mean it
+    outer: str = ""  # the types around it, as One.Entry
+    key: str = ""  # in C++: the types of its parameters, to tell overloads apart
+    on_class: bool = False  # in Ruby: a method of the class, and not of its objects
 
     @property
     def label(self) -> str:
@@ -49,6 +64,10 @@ class Call:
     form: str  # free, path, method, new
     to: int = -1
     how: str = ""
+    n: int = -1  # how many arguments it gives
+    space: str = ""
+    outer: str = ""
+    dot: bool = False  # in C++: value.name(), and not value->name()
 
 
 @dataclass
@@ -59,10 +78,32 @@ class Index:
     test_lines: Counter = field(default_factory=Counter)
     failed: list[str] = field(default_factory=list)
     fields: dict[tuple[str, str], set[tuple[str, str]]] = field(default_factory=lambda: defaultdict(set))  # (type, field): (its type, the file that says so)
+    declared: dict[str, set[tuple[str, str]]] = field(default_factory=lambda: defaultdict(set))  # in C and C++: (type, function) that a file declares
+    protos: dict[tuple[str, str], list[tuple[str, str, int, int, str]]] = field(default_factory=lambda: defaultdict(list))  # (type, function): path, namespace, fewest and most arguments, types
+    alias: dict[str, dict[str, str]] = field(default_factory=lambda: defaultdict(dict))  # in C and C++: path: name: the type or the namespace that it stands for
+    loose: set[tuple[str, str]] = field(default_factory=set)  # (type, method) that is declared virtual
+    hidden: set[tuple[str, str, str]] = field(default_factory=set)  # (path, type, name) that the body of a Python class sets
+    bases: dict[tuple[str, str], list[str]] = field(default_factory=lambda: defaultdict(list))  # (path, type): what it extends
+
+    _named: dict[str, list[Def]] = field(default_factory=dict)
+
+    def defs_named(self, name: str) -> list[Def]:
+        """The types with a name."""
+        if not self._named:
+            for d in self.defs:
+                if d.kind in ("class", "interface"):
+                    self._named.setdefault(d.name, []).append(d)
+        return self._named.get(name, [])
+
+    def add_call(self, caller: int, path: str, line: int, name: str, qual: str, form: str) -> Call:
+        self.calls.append(Call(caller, path, line, name, qual, form))
+        return self.calls[-1]
 
 
-def _parsers() -> dict:
+def _parsers(langs: set[str] | None = None) -> dict:
+    langs = set(PARSED) if langs is None else langs
     try:
+        more = grammars.parsers(langs)
         import tree_sitter_go
         import tree_sitter_java
         import tree_sitter_javascript
@@ -76,20 +117,46 @@ def _parsers() -> dict:
         "Rust": tree_sitter_rust.language, "Python": tree_sitter_python.language, "JavaScript": tree_sitter_javascript.language, "Go": tree_sitter_go.language,
         "Java": tree_sitter_java.language, "TypeScript": tree_sitter_typescript.language_typescript, "TSX": tree_sitter_typescript.language_tsx,
     }
-    return {k: Parser(Language(f())) for k, f in raw.items()}
+    return {**{k: Parser(Language(f())) for k, f in raw.items()}, **more}
 
 
 def index(r: Repo) -> Index:
     x = Index()
-    parsers = _parsers()
-    for f in r.of("source", "example", "test"):
-        if f.data and f.lang in parsers:
+    files = [f for f in r.of("source", "example", "test") if f.data]
+    langs = {f.lang for f in files}
+    if langs & {"C++", "CUDA"}:  # the headers of a C++ project are C++
+        for f in files:
+            if f.lang == "C" and f.path.endswith(".h"):
+                f.lang = "C++"
+        langs = {f.lang for f in files}
+    parsers = _parsers(langs)
+    for f in files:
+        if f.lang in parsers:
             try:
-                _File(x, f, parsers[f.lang]).run()
+                if f.lang in grammars.FAMILY:
+                    grammars.Walk(x, f, parsers[f.lang], partial(_define, x)).run()
+                else:
+                    _File(x, f, parsers[f.lang]).run()
             except RecursionError:
                 x.failed.append(f.path)
+    grammars.namespaces(x)
     _Resolver(x, r).run()
     return x
+
+
+def _define(x: Index, n, name: str, owner: str, kind: str, test: bool, path: str, lines: list[str]) -> int:
+    a, b = n.start_point[0] + 1, n.end_point[0] + 1
+    body = n.child_by_field_name("body")
+    end = body.start_point[0] + 1 if body is not None else min(b, a + 8)
+    sign = re.sub(r"\s+", " ", " ".join(lines[a - 1 : max(a, end)])).strip()[:260]
+    doc: list[str] = []
+    i = a - 2
+    while i >= 0 and re.match(r"\s*(?:///?!?|\*|/\*\*?|#(?!!|include|define|if|endif|else|pragma)|\[|@\w|template)", lines[i]) and len(doc) < 14:
+        doc.insert(0, lines[i])
+        i -= 1
+    said = [re.sub(r"^\s*(?://[/!]?|/\*\*?|\*/?|#+)\s?|\s*\*/\s*$|</?summary>", "", y).strip() for y in doc if not re.match(r"\s*(?:\[|@|template)", y)]
+    x.defs.append(Def(len(x.defs), path, name, owner, kind, a, b, test, sign, next((y for y in said if y and not y.startswith(("@", "\\"))), "")[:160]))
+    return len(x.defs) - 1
 
 
 # ---------------------------------------------------------------- one file
@@ -116,9 +183,13 @@ class _File:
         self.imports: dict[str, str] = {}
         # One scope for the file and one for each function: names that code binds there, with the type if the code says it, or "".
         self.scopes: list[dict[str, str]] = [{}]
+        self.space, self.chain, self.bound, self.given = "", [], Counter(), set()  # in Java: the package, the types around, and what a method binds
+        self.generic: set[str] = set()
 
     def run(self) -> None:
         root = self.parser.parse(self.f.data).root_node
+        if self.lang == "Java" and (m := re.search(rb"^[ \t]{0,40}package[ \t]+([\w.]+)[ \t]*;", self.f.data, re.MULTILINE)):
+            self.space = m[1].decode()
         self.x.imports[self.f.path] = self.imports
         self.lines = self.f.text.split("\n")
         self._imports(root)
@@ -134,6 +205,11 @@ class _File:
         end = body.start_point[0] + 1 if body is not None else min(b, a + 8)
         sign = re.sub(r"\s+", " ", " ".join(self.lines[a - 1 : max(a, end)])).strip()[:260]
         d = Def(len(self.x.defs), self.f.path, name, owner, kind, a, b, test, sign, self._doc(n, a))
+        if self.lang == "Java" and (ps := n.child_by_field_name("parameters")) is not None and ps.type == "formal_parameters":
+            kinds = [p.type for p in ps.named_children if p.type in ("formal_parameter", "spread_parameter")]
+            many = "spread_parameter" in kinds
+            d.lo, d.hi = len(kinds) - many, 99 if many else len(kinds)
+        d.space, d.outer = self.space, ".".join(self.chain)
         self.x.defs.append(d)
         return d.id
 
@@ -153,9 +229,9 @@ class _File:
 
     # ------------------------------------------------ types, where the code says them
 
-    @staticmethod
-    def _bare(t: str) -> str:
+    def _bare(self, t: str) -> str:
         """A type with its path, and without references, wrappers, and arguments: &mut Arc<Mutex<db::Store>> is db::Store. Two types are none."""
+        generic = self.generic
         t = re.sub(r"'\w+\s*,?\s*|\b(?:mut|dyn|impl|const|readonly|final)\s+", "", t.strip().lstrip(":").strip()).strip().strip("&*? ").strip("'\"")
         for _ in range(4):
             m = _WRAP.match(t)
@@ -166,7 +242,7 @@ class _File:
         if len(parts) != 1 or parts[0].startswith(("(", "{", "[")):
             return ""
         t = re.split(r"[<\[({,\s]", parts[0].strip())[0].lstrip("&*")
-        return t if re.fullmatch(r"[\w$]+(?:(?:::|\.)[\w$]+)*", t) else ""
+        return t if t not in generic and re.fullmatch(r"[\w$]+(?:(?:::|\.)[\w$]+)*", t) else ""
 
     def _made(self, n) -> str:
         """The type that an expression makes: Store(...), new Store(...), Store::new(...), Store { ... }, &Store{...}. "Store!open" is what Store::open returns."""
@@ -196,6 +272,11 @@ class _File:
             t = n.type
             if t in _TYPES[self.lang]:
                 owner = self.text(n.child_by_field_name("name")) or owner
+            if self.lang == "Java" and owner:  # the type parameters of the types around
+                up, self.generic = n, set()
+                while up is not None and t == "field_declaration":
+                    self.generic |= self._generics(up)
+                    up = up.parent
             if t in ("field_declaration", "public_field_definition", "property_signature"):
                 name = n.child_by_field_name("name") or n.child_by_field_name("declarator")
                 ty = n.child_by_field_name("type")
@@ -209,9 +290,18 @@ class _File:
             if t in ("assignment", "assignment_expression") and owner:
                 m = re.fullmatch(r"(?:self|this)\.([\w$]+)", self.text(n.child_by_field_name("left")))
                 right, ty = n.child_by_field_name("right"), n.child_by_field_name("type")
+                body = n.parent.parent if n.parent is not None else None
+                if self.lang == "Python" and ty is not None and not m and body is not None and body.parent is not None and body.parent.type == "class_definition":
+                    self._field(owner, self.text(n.child_by_field_name("left")), self._bare(self.text(ty)))  # a name with a type in the body of the class
+                elif self.lang == "Python" and not m and right is not None and body is not None and body.parent is not None and body.parent.type == "class_definition" and self.text(right) not in _NOTHING:
+                    self.x.hidden.add((self.f.path, owner, self.text(n.child_by_field_name("left"))))
                 if m and self.text(right) not in _NOTHING:
                     self._field(owner, m[1], self._bare(self.text(ty)) if ty is not None else self._made(right) or self._of_parameter(n, right))
             stack += [(c, owner) for c in n.named_children]
+
+    def _generics(self, n) -> set[str]:
+        k = n.child_by_field_name("type_parameters") if self.lang == "Java" and (n.type in _TYPES["Java"] or n.type in _FUNCTIONS["Java"]) else None
+        return {self.text(p.named_children[0]) for p in k.named_children if p.type == "type_parameter" and p.named_children} if k is not None else set()
 
     def _field(self, owner: str, name: str, made: str) -> None:
         self.x.fields[owner, name].add((made or MANY, self.f.path))
@@ -305,7 +395,18 @@ class _File:
         self.scopes.pop()
 
     def _function(self, c, body, name: str, owner: str, test: bool, kind: str = "") -> None:
+        outside = self.lang == "Java" and not self.given and not self.bound and len(self.scopes) == 1
+        if outside and (inner := c.child_by_field_name("body")) is not None:
+            self.bound, self.given = bound("Java", self.text(inner)), set(self._params(c))
+        self._function_(c, body, name, owner, test, kind)
+        if outside:
+            self.bound, self.given = Counter(), set()
+
+    def _function_(self, c, body, name: str, owner: str, test: bool, kind: str) -> None:
         made = self._def(c, name, owner, kind or ("method" if owner else "function"), test)
+        self.x.defs[made].held = kind == "held"
+        if kind == "held":
+            self.x.defs[made].kind = "function"
         scope = self._params(body)
         before = self.fresh
         if self.lang == "Python":
@@ -328,14 +429,35 @@ class _File:
             if L == "Go" and t == "method_declaration":
                 m = re.search(r"\*?\s*(\w+)\s*(?:\[[^\]]*\])?\s*\)$", self.text(c.child_by_field_name("receiver")))
                 mine = m[1] if m else ""
+            if L == "JS" and t == "method_definition" and c.parent is not None and c.parent.type == "object":
+                self._function(c, c, self.text(c.child_by_field_name("name")), "", test, "held")  # export default { fetch() {} }
+                return
+            more = self._generics(c) - self.generic
+            self.generic |= more
             self._function(c, c, self.text(c.child_by_field_name("name")), mine, test)
+            self.generic -= more
+            return
+        if L == "Java" and t == "class_body" and c.parent is not None and c.parent.type == "object_creation_expression":
+            name = f"(nameless {c.start_point[0] + 1}:{c.start_point[1]})"  # a type without a name has its own this
+            self.chain.append(name)
+            self._walk(c, name, fn, test)
+            self.chain.pop()
+            return
+        if L == "Java" and t == "block" and len(self.scopes) > 1:  # a name of a block ends with it
+            self._inside(c, {}, owner, fn, test)
             return
         if t in _TYPES[L]:
             name = self.text(c.child_by_field_name("name"))
             open_ = t in _OPEN or (L == "Go" and c.child_by_field_name("type") is not None and c.child_by_field_name("type").type == "interface_type")
             open_ = open_ or (L == "Java" and re.search(r"\babstract\b", self.text(c)[:200].split("{")[0])) or (L == "Python" and re.search(r"\((?:[^)]*\b)?(?:ABC|Protocol)\b", self.text(c)[:200].split(":")[0]))
             self._def(c, name, "", "interface" if open_ else "class", test)
+            self.x.bases[self.f.path, name] += self._bases(c)
+            more = self._generics(c) - self.generic
+            self.generic |= more
+            self.chain.append(name)
             self._walk(c, name, fn, test)
+            self.chain.pop()
+            self.generic -= more
             return
         if t == "impl_item":
             self._walk(c, self._bare(self.text(c.child_by_field_name("type"))).split("::")[-1], fn, test)
@@ -350,7 +472,7 @@ class _File:
             nm = c.child_by_field_name("name") or c.child_by_field_name("property") or c.child_by_field_name("key")
             if v is not None and v.type in _LAMBDA and nm is not None and nm.type in ("identifier", "property_identifier", "private_property_identifier"):
                 mine = owner if t in ("public_field_definition", "field_definition") else ""
-                self._function(c, v, self.text(nm), mine, test, "" if t != "pair" else "function")
+                self._function(c, v, self.text(nm), mine, test, "" if t != "pair" else "held")
                 return
             if t == "variable_declarator" and nm is not None:
                 self._call(c, owner, fn, test)
@@ -369,6 +491,8 @@ class _File:
             self._walk(c, owner, fn, test)
             if left is not None and left.type == "identifier":
                 name, made = self.text(left), self._bare(self.text(ty)) if ty is not None else self._made(c.child_by_field_name("right"))
+                if fn < 0 and not owner and name in self.imports and c.child_by_field_name("right") is not None and self.text(c.child_by_field_name("right")) not in _NOTHING:
+                    self.imports[name] = MANY  # an import and an assignment, for example one for each platform
                 if name in self.fresh and len(self.scopes) > 1:  # the first assignment that the walk meets
                     self.fresh = self.fresh - {name}
                     self.scopes[-1][name] = made
@@ -411,6 +535,9 @@ class _File:
             for d in c.children_by_field_name("declarator"):
                 self._bind(self.text(d.child_by_field_name("name")), ty if ty != "var" else self._made(d.child_by_field_name("value")))
             return
+        elif L == "Java" and t in ("enhanced_for_statement", "resource") and c.child_by_field_name("name") is not None:
+            ty = self._bare(self.text(c.child_by_field_name("type")))
+            self._bind(self.text(c.child_by_field_name("name")), ty if ty != "var" else self._made(c.child_by_field_name("value")) if t == "resource" else "")
         elif t in ("catch_clause", "enhanced_for_statement", "for_in_statement"):
             for k in ("parameter", "name", "left"):
                 for x in self._idents(c.child_by_field_name(k)):
@@ -419,6 +546,26 @@ class _File:
             return
         self._call(c, owner, fn, test)
         self._walk(c, owner, fn, test)
+
+    def _bases(self, c) -> list[str]:
+        """What a class extends, in order. A type that cannot be read is "?", and it can have any method."""
+        L = self.lang
+        if L == "Python":
+            rows = [a for a in (c.child_by_field_name("superclasses").named_children if c.child_by_field_name("superclasses") is not None else []) if a.type not in ("keyword_argument", "comment")]
+        elif L == "JS":
+            heads = [h for h in c.named_children if h.type == "class_heritage"]
+            kids = [k for h in heads for k in h.named_children]
+            ext = [k for k in kids if k.type == "extends_clause"]
+            rows = [e.named_children[0] for e in ext if e.named_children] or [k for k in kids if k.type not in ("implements_clause", "extends_clause")]
+        elif L == "Java":
+            s = c.child_by_field_name("superclass")
+            rows = s.named_children[:1] if s is not None else []
+        elif L == "Go":
+            t = c.child_by_field_name("type")
+            rows = [f.child_by_field_name("type") for k in (t.named_children if t is not None and t.type == "struct_type" else []) for f in k.named_children if f.type == "field_declaration" and f.child_by_field_name("name") is None]
+        else:
+            return []
+        return [self._bare(self.text(r)) or MANY for r in rows]
 
     def _local(self, name: str) -> bool:
         return any(name in s for s in self.scopes[1:])
@@ -457,7 +604,10 @@ class _File:
                     return
             line = at.start_point[0] + 1 if at is not None else c.start_point[0] + 1
             if name and not test and re.fullmatch(r"[\w$#]+", name):
-                self.x.calls.append(Call(fn, self.f.path, line, name, self._receiver(qual, owner) if form == "method" else qual, form))
+                made = self.x.add_call(fn, self.f.path, line, name, self._receiver(qual, owner) if form == "method" else qual, form)
+                made.space, made.outer = self.space, ".".join(self.chain)
+                if L == "Java" and (args := c.child_by_field_name("arguments")) is not None:
+                    made.n = sum("comment" not in a.type for a in args.named_children)
         elif L == "Rust" and t == "macro_invocation" and not test:
             # A macro hides its arguments from the tree, so the calls in it are read from the tokens.
             kids = list(c.named_children[-1].children) if c.named_children and c.named_children[-1].type == "token_tree" else []
@@ -482,12 +632,19 @@ class _File:
         q = re.sub(r"\s+|\.await\b|\?|!$|^await\b", "", qual)
         if q in ("self", "this", "cls"):
             return f"self:{owner}" if owner else MANY
+        if q in ("super()", "super"):
+            return f"super:{owner}" if owner else MANY
         if m := re.fullmatch(r"(?:self|this)\.([\w$]+)", q):
             return f"self:{owner}|{m[1]}" if owner else MANY
         if m := re.fullmatch(r"([\w$]+)(?:\.([\w$]+))?", q):
             for s in reversed(self.scopes):
                 if m[1] in s:
-                    return f"@{s[m[1]]}" + (f"|{m[2]}" if m[2] else "") if s[m[1]] else MANY
+                    sure = s[m[1]] and (self.lang != "Java" or self.bound[m[1]] + (m[1] in self.given) <= 1)
+                    return f"@{s[m[1]]}" + (f"|{m[2]}" if m[2] else "") if sure else MANY
+            if self.bound[m[1]]:
+                return MANY
+            if self.lang == "Java" and owner and not m[2] and (owner, m[1]) in self.x.fields:
+                return f"self:{owner}|{m[1]}"  # a field without this
             return q
         return q if re.fullmatch(r"[\w$]+(?:\.[\w$]+)+", q) else MANY
 
@@ -556,8 +713,14 @@ class _File:
             path = self.text(c.child_by_field_name("path")).strip('"`')
             self._from(self.text(c.child_by_field_name("name")) or re.sub(r"^v\d+$", "", path.rsplit("/", 1)[-1]) or path.split("/")[-2], path + "#*")
         elif L == "Java":
-            if m := re.match(r"import\s+(static\s+)?([\w.]+)\s*;", s):
+            if m := re.match(r"import\s+(static\s+)?([\w.]+)\.\*\s*;", s):
+                self._from(f"*{m[2]}", ("static " if m[1] else "") + m[2])
+            elif m := re.match(r"import\s+(static\s+)?([\w.]+)\s*;", s):
                 self._from(m[2].rsplit(".", 1)[-1], (m[2].rsplit(".", 1)[0] if m[1] else m[2]))
+
+
+def _symbol(origin: str) -> str:
+    return origin.rpartition("#")[2] if "#" in origin else ""
 
 
 def _use_tree(s: str, base: str = "") -> list[tuple[str, str]]:
@@ -592,10 +755,17 @@ _STDLIB = set(sys.stdlib_module_names)
 class _Resolver:
     def __init__(self, x: Index, r: Repo) -> None:
         self.x, self.r = x, r
-        family = {"TypeScript": "JS", "TSX": "JS", "JavaScript": "JS"}
+        self._around: dict[str, dict[int, Def | None]] = {}
+        self.at: Call | None = None  # the call that is looked at
+        family = {"TypeScript": "JS", "TSX": "JS", "JavaScript": "JS", **grammars.FAMILY}
         self.lang = {f.path: family.get(f.lang, f.lang) for f in r.files}
         self.paths = {f.path for f in r.files if f.kind in ("source", "example", "test", "generated")}
         self.folder = {p: os.path.dirname(p) for p in self.paths}
+        self.source = {f.path: f.kind == "source" for f in r.files}
+        self.modules: dict[str, list[str]] = defaultdict(list)
+        for p in self.paths:
+            if p.endswith(".py"):
+                self.modules[PurePosixPath(p).stem].append(p)
         self.by: dict[tuple[str, str], list[Def]] = defaultdict(list)
         self.by_file: dict[tuple[str, str], list[Def]] = defaultdict(list)
         self.by_owner: dict[tuple[str, str, str], list[Def]] = defaultdict(list)
@@ -612,10 +782,19 @@ class _Resolver:
             if d.kind in ("class", "interface"):
                 self.classes[g, d.name].append(d)
         self._projects()
+        self.more = grammars.More(self)
+        new = set(grammars.FAMILY.values())
+        self.kin = Hierarchy(
+            x, lambda t, c: (self.more.classes(t, c.path, c.space, c.outer) if self.lang[c.path] in new else self.class_of(t, c.path)) if t != MANY else None,
+            lambda cs, name: self.more.methods(cs, name) if cs and self.lang[cs[0].path] in new else self.methods(cs, name), lambda p: self.lang[p],
+        )
+        self.scripts = [f.text for f in r.of("source") if f.lang == "Python" and re.search(rb"^[^#\n]{0,200}\bsys\.path\b", f.data, re.MULTILINE)]
+        self.wants = _wants(r)
 
     def _projects(self) -> None:
         """The names that imports use for the packages of this repository."""
         self.crates: dict[str, str] = {}
+        self.alias: dict[str, list[tuple[str, list[str]]]] = {}  # folder with a tsconfig: pattern, and where it leads
         self.npm: dict[str, tuple[str, list[str]]] = {}
         self.go: dict[str, str] = {}
         roots = {""}
@@ -628,10 +807,17 @@ class _Resolver:
                 self.crates[m[1].replace("-", "_")] = home
                 if n := re.search(r"^\[lib\][^\[]*?^name\s*=\s*\"([^\"]+)\"", f.text, re.MULTILINE | re.DOTALL):
                     self.crates[n[1]] = home
-            elif q.name == "package.json" and (m := re.search(r"^\s{0,4}\"name\"\s*:\s*\"([^\"]+)\"", f.text, re.MULTILINE)):
+            elif q.name == "package.json" and (m := re.search(r"^[ \t]{0,4}(?:\{[ \t]{0,4})?\"name\"[ \t]{0,4}:[ \t]{0,4}\"([^\"\n]+)\"", f.text, re.MULTILINE)):
+                for k, v in re.findall(r"\"(#[\w@/*.-]{1,120})\"\s{0,40}:\s{0,40}(?:\{[^{}]{0,400}?)?\"\./([\w@/*.-]{1,200})\"", f.text):  # the imports of a package
+                    self.alias.setdefault(home.rstrip("/"), []).append((k, [home + v]))
                 self.npm[m[1]] = (home, re.findall(r"\"(?:main|module|import|default|types|source|require)\"\s*:\s*\"\.?/?([^\"]+)\"", f.text))
             elif q.name in ("pyproject.toml", "setup.py", "setup.cfg"):
                 roots |= {home, home + "src/", home + "lib/", home + "python/"}
+        configs = {f.path: f for f in self.r.files if re.fullmatch(r"(?:ts|js)config[\w.-]*\.json", PurePosixPath(f.path).name) and f.data}
+        for p in sorted(configs):
+            rows = _tsconfig(configs, p)
+            if rows:
+                self.alias.setdefault(os.path.dirname(p), []).extend(rows)
         for f in self.r.files:
             if PurePosixPath(f.path).name == "go.mod" and f.data and (m := re.search(r"^module\s+(\S+)", f.text, re.MULTILINE)):
                 self.go[m[1]] = f.path[: -len("go.mod")]
@@ -661,6 +847,11 @@ class _Resolver:
             local = {("" if str(q) == "." else str(q) + "/") for q in PurePosixPath(ctx).parents}
             local = {d for d in local if f"{d}__init__.py" not in self.paths}  # a package is not on the path, and a folder of scripts is
             stems = [d + mod.replace(".", "/") for d in [*self.roots, *local]]
+            if self.scripts and "." not in mod and mod.lower() not in self.wants and not any(s + e in self.paths for s in stems for e in (".py", "/__init__.py")):
+                # The project puts its own folders on the path, so a name can be a file of another folder.
+                far = [p for p in self.modules.get(mod, []) if self.source.get(p) and f"{self.folder[p]}/__init__.py" not in self.paths]
+                # The code that changes the path must name the folder.
+                return far if len(far) == 1 and any(re.search(rf"[\"'/]{re.escape(PurePosixPath(self.folder[far[0]]).name)}[\"'/]", s) for s in self.scripts) else []
         return list(dict.fromkeys(q for s in stems for q in (s.rstrip("/") + ".py", f"{s.rstrip('/')}/__init__.py" if s else "__init__.py", s.rstrip("/") + ".pyi") if q in self.paths))
 
     def js_file(self, path: str, ctx: str) -> str:
@@ -673,6 +864,17 @@ class _Resolver:
             return stem if stem in self.paths else ""
         if path.startswith("."):
             return pick(os.path.join(os.path.dirname(ctx), path))
+        home = os.path.dirname(ctx)
+        while True:  # the nearest tsconfig that names this path
+            for pattern, goals in sorted(self.alias.get(home, []), key=lambda x: -len(x[0])):
+                head, star, tail = pattern.partition("*")
+                if path == pattern or (star and path.startswith(head) and path.endswith(tail) and len(path) >= len(head) + len(tail)):
+                    rest = path[len(head) : len(path) - len(tail)] if star else ""
+                    if got := next((g for goal in goals if (g := pick(goal.replace("*", rest, 1)))), ""):
+                        return got
+            if not home:
+                break
+            home = os.path.dirname(home)
         if m := re.match(r"[@~]/(.*)", path):
             homes = sorted({h for h, _ in self.npm.values() if ctx.startswith(h)} | {""}, key=len, reverse=True)
             return next((g for h in homes for s in ("src/", "") if (g := pick(h + s + m[1]))), "")
@@ -696,7 +898,7 @@ class _Resolver:
             return []
         g = self.lang[ctx]
         cs = self.by.get((g, want), []) if pool is None else pool
-        path, _, sym = origin.partition("#")
+        path, _, sym = origin.rpartition("#") if "#" in origin else (origin, "", "")  # a path of JavaScript can start with one
         if g == "Python":
             files = self.py_files(path, ctx)
             if sym and sym not in ("*", want):  # from package import module
@@ -718,18 +920,18 @@ class _Resolver:
                     return [d for d in cs if self.folder[d.path] == folder]
             return []
         if g == "Java":
-            tail = path.replace(".", "/") + ".java"
-            return [d for d in cs if d.path == tail or d.path.endswith("/" + tail)]
+            path = path.removeprefix("static ")
+            return [d for d in cs if ".".join(x for x in (d.space, d.outer, d.name) if x) == path or (d.owner and ".".join(x for x in (d.space, d.outer) if x) == path)]
         return self._rust(ctx, path, want, cs)
 
     def _in(self, files: list[str], want: str, cs: list[Def], depth: int) -> list[Def]:
-        hit = [d for d in cs if d.path in files and not d.owner]
+        hit = [d for d in cs if d.path in files and not d.owner and not d.held and self.around(d) is None]
         if hit:
             return hit
         for f in files:  # what a package or an index file exports again
             imports = self.x.imports.get(f, {})
             if want in imports:
-                real = imports[want].partition("#")[2]
+                real = _symbol(imports[want])
                 got = self.lookup(f, imports[want], real if real not in ("", "*", "default") else want, None, depth + 1)
                 if got:
                     return got
@@ -788,18 +990,30 @@ class _Resolver:
             elif first in imports:
                 found = self.lookup(ctx, imports[first], name, self.classes.get((g, name), []))
             else:
-                found = [c for c in self.classes.get((g, name), []) if g == "Java" and c.path.endswith("/".join(segs) + ".java")]
+                found = [c for c in self.classes.get((g, name), []) if g == "Java" and ".".join(x for x in (c.space, c.outer, c.name) if x) == t]
+                if not found and g == "Java":  # Outer.Inner
+                    outer = self.class_of(first, ctx) or []
+                    found = [c for c in self.classes.get((g, name), []) if any(o.path == c.path and c.outer == ".".join(x for x in (o.outer, *segs[:-1]) if x) for o in outer)]
         elif name in imports:
             if imports[name] == MANY:
                 return None
-            real = imports[name].partition("#")[2] or re.split(r"::|\.", imports[name])[-1]
+            real = _symbol(imports[name]) or re.split(r"::|\.", imports[name])[-1]
             real = name if real in ("*", "default", "") else real
             found = [d for d in self.lookup(ctx, imports[name], real, self.classes.get((g, real), [])) if d.kind in ("class", "interface")]
         else:
             cands = self.classes.get((g, name), [])
-            found = [c for c in cands if c.path == ctx] or [c for c in cands if g in ("Go", "Java") and self.folder[c.path] == self.folder[ctx]]
+            found = [c for c in cands if c.path == ctx]
+            if g == "Java":  # a type in a type has its name alone only there
+                chain = self.at.outer.split(".") if self.at is not None and self.at.path == ctx and self.at.outer else []
+                found = next((f for i in range(len(chain), -1, -1) if (f := [c for c in found if c.outer == ".".join(chain[:i])])), []) if self.at is not None and self.at.path == ctx else found
+                space = next((d.space for d in self.in_path.get(ctx, ())), "")
+                found = found or [c for c in cands if not c.outer and c.space == space and (space or self.folder[c.path] == self.folder[ctx])]
+            elif g == "Go":
+                found = found or [c for c in cands if self.folder[c.path] == self.folder[ctx]]
+            elif g in ("JS", "Python") and self.at is not None and self.at.path == ctx:  # a class in a function has its name only there
+                found = [c for c in found for h in [self.around(c)] if h is None or h.start <= self.at.line <= h.end]
             if not found:
-                found = [c for k, v in imports.items() if k.startswith("*") for c in (self.lookup(ctx, v.removesuffix("::*") if g == "Rust" else v, name, cands) if g in ("Rust", "Python") else [])]
+                found = [c for k, v in imports.items() if k.startswith("*") for c in (self.lookup(ctx, v.removesuffix("::*") if g == "Rust" else v, name, cands) if g in ("Rust", "Python") else self.lookup(ctx, f"{v}.{name}", name, cands) if g == "Java" else [])]
         found = list({c.id: c for c in found}.values())
         if maker and found:
             made = [d for c in found for d in self.by_owner.get((g, c.name, maker), []) if self.near(c.path, d.path)]
@@ -809,10 +1023,17 @@ class _Resolver:
 
     def methods(self, classes: list[Def], name: str) -> list[Def]:
         g = self.lang[classes[0].path] if classes else ""
-        return [d for c in classes for d in self.by_owner.get((g, c.name, name), []) if self.near(c.path, d.path)]
+        return [d for c in classes for d in self.by_owner.get((g, c.name, name), []) if self.near(c.path, d.path) and (g != "Java" or d.outer == ".".join(x for x in (c.outer, c.name) if x))]
 
     def field(self, owner: str, name: str, ctx: str) -> tuple[str, str] | None:
         got = {(t, p) for t, p in self.x.fields.get((owner, name), set()) if self.lang.get(p) == self.lang[ctx] and self.near(ctx, p)}
+        if not got and (me := self.kin.owner(owner, ctx)) is not None:  # a field of a type that it extends, or of the class that joins it
+            def of(chain: list[Def | None]) -> set[tuple[str, str]]:
+                return {(t, p) for c in chain if c is not None for t, p in self.x.fields.get((c.name, name), set()) if p == c.path}
+            got = of(self.kin.chain(me)[1:])
+            if not got and self.lang[ctx] == "Python":
+                each = [of(self.kin.chain(k)) for k in self.kin.leaves(me)]
+                got = set().union(*each) if each and all(each) else set()
         types = {t.partition("!")[0] for t, _ in got}
         return next(iter(got)) if len(types) == 1 and MANY not in types else None
 
@@ -821,11 +1042,16 @@ class _Resolver:
     def run(self) -> None:
         for c in self.x.calls:
             cs = self.by.get((self.lang[c.path], c.name), [])
+            self.at = c
             if not cs or c.qual == MANY and c.form == "free":
                 continue
-            found, sure = self._call(c, cs)
+            found, sure = self.more.call(c, cs) if self.lang[c.path] in grammars.FAMILY.values() else self._call(c, cs)
+            found = list({d.id: d for d in found}.values())
+            if sure and c.n >= 0 and self.lang[c.path] in grammars.OVERLOADS and self.lang[c.path] != "C":
+                fits = [d for d in found if d.lo < 0 or d.lo <= c.n <= d.hi or d.kind in ("class", "interface")]
+                sure, found = bool(fits), fits or found  # the one with this number of arguments is not here
             found = list({(d.path, d.start): d for d in found}.values())
-            if sure and len(found) > 1:
+            if sure and len(found) > 1 and self.lang[c.path] != "C":
                 same = [d for d in found if d.path == c.path]
                 found = same if len(same) == 1 else found
             if len(found) != 1 or found[0].id == c.caller:
@@ -849,7 +1075,7 @@ class _Resolver:
             if c.name in imports:
                 if imports[c.name] == MANY:
                     return [], False
-                real = imports[c.name].partition("#")[2] or re.split(r"::|\.", imports[c.name])[-1]
+                real = _symbol(imports[c.name]) or re.split(r"::|\.", imports[c.name])[-1]
                 real = c.name if real in ("*", "default", "") else real
                 if g == "Java":
                     return [d for d in self.lookup(c.path, imports[c.name], c.name)], True
@@ -858,12 +1084,21 @@ class _Resolver:
                     return [], False  # an import and a definition with one name
                 return [d for d in self.lookup(c.path, imports[c.name], real) if not d.owner], True
             me = self.x.defs[c.caller] if c.caller >= 0 else None
-            found = [d for d in self.by_file.get((c.path, c.name), []) if not d.owner or (g == "Java" and me and d.owner == me.owner)]
-            if len(found) > 1 and me:
-                found = [d for d in found if me.start <= d.start and d.end <= me.end and d.id != me.id] or [d for d in found if not any(e.path == d.path and e.kind in ("function", "method") and e.start < d.start and d.end <= e.end for e in self._outer(d))] or found
+            found = [d for d in self.by_file.get((c.path, c.name), []) if not d.owner or (g == "Java" and me and d.outer == me.outer)]
+            # A function in a function can be named only there, and the nearest one is meant.
+            near = [(h.start if h else -1, d) for d in found if not d.held for h in [self.around(d)] if h is None or h.start <= c.line <= h.end]
+            found = [d for s, d in near if s == max(s for s, _ in near)]
+            if not found and g == "Java" and me and me.owner and (mine := self.kin.owner(me.owner, c.path)) is not None:
+                found = self.kin.find(mine, c.name)
+                if not found and None in self.kin.chain(mine):
+                    return [], False  # a type of a library can have it
+            elif not found and g == "Java" and me and "(nameless" in me.outer:
+                return [], False
             if not found and g == "Go":
                 found = [d for d in cs if self.folder[d.path] == self.folder[c.path] and not d.owner]
-            if not found:
+            if not found and g == "Java":
+                found = [d for k, v in imports.items() if k.startswith("*") and v.startswith("static ") for d in self.lookup(c.path, v, c.name)]
+            elif not found:
                 for k, v in imports.items():
                     if k.startswith("*"):
                         found += [d for d in self.lookup(c.path, v.removesuffix("::*") if g == "Rust" else v, c.name) if not d.owner and (g != "Rust" or not v.startswith("super") or d.path in _parents(c.path))]
@@ -878,10 +1113,18 @@ class _Resolver:
                 return self.methods(found or [], c.name), True
             return [d for d in self._rust(c.path, c.qual, c.name, cs) if not d.owner], True
         q = c.qual
+        if q.startswith("super:"):
+            me = self.kin.owner(q[6:], c.path)
+            found = self.kin.find(me, c.name, above=True) if me is not None else []
+            return (found, True) if found else (methods, False)
         if q.startswith("self:"):
             owner, _, fld = q[5:].partition("|")
             if not fld:
-                found = [d for d in self.by_owner.get((g, owner, c.name), []) if self.near(c.path, d.path)]
+                found = [d for d in self.by_owner.get((g, owner, c.name), []) if self.near(c.path, d.path) and (g != "Java" or d.outer == c.outer)]
+                if not found and (me := self.kin.owner(owner, c.path)) is not None:
+                    found = self.kin.find(me, c.name) or self.kin.joined(me, c.name)
+                if g == "Python" and any(self.near(c.path, p) for _, p in self.x.fields.get((owner, c.name), ())):
+                    return found, False  # self.reply = ..., and a method reply
                 return (found, True) if found else (methods, False)
             at = self.field(owner, fld, c.path)
             return self._typed(at[0], at[1], c, methods) if at else (methods, False)
@@ -919,11 +1162,96 @@ class _Resolver:
             return methods, False
         if not found:
             return [], False  # a type of a library: not ours
-        got = self.methods(found, c.name)
-        return (got, True) if got else (methods, False)  # inherited, or from a trait
+        got = self.methods(found, c.name) or (self.kin.find(found[0], c.name) if len(found) == 1 else [])
+        return (got, True) if got else (methods, False)  # from a trait, or from a library
 
-    def _outer(self, d: Def) -> list[Def]:
-        return self.in_path[d.path]
+    def around(self, d: Def) -> Def | None:
+        """The function that a definition is in."""
+        if d.path not in self._around:
+            rows, stack, into = sorted(self.in_path[d.path], key=lambda y: (y.start, -y.end)), [], {}
+            for y in rows:
+                while stack and stack[-1].end < y.start:
+                    stack.pop()
+                into[y.id] = next((s for s in reversed(stack) if s.kind in ("function", "method") and y.end <= s.end and (s.start < y.start or y.end < s.end)), None)
+                stack.append(y)
+            self._around[d.path] = into
+        return self._around[d.path].get(d.id)
+
+
+def _wants(r: Repo) -> set[str]:
+    """The Python packages that a project installs."""
+    out: set[str] = set()
+    for f in r.files:
+        name, rows = PurePosixPath(f.path).name, []
+        if not f.data:
+            continue
+        if name == "pyproject.toml":
+            try:
+                t = tomllib.loads(f.text)
+                p, poetry = t.get("project", {}), t.get("tool", {}).get("poetry", {})
+                rows = [*p.get("dependencies", []), *(x for v in [*p.get("optional-dependencies", {}).values(), *t.get("dependency-groups", {}).values()] for x in v), *poetry.get("dependencies", {}), *(k for v in poetry.get("group", {}).values() for k in v.get("dependencies", {}))]
+            except (ValueError, AttributeError, TypeError, RecursionError):
+                pass
+        elif re.fullmatch(r"requirements[\w.-]*\.(?:txt|in)", name):
+            rows = f.text.splitlines()
+        out |= {m[1].lower().replace("-", "_") for x in rows if (m := re.match(r"\s*([A-Za-z][\w-]*)", str(x)))}
+    return out
+
+
+def _plain_json(text: str) -> str:
+    """JSON with comments and with commas at the end, as JSON."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i : j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            if ch in "}]":
+                while out and out[-1].isspace():
+                    out.pop()
+                if out and out[-1] == ",":
+                    out.pop()
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _tsconfig(configs: dict[str, File], p: str, seen: set[str] | None = None) -> list[tuple[str, list[str]]]:
+    """The path patterns of a tsconfig.json, also from one that it extends. The file is JSON with comments."""
+    seen = {p} if seen is None else seen | {p}
+    if configs[p].size > 200_000:
+        return []
+    try:
+        t = json.loads(_plain_json(configs[p].text))
+        o = t.get("compilerOptions") or {}
+        paths, base = o.get("paths") or {}, o.get("baseUrl")
+        rows = [(k, [str(x) for x in v]) for k, v in paths.items()] if isinstance(paths, dict) else []
+        parents = t.get("extends") or []
+    except (ValueError, AttributeError, TypeError, RecursionError):
+        return []
+    here = os.path.dirname(p)
+    at = os.path.join(here, base) if isinstance(base, str) else here
+    out = [(k, [os.path.normpath(os.path.join(at, x)).replace(os.sep, "/") for x in v]) for k, v in rows]
+    if isinstance(base, str):
+        out.append(("*", [os.path.normpath(os.path.join(at, "*")).replace(os.sep, "/")]))
+    for e in [parents] if isinstance(parents, str) else parents[:6] if isinstance(parents, list) else []:
+        q = os.path.normpath(os.path.join(here, str(e))).replace(os.sep, "/")
+        q = next((x for x in (q, q + ".json") if x in configs and str(e).startswith(".")), "")
+        if q and q not in seen and len(seen) < 5 and not rows:
+            out += _tsconfig(configs, q, seen)
+            seen = seen | {q}
+    return out
 
 
 def _parents(p: str) -> set[str]:

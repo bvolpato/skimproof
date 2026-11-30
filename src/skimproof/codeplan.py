@@ -121,7 +121,7 @@ def check_outline(d: Path, code: Code) -> list[str]:
         if "`" in x["name"] or "->" in x["name"] or len(x["name"]) > 30:
             out.append(f"part {x['name']!r}: a short name, without code marks or arrows.")
         for g in x["files"]:
-            if not any(matches(g, p) for p in code.paths):
+            if not any(matches(g, p) for p in code.paths | set(code.files)):
                 out.append(f"part {x['name']}: no file matches {g}")
     if len(set(names)) != len(names):
         out.append("two parts have the same name.")
@@ -153,7 +153,7 @@ def check_outline(d: Path, code: Code) -> list[str]:
     for n in names:
         if n not in home.values():
             out.append(f"part {n} has no file of its own: other parts name its files more exactly.")
-    lost = [f for f in code.data["files"] if f["k"] == "source" and f["p"] not in home and not any(matches(g, f["p"]) for x in aside if isinstance(x, dict) for g in ([x["files"]] if isinstance(x.get("files"), str) else x.get("files") or []))]
+    lost = [f for f in code.data["files"] if f["k"] == "source" and f["n"] and f["p"] not in home and not any(matches(g, f["p"]) for x in aside if isinstance(x, dict) for g in ([x["files"]] if isinstance(x.get("files"), str) else x.get("files") or []))]
     if lost:
         lost.sort(key=lambda f: -f["n"])
         out.append(f"{len(lost)} source files are in no part and not set aside: " + ", ".join(f"{f['p']} ({f['n']:,} lines)" for f in lost[:12]) + (f", and {len(lost) - 12} more" if len(lost) > 12 else ""))
@@ -325,7 +325,7 @@ OUTLINE_WHAT = """a JSON object that says how to read this repository:
 - 3 to 5 flows (2 for a small repository) that together explain what the program does: the main thing that a user does, what keeps its data current, how it starts or runs in the background, and where it fails or falls back. A flow goes through two parts or more, from a trigger to a result. "start" is a line of the function where it begins. "also" are lines of the other functions that the flow must visit and that no call leads to: the other side of a socket, a queue, a spawned process, or an interface.
 - Set aside what a new contributor does not need first: one-off scripts, benchmarks, websites, examples."""
 
-CODE_STYLE = """- One statement on each line, with its proof at the end. Lines of code: `[src/a.rs:10-24]`. Sentences of documents: `[12 40-42]`. Both: `[src/a.rs:10-24 12]`. A line with no proof is an error.
+CODE_STYLE = """- One statement on each line, as a list item (`- `), with its proof at the end. Lines of code: `[src/a.rs:10-24]`. Sentences of documents: `[12 40-42]`. Both: `[src/a.rs:10-24 12]`. A line with no proof is an error.
 - A stranger who sees only the cited lines must see each part of the statement: who does it, what, when, and each value. If a part is not there, add its lines, or cut it. A signature, a list of modules, or a constant alone proves only that it exists. Cite the few lines that show it, at most 40 in one citation, several citations if needed, and not a whole file. Give the path as in `code/`. If it has a space, a comma, or a bracket, write it as in `map.md`, for example `app/%5Bid%5D/page.ts`.
 - Keep the condition: "if", "only when", "at most", "by default". A value that a flag, a setting, or an environment variable changes is a default. Say one thing in a statement, and cut a side remark.
 - Code is the proof of what happens. Use documents for the purpose, the reasons, and the rules that code does not show. Do not repeat a claim of a document about behavior if you did not see it in code. If they disagree, write `Conflict:` and cite both.

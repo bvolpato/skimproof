@@ -8,4 +8,4 @@ export SKIMPROOF_CMD="$here/skimproof"
 if [ -f "$root/pyproject.toml" ] && grep -q '^name = "skimproof"' "$root/pyproject.toml"; then
   exec uv run --quiet --project "$root" --extra ocr --extra code skimproof "$@"
 fi
-exec uvx --quiet --from "skimproof[ocr,code] @ git+https://github.com/bvolpato/skimproof@${SKIMPROOF_REF:-9188a9ba12292efd94506268bd5c8b989773941e}" skimproof "$@"
+exec uvx --quiet --from "skimproof[ocr,code] @ git+https://github.com/bvolpato/skimproof@${SKIMPROOF_REF:-v0.9.0}" skimproof "$@"

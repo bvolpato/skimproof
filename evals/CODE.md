@@ -32,20 +32,36 @@ So one agent is the default, and `--team` is an option.
 
 **Proof.** A second reader judged each statement of a page only by its cited lines. On the first page of ivygrep, 47 of 166 statements were supported. Many citations showed only a signature, and a table named writers and readers that its lines did not show. After that, three checks were added: a citation must show more than a signature, a name must be in the cited lines, and a small number with a unit must be there. On a new page with these rules, 121 of 172 were supported at first, 15 more by the lines next to the citation, 17 were too broad, and 19 were not shown. The agent that wrote the page repaired those lines one time. Of the 51 statements that changed, 49 were supported, and after two more citations the second reader supported 172 of 172, and all 45 arrows. A fresh page has no second reader unless you ask.
 
-**Calls.** A call counts as proved if an import, a path, or a known type names its target. Each proved call was compared with the definition that jedi finds, for at most 1,000 calls in each project:
+## Calls
 
-| Project | Same | Different | jedi does not know |
-|---|---|---|---|
-| badstate | 964 | 0 | 0 |
-| SGLang | 541 | 0 | 459 |
-| SkyRL | 914 | 1 | 85 |
-| TorchTitan | 985 | 0 | 15 |
+A call counts as proved if an import, a path, or a known type names its target. Each proved call was compared with the definition that a compiler, a type checker, or jedi finds. No code of these projects ran.
 
-Calls that only fit by name were wrong in 9 of the 118 that jedi could decide, and it could not decide 122 more. So the picture uses only proved calls, and a flow labels the others. 104 proved calls in Rust, TypeScript, and Go were read by eye, and all looked right. An agent that saw only the change found more: types of a library with a name that the repository has too, names that two imports bind, parameters that shadow a function, and calls through an interface were called proved. They are not any more, and the numbers here are from after that.
+| Language | Project | Checked with | Same | Different | Not decided |
+|---|---|---|---|---|---|
+| Go | cli | go/types | 7,782 | 0 | 673 |
+| Go | chaos-mesh | go/types | 2,154 | 0 | 193 |
+| Go | substrait-go | go/types | 953 | 0 | 742 |
+| TypeScript | mermaid | TypeScript compiler | 7,189 | 2 | 409 |
+| TypeScript | copy-as-markdown | TypeScript compiler | 5,084 | 0 | 0 |
+| C, C++ | llama.cpp, 132 files | clang | 10,386 | 2 | 7,881 |
+| Python | badstate, 1,000 calls | jedi | 1,000 | 0 | 0 |
+| Python | SGLang, 1,000 calls | jedi | 541 | 0 | 459 |
+| Python | SkyRL, 1,000 calls | jedi | 935 | 0 | 65 |
+| Python | TorchTitan, 1,000 calls | jedi | 978 | 3 | 19 |
+
+The two in mermaid are the signature and the body of one function. The two in llama.cpp are a function that the project defines only for some processors. In the three of TorchTitan, the code shows that jedi is wrong. Not decided means that the checker did not read the file, or does not know the target, or that the target is a macro or a type.
+
+A proof is not complete. Of the calls that the Go type checker knows in these projects, 68% to 83% were proved. Of those that TypeScript knows, 89% to 98% were. Calls that only fit by name were wrong in 2 of 1,342 in Go, and in 83 of 154 in mermaid. So the picture counts only proved calls, and a flow labels the others.
+
+Java, Kotlin, Scala, C#, Swift, Ruby, PHP, shell, Zig, and Rust have no such check here. They have tests with small projects in which a match by name is wrong. Of 66 proved calls in Calcite (Java), iTerm2 (Swift), and Homebrew (Ruby) that were read by eye, one was wrong, and its cause is gone: a function of the project that is one more overload of a function of the standard library.
+
+An agent that saw only the change reviewed each version. The first review found types of a library with a name that the repository has too, names that two imports bind, parameters that shadow a function, and calls through an interface. The second one found 23 ways in which a proof in the new languages was wrong, such as nested types with one name, overloads, names that a pattern binds, unknown base classes, and namespaces. All of these are name matches or nothing now, and the cases are in `tests/traps.txt`. The numbers here are from after that.
+
+## Ranking, cost, and limits
 
 **Ranking.** With 24 of the 61 core files of ivygrep as a key, chosen from its architecture document, plain PageRank found 11 in its first 24, PageRank with edges in both directions 17, and recent changes or file size 18. Chance is about 9. The map joins four orders, and the agent decides.
 
-**Cost.** One page took 290,000 to 540,000 tokens of context and 6 to 12 minutes. The second reader of ivygrep cost about as much again. Capture took 5 to 17 seconds for these repositories, and 45 seconds for a Java project with 2.2 million lines.
+**Cost.** One page took 290,000 to 540,000 tokens of context and 6 to 12 minutes. The second reader of ivygrep cost about as much again. Capture took 5 to 17 seconds for these repositories, and 45 seconds for a Java project with 2.2 million lines. The index of SGLang, with 280,000 calls in Python, took 67 seconds.
 
 **Versions.** The pages that were scored were made before the last review. The last checks refuse 2 lines of the page of badstate and 2 lines of the page of omnisession, and no line of the page of ivygrep.
 

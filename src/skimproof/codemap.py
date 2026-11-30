@@ -10,7 +10,7 @@ from functools import cached_property, lru_cache
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from .repo import Repo, documents, entries, safe, surfaces
+from .repo import MANIFEST, SUBMODULE, SUPPORT, Repo, documents, entries, safe, surfaces
 from .syntax import PARSED, PROVED, Index
 
 CORE = 40  # files in the map with their functions
@@ -70,7 +70,7 @@ class Ranks:
                 score[p] += weight / (10 + i)
         for p in self.files:
             # Scripts and build files support a project, and they are seldom its core.
-            if re.search(r"(?:^|/)(?:scripts?|tools?|ci|bench\w*|hack|website|site|docs?|migrations)/|(?:^|/)(?:setup|build)\.\w+$|\.config\.\w+$", p) or not self.edges and len(self.files) > 30:
+            if SUPPORT.search(p) or not self.edges and len(self.files) > 30:
                 score[p] *= 0.55
         self.score = score
 
@@ -98,8 +98,8 @@ def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> dict:
     home = d / "code"
     order = {p: i for i, p in enumerate(ranks.order)}
     read = {f.path for f in take}
-    first = {"doc": 1, "config": 2, "source": 3, "example": 4, "test": 5}
-    for f in sorted(r.files, key=lambda f: (f.path not in read, first.get(f.kind, 9), order.get(f.path, 10**6))):
+    first = {"source": 2, "example": 3, "doc": 4, "config": 5, "test": 6}
+    for f in sorted(r.files, key=lambda f: (f.path not in read, 1 if f.kind == "config" and PurePosixPath(f.path).name in MANIFEST else first.get(f.kind, 9), order.get(f.path, 10**6))):
         keep = f.kind in ("source", "test", "example", "doc") or (f.kind == "config" and f.size < 120_000)
         if not keep or not f.data or total + len(f.data) > COPY or not safe(f.path):
             continue
@@ -122,7 +122,7 @@ def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> dict:
         "name": r.name, "commit": r.commit, "base": r.base, "tree": r.tree, "remote": r.remote, "dirty": r.dirty, "snippets": snippets,
         "files": [{"p": f.path, "k": f.kind, "l": f.lang, "n": f.lines, "t": x.test_lines[f.path]} for f in r.files if f.kind in ("source", "test", "example", "config", "generated")],
         "vendored": [{"root": v.root, "name": v.name, "version": v.version, "license": v.license, "files": v.files, "lines": v.lines, "lang": v.langs.most_common(1)[0][0] if v.langs else "", "used": v.used, "uses": v.uses} for v in r.vendored],
-        "entries": entries(r), "surfaces": surfaces(r), "docs_left": [[f.path, len(f.data.split()), why] for f, why in left],
+        "entries": entries(r, ranks.conductor), "surfaces": surfaces(r), "docs_left": [[f.path, len(f.data.split()), why] for f, why in left],
         "defs": [[y.path, y.name, y.owner, y.kind, y.start, y.end, int(y.test), y.sign, y.doc] for y in x.defs],
         "edges": [[c.caller, c.path, c.line, c.to, c.how] for c in x.calls if c.how],
         "core": ranks.order[:CORE], "not_copied": sum(bool(f.data) for f in r.of("source")) - copied - sum(f.path in clash for f in r.of("source")), "clash": clash,
@@ -133,6 +133,34 @@ def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> dict:
     (d / "symbols.txt").write_text("".join(f"{cite(y.path)}:{y.start}-{y.end} {y.kind} {y.label}{'  # ' + y.doc if y.doc else ''}\n" for y in x.defs if not y.test), encoding="utf-8")
     (d / "calls.txt").write_text("".join(f"{cite(c.path)}:{c.line} {x.defs[c.caller].label if c.caller >= 0 else '(file)'} -> {x.defs[c.to].label} {cite(x.defs[c.to].path)}:{x.defs[c.to].start} {c.how}\n" for c in x.calls if c.how), encoding="utf-8")
     return data
+
+
+def _folders(size: dict[str, int], rows: int = 30) -> dict[str, tuple[int, int]]:
+    """Folder: files and lines. The largest is split first, so that each row says something."""
+    out: dict[str, list[str]] = {".": list(size)}
+    done: set[str] = set()
+    while len(out) < rows:
+        big = max((k for k in out if k not in done), key=lambda k: sum(size[p] for p in out[k]), default=None)
+        if big is None:
+            break
+        done.add(big)
+        depth = 0 if big == "." else big.count("/") + 1
+        parts: dict[str, list[str]] = {}
+        for p in out[big]:
+            q = p.split("/")
+            parts.setdefault("/".join(q[: depth + 1]) if len(q) > depth + 1 else big, []).append(p)
+        whole = sum(size.values())
+        if set(parts) == {big} or (depth and sum(size[p] for p in out[big]) * 25 < whole):
+            continue
+        for k in [k for k in parts if k != big and len(parts) > 12 and sum(size[p] for p in parts[k]) * 100 < whole]:
+            rest = "other small folders" if big == "." else f"{big}, other folders"
+            parts.setdefault(rest, []).extend(parts.pop(k))
+            done.add(rest)
+        if len(out) + len(parts) - 1 > rows * 1.5:
+            continue
+        del out[big]
+        out.update(parts)
+    return {k: (len(v), sum(size[p] for p in v)) for k, v in out.items()}
 
 
 def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
@@ -153,18 +181,17 @@ def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
     out += ["", "Source by language: " + ", ".join(f"{k} {n:,}" for k, n in langs.most_common(8)) + f" lines. Tests inside source files: {inline:,} lines." + (f" Not parsed, so no calls: {', '.join(data['not_parsed'])}." if data["not_parsed"] else ""), ""]
 
     out += ["## Where it starts", ""]
-    shown = [e for e in data["entries"] if e["kind"] != "script"] + [e for e in data["entries"] if e["kind"] == "script"][:8]
-    out += [f"- {e['kind']} `{e['name']}`: {e['at']}" + (f" -> {e['target']}" if e["target"] else "") for e in shown[:34]]
-    more = len(data["entries"]) - len(shown[:34])
+    shown, scripts, support = [], 0, 0
+    for e in data["entries"]:
+        scripts += e["kind"] == "script"
+        support += bool(SUPPORT.search(e["at"]))
+        if not (e["kind"] == "script" and scripts > 8) and not (SUPPORT.search(e["at"]) and support > 8) and (len(shown) < 28 or e["kind"] == "script"):
+            shown.append(e)
+    out += [f"- {e['kind']} `{e['name']}`: {e['at']}" + (f" -> {e['target']}" if e["target"] else "") for e in shown]
+    more = len(data["entries"]) - len(shown)
     out += [f"- {more} more scripts and entry points"] * (more > 0) + [""]
 
-    folders: dict[str, list[int]] = {}
-    for f in r.of("source"):
-        q = PurePosixPath(f.path).parts[:-1]
-        depth = 3 if q and q[0] in ("src", "packages", "crates", "internal", "pkg", "apps", "services", "lib") else 2
-        row = folders.setdefault("/".join(q[:depth]) or ".", [0, 0])
-        row[0] += 1
-        row[1] += f.lines - x.test_lines[f.path]
+    folders = _folders({f.path: f.lines - x.test_lines[f.path] for f in r.of("source")})
     out += ["## Folders of source", "", "| Folder | Files | Lines without tests |", "| --- | --- | --- |", *(f"| {k} | {n:,} | {m:,} |" for k, (n, m) in sorted(folders.items(), key=lambda kv: -kv[1][1])[:30]), ""]
 
     out += ["## Core files", "", "Conductors call many parts. Foundations are called by many parts. Hot spots change often. \"in\" counts proved calls to a function, \"out\" counts proved calls from it.", ""]
@@ -196,16 +223,19 @@ def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
         out.append(f"- {a} -> {b}: {len(cs)} calls, for example {c.path}:{c.line} `{x.defs[c.caller].label if c.caller >= 0 else '(file)'}` -> `{x.defs[c.to].label}` {b}:{x.defs[c.to].start}")
     out.append("")
 
+    place: dict[str, list] = defaultdict(list)
+    for y in x.defs:
+        if y.kind in ("class", "interface") and not y.test and y.path in size:
+            place[y.name].append(y)
     methods: Counter = Counter()
     for y in x.defs:
-        if y.owner and not y.test:
-            methods[y.owner] += ranks.into[y.id]
-    place = {}
-    for y in x.defs:
-        if y.kind == "class" and not y.test and y.path in size:
-            place.setdefault(y.name, y)
+        if y.owner and not y.test and ranks.into[y.id] and y.owner in place:  # several types can have one name
+            home = PurePosixPath(y.path).parent
+            mine = [t for t in place[y.owner] if t.path == y.path] or [t for t in place[y.owner] if PurePosixPath(t.path).parent == home] or place[y.owner]
+            if len({t.path for t in mine}) == 1:
+                methods[mine[0].id] += ranks.into[y.id]
     out += ["## Main types, by proved calls to their methods", ""]
-    out += [f"- `{k}` {place[k].path}:{place[k].start} ({n} calls)" + (f": {place[k].doc[:90]}" if place[k].doc else "") for k, n in methods.most_common(40) if k in place and n > 1][:24] + [""]
+    out += [f"- `{y.name}` {y.path}:{y.start} ({n} calls)" + (f": {y.doc[:90]}" if y.doc else "") for y, n in ((x.defs[i], n) for i, n in methods.most_common(24) if n > 1)] + [""]
 
     if data["surfaces"]:
         out += ["## Names that users and other systems see", ""]
@@ -224,7 +254,7 @@ def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
         out += ["Not read:", *(f"- {w}: {', '.join(v[:8])}{f', and {len(v) - 8} more' if len(v) > 8 else ''}" for w, v in why.items()), ""]
     if data["vendored"]:
         out += ["## Vendored code, only to mention", "", "Copied from other projects and not read. \"imported by\" counts files of this repository.", "",
-                *(f"- {v['root']}: {v['name']} {v['version']}, {v['files']:,} files, {v['lines']:,} lines of {v['lang'] or 'other files'}, imported by {v['used']} file{'s' * (v['used'] != 1)}" + (f", see {', '.join(v['uses'][:2])}" if v["uses"] else "") for v in data["vendored"][:20]),
+                *(f"- {v['root']}: {v['version']}" if v["version"] == SUBMODULE else f"- {v['root']}: {v['name']} {v['version']}, {v['files']:,} files, {v['lines']:,} lines of {v['lang'] or 'other files'}, " + (f"imported by {v['used']} file{'s' * (v['used'] != 1)}" if v["used"] else "no import found") + (f", see {', '.join(v['uses'][:2])}" if v["uses"] else "") for v in data["vendored"][:20]),
                 *([f"- {len(data['vendored']) - 20} more packages"] if len(data["vendored"]) > 20 else []), ""]
     ex = [f for f in data["files"] if f["k"] == "example"]
     if ex:
@@ -309,6 +339,7 @@ class Code:
             return ""
         from urllib.parse import quote
 
+        a = 0 if path.endswith(".ipynb") else a  # the lines of a notebook are not the lines of its file
         return self.data["base"] + quote(self.data["tree"] + path) + (f"#L{a}" + (f"-L{b}" if b > a else "") if a else "")
 
     @cached_property

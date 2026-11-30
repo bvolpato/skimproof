@@ -109,27 +109,51 @@ def _layers(names: list[str], w: Counter) -> list[list[str]]:
     return rows
 
 
+def _drawn(names: list[str], w: Counter, steps: set[tuple[str, str]]) -> tuple[list[tuple[str, str]], dict[str, int]]:
+    """The links to draw: those of the flows, and then the strongest. And the parts that most others call, with how many do. The table below the picture has all links."""
+    top = max(w.values(), default=1)
+    edges = {k: n for k, n in w.items() if n >= max(2, 0.02 * top)}
+    callers = Counter(b for _, b in edges)
+    into, outof = Counter(), Counter()
+    for (a, b), n in edges.items():
+        into[b] += n
+        outof[a] += n
+    base = {m: callers[m] for m in names if len(names) > 4 and callers[m] >= max(4, 0.6 * (len(names) - 1)) and into[m] > 1.5 * outof[m]}
+    base = dict(sorted(base.items(), key=lambda kv: -kv[1])[: len(names) // 3])
+    most = max(6, round(1.4 * len(names)))
+    keep = [k for k, _ in w.most_common() if k in steps]
+    hops = [k for k in steps if not w[k]]
+    few = len(edges) <= most
+    for (a, c), n in sorted(edges.items(), key=lambda kv: -kv[1]):
+        # A link that two stronger ones already show by a part between them, and one of many to a part that most call.
+        if (a, c) in keep:
+            continue
+        between = not few and any(min(edges.get((a, m), 0), edges.get((m, c), 0)) > n for m in names if m not in (a, c))
+        if few or len(keep) + len(hops) < most and not between and (c not in base or sum(k[1] == c for k in keep) < 2):
+            keep.append((a, c))
+    for m in names:  # no part stands alone if the code or a flow links it
+        if not any(m in k for k in [*keep, *hops]):
+            keep += [k for k, _ in w.most_common() if m in k][:1]
+    return keep, base
+
+
 def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str:
     home = part_of(o, code)
     names = [x["name"] for x in o["parts"]]
     does = {x["name"]: str(x.get("does") or "").replace("`", "") for x in o["parts"]}
     lk = links(code, home)
     w: Counter = Counter({k: len(v) for k, v in lk.items()})
-    hops: Counter = Counter()
+    steps = set()
     for b in brief:
-        s = b.get("step")
-        if s and b.get("how") == "inferred":
+        if (s := b.get("step")) and b.get("how"):
             a, z = (re.sub(r"[*]", "", s[k]).strip() for k in ("a", "b"))
-            if a in names and z in names and a != z and not w[a, z]:
-                hops[a, z] += 1
+            if a in names and z in names and a != z:
+                steps.add((a, z))
+    hops = sorted(k for k in steps if not w[k])
     top = max(w.values(), default=1)
-    keep = [k for k, n in w.most_common() if n >= max(2, 0.03 * top)]
-    keep = keep[: max(8, int(1.9 * len(names)))]
-    for n in names:  # no part stands alone if the code links it
-        if not any(n in k for k in keep):
-            keep += [k for k, _ in w.most_common() if n in k][:1]
+    keep, base = _drawn(names, w, steps)
     rows = _layers(names, Counter({k: w[k] or 0.12 * top for k in [*w, *hops]}))
-    W, H, GX, GY, M = 184, 64, 20, 64, 44
+    W, H, GX, GY, M = 184, 78, 20, 60, 44
     width = max(len(r) for r in rows) * (W + GX) - GX + 2 * M
     width = max(width, 640)
     height = len(rows) * (H + GY) - GY + 24
@@ -161,7 +185,7 @@ def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str
     paths = []
     for (a, b), n, kind in drawn:
         (ax, ay), (bx, by) = pos[a], pos[b]
-        tip = f"{a} to {b}: {n} calls" if n else f"{a} to {b}: in a flow, not a call by name"
+        tip = f"{a} to {b}: {n} calls" if n else f"{a} to {b}: in a flow below, and the syntax does not prove it"
         width_ = 1.1 + 1.9 * (n / top) ** 0.5 if n else 1.1
         if by > ay:
             p, q = sorted(out_of[a], key=lambda m: pos[m][0]), sorted(into[b], key=lambda m: pos[m][0])
@@ -194,24 +218,25 @@ def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str
     boxes = []
     for n in names:
         x, y = pos[n]
-        small = _fit(does[n], 29)
-        boxes.append(f'<a href="#{slug.get(n, "the-parts")}" class="b" data-n="{e(n)}"><rect x="{x:.0f}" y="{y:.0f}" width="{W}" height="{H}" rx="9"/><text class="t" x="{x + 12:.0f}" y="{y + 20:.0f}">{e(n)}</text><text class="l" x="{x + W - 10:.0f}" y="{y + 20:.0f}">{_k(lines[n])}</text>' + "".join(f'<text class="d" x="{x + 12:.0f}" y="{y + 37 + 14 * i:.0f}">{e(s)}</text>' for i, s in enumerate(small)) + f"<title>{e(n)}: {e(does[n])} {lines[n]:,} lines.</title></a>")
-    rest = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>{len(v)}</td><td>{_example(code, v[0])}</td></tr>" for (a, b), v in sorted(lk.items(), key=lambda kv: -len(kv[1]))) + "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>inferred</td><td>a step of a flow below</td></tr>" for (a, b) in hops)
-    return f"""<section class="parts" id="picture"><div class="mh"><b>The parts, and who calls whom</b><span class="key"><i class="ln"></i>calls that the syntax proves</span>{'<span class="key"><i class="ln d"></i>a link that a flow infers</span>' if hops else ''}</div>
+        small = _fit(does[n], 29, 2 if n in base else 3) + ([f"called by {base[n]} of {len(names) - 1} parts"] if n in base else [])
+        boxes.append(f'<a href="#{slug.get(n, "the-parts")}" class="b" data-n="{e(n)}"><rect x="{x:.0f}" y="{y:.0f}" width="{W}" height="{H}" rx="9"/><text class="t" x="{x + 12:.0f}" y="{y + 20:.0f}">{e(n)}</text><text class="l" x="{x + W - 10:.0f}" y="{y + 20:.0f}">{_k(lines[n])}</text>' + "".join(f'<text class="{"d u" if n in base and i == len(small) - 1 else "d"}" x="{x + 12:.0f}" y="{y + 37 + 14 * i:.0f}">{e(s)}</text>' for i, s in enumerate(small)) + f"<title>{e(n)}: {e(does[n])} {lines[n]:,} lines.</title></a>")
+    rest = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>{len(v)}</td><td>{_example(code, v[0])}</td></tr>" for (a, b), v in sorted(lk.items(), key=lambda kv: -len(kv[1]))) + "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>not proved</td><td>a step of a flow below</td></tr>" for (a, b) in hops)
+    total = len(lk) + len(hops)
+    return f"""<section class="parts" id="picture"><div class="mh"><b>The parts, and who calls whom</b><span class="key"><i class="ln"></i>calls that the syntax proves</span>{'<span class="key"><i class="ln d"></i>a link that a flow shows</span>' if hops else ''}</div>
 <div class="pw"><svg viewBox="0 0 {width:.0f} {height:.0f}" role="img" aria-label="The parts of {e(code.data['name'])} and the calls between them"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0.6 L8,4 L0,7.4 z"/></marker></defs>{''.join(paths)}{''.join(boxes)}</svg></div>
-<details><summary>A script counted these calls. All {len(lk) + len(hops)} links, each with an example</summary><div class="tw"><table><thead><tr><th>From</th><th>To</th><th>Calls</th><th>Example</th></tr></thead><tbody>{rest}</tbody></table></div></details></section>"""
+<details><summary>A script counted these calls. {f"The picture has {len(drawn)} of {total} links, and this table has all" if len(drawn) < total else f"All {total} links"}, each with an example</summary><div class="tw"><table><thead><tr><th>From</th><th>To</th><th>Calls</th><th>Example</th></tr></thead><tbody>{rest}</tbody></table></div></details></section>"""
 
 
 def _k(n: int) -> str:
     return f"{n / 1000:.0f}k" if n >= 9_500 else f"{n / 1000:.1f}k" if n >= 1_000 else str(n)
 
 
-def _fit(text: str, n: int) -> list[str]:
+def _fit(text: str, n: int, most: int = 2) -> list[str]:
     words, rows = text.rstrip(".").split(), [""]
     for x in words:
         if len(rows[-1]) + len(x) + 1 <= n:
             rows[-1] = f"{rows[-1]} {x}".strip()
-        elif len(rows) < 2:
+        elif len(rows) < most:
             rows.append(x)
         else:
             rows[-1] = rows[-1][: n - 1].rstrip(",;") + "…"
@@ -265,7 +290,7 @@ def coverage(code: Code, o: dict, brief: list[dict]) -> str:
         out.append(f'<details><summary>Set aside <span>{len(aside)}</span></summary>{"".join(items)}</details>')
     v = code.data["vendored"]
     if v:
-        trs = "".join(f"<tr><td>{_vendor(code, x)}</td><td>{e(x['version'])}</td><td>{x['lines']:,} {e(x['lang'])}</td><td>{x['used']} file{'s' * (x['used'] != 1)}</td><td>{', '.join(_at(code, u) for u in x['uses'][:2])}</td></tr>" for x in v)
+        trs = "".join(f"<tr><td>{_vendor(code, x)}</td><td>{e(x['version'])}</td><td>{f"{x['lines']:,} {e(x['lang'])}" if x['lines'] else ''}</td><td>{f"{x['used']} file{'s' * (x['used'] != 1)}" if x['used'] else 'no import found'}</td><td>{', '.join(_at(code, u) for u in x['uses'][:2])}</td></tr>" for x in v)
         out.append(f'<details><summary>Vendored code, not read <span>{len(v)} package{"s" * (len(v) != 1)}, {sum(x["lines"] for x in v):,} lines</span></summary><div class="tw"><table><thead><tr><th>Package</th><th>Version</th><th>Lines</th><th>Imported by</th><th>For example</th></tr></thead><tbody>{trs}</tbody></table></div></details>')
     for kind, name in (("example", "Examples"), ("generated", "Generated code, not read"), ("test", "Test files")):
         fs = [f for f in code.data["files"] if f["k"] == kind]

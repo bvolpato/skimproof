@@ -1,0 +1,3459 @@
+=== anon-ktanon
+--- a.kt
+package p
+class X : lib.Base() {
+  fun go() {
+    run(object : lib.Task() {
+      override fun done() {
+        finish()
+        this.finish()
+      }
+      fun finish2() {
+      }
+    })
+    finish2()
+    this.finish2()
+  }
+}
++++
+=== anon-scalaanon
+--- a.scala
+package p
+class X extends lib.Base {
+  def go(): Unit = {
+    run(new lib.Task {
+      def finish2(): Unit = {}
+    })
+    finish2()
+    this.finish2()
+  }
+}
++++
+=== anon-phpanon
+--- a.php
+<?php
+class X extends \Lib\Base {
+  function go() {
+    $y = new class {
+      function finish2() {}
+    };
+    $this->finish2();
+  }
+}
++++
+=== anon-javaanon
+--- p/X.java
+package p;
+class X extends lib.Base {
+  void go() {
+    run(new lib.Task() {
+      void finish2() {}
+    });
+    this.finish2();
+    finish2();
+  }
+  void other() { finish2(); this.finish2(); }
+}
++++
+=== anon-ktinner inner object names
+--- a.kt
+package p
+object A {
+  fun ping() {
+  }
+  object B {
+    fun go() {
+      ping()
+    }
+  }
+}
++++
+=== anon-ktwhen smart cast
+--- a.kt
+package p
+class Store {
+  fun save() {
+  }
+}
+open class Base2
+fun f(x: Any, y: Base2) {
+  if (x is Store) x.save()
+  (y as Store).save()
+}
++++
+=== anon-ktshadowfun local fun
+--- a.kt
+package p
+fun one() {
+  fun helper() {
+  }
+  helper()
+}
+fun two() {
+  helper()
+}
++++
+=== anon-swiftnest local func
+--- Sources/A/a.swift
+import Lib
+func one() {
+  func helper() {}
+  helper()
+}
+func two() { helper() }
++++
+=== anon-scalaopt Option is unwrapped
+--- a.scala
+package p
+class Store {
+  def exists(k: String): Boolean = { true }
+  def contains(k: String): Boolean = { true }
+}
+class X {
+  def go(o: Option[Store]): Boolean = {
+    o.exists(s => true)
+    o.contains(null)
+  }
+}
++++
+=== anon-rubyprivate nested method in def etc
+--- a.rb
+class X
+  def one
+    helper(1)
+  end
+  class Y
+    def helper(x); end
+    def two
+      helper(2)
+    end
+  end
+end
++++
+a.rb:8 helper -> a.rb:6 Y.helper
+=== anon-rubymod module functions called without receiver from other module
+--- a.rb
+module A
+  def self.helper(x); end
+  def go
+    helper(1)
+  end
+end
+class B
+  def go
+    helper(1)
+  end
+end
++++
+=== anon-rubynestmod nested modules lookups: lexical vs inheritance
+--- a.rb
+module A
+  class Store
+    def save_it; end
+  end
+  module B
+    class Store
+      def save_it; end
+    end
+    class X
+      def go
+        s = Store.new
+        s.save_it
+      end
+    end
+  end
+end
+class A::C
+  def go
+    s = Store.new
+    s.save_it
+  end
+end
+class Store
+  def save_it; end
+end
++++
+a.rb:11 Store -> a.rb:6 Store
+a.rb:12 save_it -> a.rb:7 Store.save_it
+a.rb:19 Store -> a.rb:2 Store
+a.rb:20 save_it -> a.rb:3 Store.save_it
+=== c-cpp-ns two namespaces same class name, different headers
+--- a.h
+namespace a { class Store { public: void save(int); }; }
+--- b.h
+namespace b { class Store { public: void save(int); }; }
+--- a.cpp
+#include "a.h"
+namespace a { void Store::save(int n) {} }
+--- b.cpp
+#include "b.h"
+namespace b { void Store::save(int n) {} }
+--- main.cpp
+#include "b.h"
+int main() { b::Store s; s.save(1); }
++++
+main.cpp:2 save -> b.cpp:2 Store.save
+=== c-cpp-ns2 both included, alias
+--- a.h
+#pragma once
+namespace a { class Store { public: void save(int); }; }
+--- b.h
+#pragma once
+namespace b { class Store { public: void save(int); }; }
+--- a.cpp
+#include "a.h"
+namespace a { void Store::save(int n) {} }
+--- main.cpp
+#include "a.h"
+#include "b.h"
+int main() { b::Store s; s.save(1); b::Store::save(2); }
++++
+=== c-cpp-ns3 same header, using of library
+--- a.h
+#pragma once
+namespace app { class Mutex { public: void grab(); }; }
+--- a.cpp
+#include "a.h"
+namespace app { void Mutex::grab() {} }
+--- main.cpp
+#include "a.h"
+#include <absl/mutex.h>
+int main() { absl::Mutex m; m.grab(); absl::Mutex::grab(); tbb::Mutex n; n.grab(); }
++++
+=== c-cpp-free namespace function overload vs library
+--- util.h
+#pragma once
+namespace app { inline int parse_it(int x) { return x; } }
+--- main.cpp
+#include "util.h"
+#include <lib.h>
+int main() { lib::parse_it(1); app::parse_it(1); parse_it(2); ::parse_it(3); }
++++
+main.cpp:3 parse_it -> util.h:2 parse_it
+=== c-cpp-member shadow: member function pointer / local
+--- m.cpp
+static int helper(int x) { return x; }
+struct S { int (*helper)(int); int run() { return helper(1); } };
+int f(int (*helper)(int)) { return helper(1); }
+int g() { auto helper = [](int x) { return x; }; return helper(2); }
++++
+=== c-cpp-inherit base of library then local
+--- b.h
+#pragma once
+struct Local { void ping(); };
+--- b.cpp
+#include "b.h"
+void Local::ping() {}
+--- m.cpp
+#include "b.h"
+#include <lib.h>
+struct D : lib::Base, Local { void run() { ping(); this->ping(); } };
+void ping() {}
+struct E : lib::Base { void run() { ping(); } };
++++
+=== c-cpp-virtual virtual in base overriden in derived
+--- b.h
+#pragma once
+struct Base { virtual void spin(); void call_spin() { spin(); } };
+struct Der : Base { void spin() override; };
+--- b.cpp
+#include "b.h"
+void Base::spin() {}
+void Der::spin() {}
+--- m.cpp
+#include "b.h"
+void f(Base* b) { b->spin(); }
+void g(Der* d) { d->spin(); }
++++
+=== c-c-static two static functions and macro
+--- u.h
+int work(int);
+--- a.c
+#include "u.h"
+int work(int x) { return x; }
+--- b.c
+#include "u.h"
+int work(int x) { return x + 1; }
+--- main.c
+#include "u.h"
+int main(void) { return work(1); }
++++
+=== c-c-declared header declares a library function, project has a same-named in other binary
+--- tool1/api.h
+int run_tool(int);
+--- tool1/api.c
+#include "api.h"
+int run_tool(int x) { return x; }
+--- tool2/main.c
+#include "api.h"
+int run_tool(int);
+int main(void) { return run_tool(1); }
++++
+tool2/main.c:3 run_tool -> tool1/api.c:2 run_tool
+=== c-c-macro function like macro shadows function
+--- m.c
+int twice(int x) { return x*2; }
+#define twice(x) lib_twice(x)
+int main(void) { return twice(1); }
++++
+=== c-c-ifdef two defs of same function
+--- m.c
+#ifdef WIN32
+static int op(int x) { return x; }
+#else
+static int op(int x) { return x+1; }
+#endif
+int main(void) { return op(1); }
++++
+=== c-c-fieldptr struct function pointer
+--- o.h
+struct ops { int (*open_it)(int); };
+--- o.c
+#include "o.h"
+int open_it(int x) { return x; }
+int f(struct ops *o) { return o->open_it(1); }
++++
+=== c2-shadow
+--- s.h
+#pragma once
+class Store { public: void save() {} };
+class Other { public: void save() {} };
+--- a.cpp
+#include "s.h"
+class X {
+  Store s;
+  void a(std::vector<Other>& l) { for (auto& s : l) { s.save(); } }
+  void b() { auto [s, t] = make(); s.save(); }
+  void c() { try {} catch (Other& s) { s.save(); } }
+  void d() { std::for_each(l, [](Other& s) { s.save(); }); }
+  void d2() { std::for_each(l, [](auto& s) { s.save(); }); }
+  void e() { if (auto s = make()) { s.save(); } }
+  void f() { if (Other s = make(); s.ok()) { s.save(); } }
+  void g() { for (Other s; ; ) { s.save(); } }
+  void h() { Other *s = make(), t; s->save(); t.save(); }
+  void i() { while (auto* s = next()) { s->save(); } }
+  void j() { Other s{1}; s.save(); }
+  void k() { Other s(1); s.save(); }
+  void l2() { Other s[3]; s[0].save(); (*s).save(); }
+  void m(Other s[]) { s->save(); }
+  void n(Other (&s)[3]) { s->save(); }
+  void o() { switch (Other s = make()) { default: s.save(); } }
+  void p() { f([s = Other()] { s.save(); }); }
+};
++++
+a.cpp:10 save -> s.h:3 Other.save
+a.cpp:11 save -> s.h:3 Other.save
+a.cpp:12 save -> s.h:3 Other.save
+a.cpp:14 save -> s.h:3 Other.save
+a.cpp:15 save -> s.h:3 Other.save
+a.cpp:17 save -> s.h:3 Other.save
+a.cpp:19 save -> s.h:3 Other.save
+a.cpp:20 Other -> s.h:3 Other
+a.cpp:7 save -> s.h:3 Other.save
+=== c2-scopes block scope then file scope
+--- s.cpp
+class Store { public: void save() {} };
+class Other { public: void save() {} };
+void go() { Store s; { Other s; s.save(); } s.save(); }
+void go2() { { Other s; } s.save(); }
+Store s;
++++
+=== c2-overloadval
+--- a.cpp
+class X { public:
+  void put(int a) {}
+  void put(const char* a) {}
+  void go() { put("x"); this->put(1); }
+};
+void top(int a) {}
+void top(const char* a) {}
+void g() { top("x"); }
++++
+=== c2-dflt default args & variadic
+--- a.cpp
+class X { public:
+  void put(int a, int b = 2) {}
+  void put(int a) {}
+  void log(const char* f, ...) {}
+  void log(int a) {}
+  void go() { put(1); put(1, 2); log("a"); log("a", 1); }
+};
++++
+a.cpp:6 log -> a.cpp:4 X.log
+a.cpp:6 put -> a.cpp:2 X.put
+=== c2-declover header declares overload which a library defines
+--- a.h
+#pragma once
+namespace app { int parse_it(int x); }
+int parse_it(const char* x);
+--- a.cpp
+#include "a.h"
+namespace app { int parse_it(int x) { return x; } }
+--- m.cpp
+#include "a.h"
+int main() { parse_it("x"); app::parse_it(1); }
++++
+=== c2-nsfree two namespaces of one function name, unqualified in namespace
+--- a.h
+#pragma once
+namespace a { int work_it(int x); }
+--- a.cpp
+#include "a.h"
+namespace a { int work_it(int x) { return x; } }
+--- b.cpp
+#include "a.h"
+namespace b { int go() { return work_it(1); } int work_it(int); }
+--- c.cpp
+#include "a.h"
+int go() { return b::work_it(1); }
++++
+=== c2-sysinc system header with the name of a file of the repo
+--- compat/queue.h
+static inline int queue_push_it(int x) { return x; }
+--- main.c
+#include <sys/queue.h>
+#include <queue.h>
+int main(void) { return queue_push_it(1); }
++++
+=== c2-sysinc2
+--- deps/lib/string.h
+static inline int strlen_it(const char *x) { return 1; }
+--- main.c
+#include <string.h>
+int main(void) { return strlen_it("x"); }
++++
+=== c2-externc extern C block and static in header
+--- a.h
+#ifdef __cplusplus
+extern "C" {
+#endif
+int work_it(int x);
+#ifdef __cplusplus
+}
+#endif
+--- a.c
+#include "a.h"
+int work_it(int x) { return x; }
+--- m.cpp
+#include "a.h"
+int main() { return work_it(1); }
++++
+m.cpp:2 work_it -> a.c:2 work_it
+=== c2-tmpl template class and specialisation
+--- a.cpp
+template <typename T> class Box { public: void put(T t) { t.run(); } };
+template <> class Box<int> { public: void put(int t) {} };
+class T { public: void run() {} };
+int main() { Box<int> b; b.put(1); Box<float> c; c.put(1.0); }
++++
+=== c2-using using alias and typedef
+--- a.cpp
+namespace lib { class Store; }
+class Store2 { public: void save() {} };
+class Store { public: void save() {} };
+namespace q { using Store = lib::Store; void go(Store& s) { s.save(); } }
+typedef lib::Store Alias;
+void go2(Alias& a) { a.save(); }
++++
+=== c2-ptrget smart pointer get vs own methods named get
+--- a.cpp
+class Store { public: void save() {} void reset() {} Store* get() { return this; } };
+int go(std::unique_ptr<Store> p, Store s, std::optional<Store> o, std::vector<Store> v) { p.reset(); p->reset(); s.reset(); o->save(); o.value().save(); v.save(); v.front().save(); p.swap(q); }
++++
+a.cpp:2 reset -> a.cpp:1 Store.reset
+a.cpp:2 save -> a.cpp:1 Store.save
+=== c2-ctor constructors and calls that look like declarations
+--- a.cpp
+class Store { public: Store(int x) {} void save() {} };
+Store make(int x);
+int go() { Store s(1); Store t{2}; auto u = Store(3); Store v = Store(4); u.save(); new Store(5); make(1).save(); return 0; }
++++
+a.cpp:3 Store -> a.cpp:1 Store
+a.cpp:3 save -> a.cpp:1 Store.save
+=== c2-privinh private base and using
+--- a.cpp
+struct A { void ping() {} };
+struct B { void ping() {} };
+struct C : A, B { using B::ping; void go() { ping(); this->ping(); } };
+struct D : virtual A {}; struct E : virtual A { void ping() {} }; struct F : D, E { void go() { this->ping(); } };
++++
+=== c2-samecls same class name in two files of one program, both local
+--- a.cpp
+namespace { struct Visitor { void visit() {} }; }
+void ga() { Visitor v; v.visit(); }
+--- b.cpp
+namespace { struct Visitor { void visit() {} }; }
+void gb() { Visitor v; v.visit(); }
++++
+a.cpp:2 visit -> a.cpp:1 Visitor.visit
+b.cpp:2 visit -> b.cpp:1 Visitor.visit
+=== c2-fnmacro
+--- a.h
+#define LOG(x) printf(x)
+--- b.h
+#define LOG(x) other(x)
+--- a.c
+#include "a.h"
+#include "b.h"
+int f() { LOG(1); }
++++
+=== c2-undeclared header proto + other static
+--- a.h
+int init_it(void);
+--- a.c
+#include "a.h"
+static int init_it(void) { return 1; }
+--- b.c
+#include "a.h"
+int f(void) { return init_it(); }
++++
+=== c2-blockproto
+--- a.c
+extern int lib_it(int);
+int f(void) { return lib_it(1); }
+--- b.c
+int lib_it(int x) { return x; }
++++
+=== c3-dflt2 default arguments stand in the header
+--- a.h
+#pragma once
+void show_it(int a, int b = 2);
+void show_it(const char *s);
+--- a.cpp
+#include "a.h"
+void show_it(int a, int b) {}
+void show_it(const char *s) {}
+--- m.cpp
+#include "a.h"
+int main() { show_it(1); }
++++
+=== c3-dflt3 in a class
+--- a.h
+#pragma once
+class X { public: void put_it(int a, int b = 2); void put_it(const char *s); void go(); };
+--- a.cpp
+#include "a.h"
+void X::put_it(int a, int b) {}
+void X::put_it(const char *s) {}
+void X::go() { put_it(1); }
+--- m.cpp
+#include "a.h"
+int main() { X x; x.put_it(1); }
++++
+=== c3-inlinepart an overload is inline in the header, the other is in a .cpp
+--- t.h
+#pragma once
+struct tensor {};
+int make_it(const tensor *t);
+template <typename T> int make_it(void *d, T a, int b, int c) { return 1; }
+--- t.cpp
+#include "t.h"
+int make_it(const tensor *t) { return 2; }
+--- m.cpp
+#include "t.h"
+int use(tensor *t) { return make_it(t); }
++++
+m.cpp:2 make_it -> t.cpp:2 make_it
+=== c3-inlinemeth one overload of a method is inline
+--- t.h
+#pragma once
+class S { public: int put_it(int a); int put_it(int a, int b) { return put_it(a) + b; } };
+--- t.cpp
+#include "t.h"
+int S::put_it(int a) { return a; }
+--- m.cpp
+#include "t.h"
+int use(S *s) { return s->put_it(1) + s->put_it(1, 2); }
++++
+m.cpp:2 put_it -> t.cpp:2 S.put_it
+m.cpp:2 put_it -> t.h:2 S.put_it
+t.h:2 put_it -> t.cpp:2 S.put_it
+=== c3-heredef static function here and the overload in a header
+--- t.h
+#pragma once
+int make_it(const char *s);
+--- t.cpp
+#include "t.h"
+int make_it(const char *s) { return 2; }
+--- m.cpp
+#include "t.h"
+static int make_it(int x) { return x; }
+int use() { return make_it("x"); }
++++
+=== c3-csparams C# params and optional
+--- a.cs
+namespace A;
+class X {
+  void Put(int a, params string[] b) {}
+  void Put(int a) {}
+  void Opt(int a, int b = 1) {}
+  void Opt(string a) {}
+  void Go() {
+    Put(1);
+    Put(1, "x");
+    Opt(1);
+    Opt("x");
+  }
+}
++++
+a.cs:8 Put -> a.cs:4 X.Put
+=== c3-ktdef Kotlin default and trailing lambda
+--- a.kt
+package p
+class X {
+  fun put(a: Int, b: Int = 1) {
+  }
+  fun put(a: String) {
+  }
+  fun run2(a: Int, f: (Int) -> Int) {
+  }
+  fun run2(f: (Int) -> Int) {
+  }
+  fun lam(a: Int, f: () -> Int = { 1 }, g: (Int) -> Boolean = { x -> x == 1 }) {
+  }
+  fun lam(s: String) {
+  }
+  fun go() {
+    put(1)
+    put("x")
+    run2(1) { it }
+    run2 { it }
+    lam("x")
+  }
+}
++++
+=== c3-swdef Swift defaults and labels
+--- Sources/A/a.swift
+class X {
+  func put(_ a: Int, b: Int = 1) {}
+  func put(_ s: String) {}
+  func ret(a: Int) -> Int { return a }
+  func ret(a: Int) -> String { return "" }
+  func go() {
+    put(1)
+    put("x")
+    put(1, b: 2)
+    _ = ret(a: 1)
+  }
+}
++++
+Sources/A/a.swift:9 put -> Sources/A/a.swift:2 X.put
+=== c3-javavar Java varargs
+--- p/X.java
+package p;
+class X {
+  void put(int a, String... b) {}
+  void put(String a) {}
+  void go() {
+    put(1);
+    put("x");
+  }
+}
++++
+=== c3-scaladef Scala default, currying, infix
+--- a.scala
+package p
+class X {
+  def put(a: Int, b: Int = 1): Unit = {}
+  def put(a: String): Unit = {}
+  def cur(a: Int)(b: Int): Unit = {}
+  def cur(a: String): Unit = {}
+  def go(): Unit = {
+    put(1)
+    put("x")
+    cur(1)(2)
+    cur("x")
+  }
+}
++++
+=== c3-attr macro in a parameter list
+--- a.cpp
+class X { public:
+  void put(float * RESTRICT s, int n) {}
+  void put(int a, int b, int c) {}
+  void go(float *s) { put(s, 1); put(1, 2, 3); }
+};
++++
+=== cs-virtual called without this in own class
+--- a.cs
+namespace A;
+public class Base { public virtual void Spin() {} public void Go() { Spin(); this.Spin(); } }
+public class Der : Base { public override void Spin() {} }
++++
+=== cs-alias using alias to library type with the same name
+--- a.cs
+using Store = Lib.Store;
+namespace A;
+class X { void Go(Store s) { s.Save(); Store.Open(); var t = new Store(); t.Save(); } }
+--- b.cs
+namespace A;
+public class Store { public void Save() {} public static void Open() {} }
++++
+=== cs-static using static
+--- a.cs
+using static Lib.Tools;
+namespace A;
+class X { void Go() { Helper(1); } }
+--- b.cs
+namespace A;
+public static class Tools { public static void Helper(int x) {} }
++++
+=== cs-nested same nested class name in two outer classes
+--- a.cs
+namespace A;
+class One { class Options { public void Apply() {} } void Go() { var o = new Options(); o.Apply(); } }
+--- b.cs
+namespace A;
+class Two { class Options { public void Apply() {} } void Go() { Options o = new Options(); o.Apply(); } }
+--- c.cs
+namespace A;
+class Three { void Go(Options o) { o.Apply(); } }
++++
+a.cs:2 Apply -> a.cs:2 Options.Apply
+a.cs:2 Options -> a.cs:2 Options
+b.cs:2 Apply -> b.cs:2 Options.Apply
+b.cs:2 Options -> b.cs:2 Options
+=== cs-nested1 nested class only in one outer, other uses library type
+--- a.cs
+namespace A;
+class One { class Options { public void Apply() {} } }
+--- c.cs
+using Lib;
+namespace A;
+class Three { void Go(Options o) { o.Apply(); new Options(); } }
++++
+=== cs-generic type param shadows class
+--- a.cs
+namespace A;
+class T { public void Run() {} }
+class Box<T> { void Go(T t) { t.Run(); } }
+class Meth { void Go<T>(T t) { t.Run(); } }
++++
+=== cs-partial partial class in two files, and same class name in other project
+--- p1/a.cs
+namespace A;
+partial class Form { void Go() { Init(); } }
+--- p1/b.cs
+namespace A;
+partial class Form { void Init() {} }
+--- p2/b.cs
+namespace A;
+partial class Form { void Init() {} }
++++
+=== cs-ext extension method with library
+--- a.cs
+namespace A;
+static class Ext { public static string Shorten(this string s) { return s; } }
+class X { void Go(string s, Lib.Thing t) { s.Shorten(); t.Shorten(); } }
++++
+=== cs-field same class name in two namespaces, field with two types
+--- a/a.cs
+namespace A;
+class Svc { private Store _s; void Go() { _s.Save(); } }
+--- a/b.cs
+namespace B;
+class Svc { private Other _s; }
+--- a/c.cs
+namespace A;
+class Store { public void Save() {} }
++++
+a/a.cs:2 Save -> a/c.cs:2 Store.Save
+=== cs-field2 field in other namespace same owner name same dir
+--- a/a.cs
+namespace A;
+partial class Svc { void Go() { this._s.Save(); } }
+--- a/b.cs
+namespace B;
+class Svc { private Store _s; }
+class Store { public void Save() {} }
++++
+=== cs-local lambda param shadows; local function; pattern variable; out var
+--- a.cs
+namespace A;
+class Store { public void Save() {} }
+class Other { public void Save() {} }
+class X { Store s;
+ void Go(object o) { if (o is Other s) { s.Save(); } }
+ void Go2(object o) { if (TryGet(out Other s)) { s.Save(); } }
+ void Go3(List<Other> l) { l.ForEach(s => s.Save()); l.ForEach((s) => { s.Save(); }); }
+ void Go4() { foreach (var s in l) s.Save(); }
+ void Go5() { using (var s = Lib.Make()) { s.Save(); } }
+ void Go6() { try {} catch (Other s) { s.Save(); } }
+ void Go7() { var (s, t) = Lib.Make(); s.Save(); }
+ void Go8() { switch (o) { case Other s: s.Save(); break; } }
+ void Go9() { for (Other s = null;;) { s.Save(); } }
+ void Go10() { var q = from s in l select s.Save(); }
+}
++++
+=== cs-overload overloads by type in the same arity
+--- a.cs
+namespace A;
+class X { void Put(int a) {} void Put(string a) {} void Go() { Put(1); Put("x"); } }
++++
+a.cs:2 Put -> a.cs:2 X.Put
+=== cs-inherit library base class with the same name
+--- a.cs
+namespace A;
+class Ctl : Lib.Controller { void Go() { Redirect(1); } }
+static class Util { public static void Redirect(int x) {} }
++++
+=== cs-prop property of type
+--- a.cs
+namespace A;
+class Store { public void Save() {} }
+class X { public Store S { get; set; } void Go() { S.Save(); this.S.Save(); } }
+class Y : X { void Go2() { S.Save(); } }
+class Z { void Go3() { X.Save(); S.Save(); } }
++++
+a.cs:3 Save -> a.cs:2 Store.Save
+=== cs-global using in other file brings library
+--- g.cs
+global using Lib;
+--- a.cs
+namespace A.B;
+class X { void Go(Store s) { s.Save(); } }
+--- c.cs
+class Store { public void Save() {} }
++++
+a.cs:2 Save -> c.cs:1 Store.Save
+=== cs2-local local function name vs inherited method
+--- a.cs
+namespace A;
+class X : Lib.Base {
+  void One() { Helper(1); void Helper(int x) {} }
+  void Two() { Helper(2); }
+}
++++
+=== cs2-overload by type on separate lines
+--- a.cs
+namespace A;
+class X {
+  void Put(int a) {}
+  void Put(string a) {}
+  void Go() { Put("x"); this.Put(1); }
+}
++++
+=== cs2-inherit2 C# class derived from library, method in own helper static class of the same file
+--- a.cs
+namespace A;
+class Ctl : Lib.Controller {
+  void Go() { Json(1); this.Json(2); base.Json(3); }
+}
+class Other { void Json(int x) {} }
++++
+=== cs2-explicit interface order: base list has interface then class
+--- a.cs
+namespace A;
+interface IOne { void Ping() { } }
+class Base { public void Ping() {} }
+class X : Base, IOne { void Go() { Ping(); this.Ping(); base.Ping(); } }
+class Y : Lib.Thing, IOne { void Go() { this.Ping(); base.Ping(); } }
++++
+a.cs:4 Ping -> a.cs:3 Base.Ping
+=== cs2-new hiding method with new
+--- a.cs
+namespace A;
+class Base { public void Ping() {} }
+class X : Base { public new void Ping() {} void Go(Base b) { Ping(); base.Ping(); b.Ping(); } }
++++
+a.cs:3 Ping -> a.cs:2 Base.Ping
+a.cs:3 Ping -> a.cs:3 X.Ping
+=== cs2-extmethods extension on own type; instance first
+--- a.cs
+namespace A;
+class Store { public void Save() {} }
+static class Ext { public static void Extra(this Store s) {} public static void Save(this Store s, int x) {} }
+class X { void Go(Store s) { s.Extra(); s.Save(1); s.Save(); } }
++++
+a.cs:4 Save -> a.cs:2 Store.Save
+=== cs2-nestns nested namespaces
+--- a.cs
+namespace A { namespace B { class Store { public void Save() {} } } class X { void Go(B.Store s, Store t) { s.Save(); t.Save(); } } }
+namespace C { class Store { public void Save() {} } class Y { void Go(A.B.Store s, Store t, global::C.Store u) { s.Save(); t.Save(); u.Save(); } } }
++++
+a.cs:1 Save -> a.cs:1 Store.Save
+a.cs:2 Save -> a.cs:1 Store.Save
+a.cs:2 Save -> a.cs:2 Store.Save
+=== cs2-usingInner using inside a namespace
+--- a.cs
+namespace A { using Lib; class X { void Go(Store s) { s.Save(); } } }
+--- b.cs
+namespace B { class Store { public void Save() {} } }
+namespace C { using B; class Z { void Go(Store s) { s.Save(); } } }
+--- c.cs
+namespace D { class Q { void Go(Store s) { s.Save(); } } }
++++
+=== cs2-usingInner2 two namespaces in one file, using leaks
+--- a.cs
+namespace A { using B; class X { } }
+namespace C { using Lib; class Y { void Go(Store s) { s.Save(); } } }
+--- b.cs
+namespace B { class Store { public void Save() {} } }
++++
+=== cs2-propchain property of a local and lambda
+--- a.cs
+namespace A;
+class Store { public void Save() {} }
+class Box { public Store S; public Lib.Other T; }
+class X { void Go(Box b) { b.S.Save(); b.T.Save(); } }
++++
+a.cs:4 Save -> a.cs:2 Store.Save
+=== cs2-vartype var from new with generic and target-typed new
+--- a.cs
+namespace A;
+class Store { public void Save() {} }
+class X { void Go() { Store s = new(); s.Save(); var t = new Store { A = 1 }; t.Save(); var u = Make(); u.Save(); Task<Store> v = null; v.Save(); } Store Make() { return null; } }
++++
+a.cs:3 Make -> a.cs:3 X.Make
+a.cs:3 Save -> a.cs:2 Store.Save
+a.cs:3 Store -> a.cs:2 Store
+=== cs2-privates private method of another class with the same name by inheritance
+--- a.cs
+namespace A;
+class Base { private void Ping() {} }
+class X : Base { void Go() { Ping(); } static void Main2() { Ping(); } }
+static class G { }
++++
+a.cs:3 Ping -> a.cs:2 Base.Ping
+=== cs2-samens two projects with the same namespace and class name
+--- p1/a.cs
+namespace A;
+class Program { static void Main() { Run(); } }
+--- p2/a.cs
+namespace A;
+class Program { static void Run() {} }
++++
+=== cs2-interp string interpolation & nameof
+--- a.cs
+namespace A;
+class X { string Go() { return $"{Ping()} {nameof(Ping)}"; } int Ping() { return 1; } }
++++
+a.cs:2 Ping -> a.cs:2 X.Ping
+=== cs2-rec records and primary constructors
+--- a.cs
+namespace A;
+class Store { public void Save() {} }
+record R(Store S) { void Go() { S.Save(); } }
+class P(Store s) { void Go() { s.Save(); } }
++++
+=== cs2-ctor
+--- a.cs
+namespace A;
+class Store { public Store(int x) {} public void Save() {} }
+class X { void Go() { new Store(1).Save(); (new Store(2)).Save(); } }
++++
+a.cs:3 Store -> a.cs:2 Store
+=== cs2-bom BOM at start
+--- a.cs
+﻿using B;
+namespace A;
+class X { void Go(Store s) { s.Save(); } }
+--- b.cs
+﻿namespace B;
+class Store { public void Save() {} }
++++
+a.cs:3 Save -> b.cs:2 Store.Save
+=== go-fieldfunc func field shadows the promoted method
+--- go.mod
+module ex.com/p
+--- a.go
+package p
+
+type Base struct{}
+
+func (b *Base) SaveIt() {}
+
+type S struct {
+	Base
+	SaveIt func()
+}
+
+func use(s *S) {
+	s.SaveIt()
+}
++++
+=== go-deeper library embedded next to ours
+--- go.mod
+module ex.com/p
+--- a.go
+package p
+
+import "lib.com/x"
+
+type Base struct{}
+
+func (b *Base) SaveIt() {}
+
+type S struct {
+	x.Thing
+	Base
+}
+
+type Q struct {
+	S
+}
+
+func use(s *S, q *Q) {
+	s.SaveIt()
+	q.SaveIt()
+}
++++
+=== go-gen embedded type parameter & interface
+--- go.mod
+module ex.com/p
+--- a.go
+package p
+
+type Saver interface{ SaveIt() }
+
+type Base struct{}
+
+func (b *Base) SaveIt() {}
+
+type S struct {
+	Saver
+	*Base
+}
+
+func use(s *S) {
+	s.SaveIt()
+}
++++
+a.go:15 SaveIt -> a.go:7 Base.SaveIt
+=== java-shadow
+--- p/Store.java
+package p;
+class Store { void save() {} }
+--- p/Other.java
+package p;
+class Other { void save() {} }
+--- p/X.java
+package p;
+class X {
+  Store s;
+  void a(Object o) { if (o instanceof Other s) { s.save(); } }
+  void b(List<Other> l) { l.forEach(s -> s.save()); }
+  void b2(List<Other> l) { l.forEach((s) -> { s.save(); }); }
+  void b3(List<Other> l) { l.forEach((x, s) -> { s.save(); }); }
+  void c() { try { } catch (Other s) { s.save(); } }
+  void d() { for (Other s = null; ; ) { s.save(); } }
+  void e(Object o) { switch (o) { case Other s -> s.save(); default -> {} } }
+  void f() { for (Other s : list) { s.save(); } }
+  void g() { try (Other s = make()) { s.save(); } }
+  void h(Object o) { if (o instanceof Rec(Other s, int t)) { s.save(); } }
+  void i(Other... s) { s.save(); }
+  static class In { void j() { s.save(); } }
+}
++++
+p/X.java:11 save -> p/Other.java:2 Other.save
+p/X.java:12 save -> p/Other.java:2 Other.save
+p/X.java:9 save -> p/Other.java:2 Other.save
+=== java-anon anonymous class method
+--- p/X.java
+package p;
+class X extends lib.Base {
+  void go() { run(new lib.Task() { public void done() { finish(); this.finish(); } void finish() {} }); finish(); this.finish(); }
+}
++++
+p/X.java:3 finish -> p/X.java:3 (nameless 3:33).finish
+=== java-libsuper
+--- p/X.java
+package p;
+import static p.U.*;
+class X extends lib.Base { void go() { helper(1); } }
+--- p/U.java
+package p;
+class U { static void helper(int x) {} }
++++
+=== java-superstar
+--- p/X.java
+package p;
+import lib.*;
+import q.*;
+class X { void go(Store s) { s.save(); } }
+--- q/Store.java
+package q;
+public class Store { public void save() {} }
++++
+p/X.java:4 save -> q/Store.java:2 Store.save
+=== java-superstar2 same package wins
+--- p/X.java
+package p;
+import lib.Store;
+class X { void go(Store s) { s.save(); } }
+--- p/Store.java
+package p;
+public class Store { public void save() {} }
++++
+=== java-nested nested from other class in same package
+--- p/One.java
+package p;
+class One { static class Config { void apply() {} } }
+--- p/Two.java
+package p;
+class Two { void go(Config c) { c.apply(); new Config(); } }
++++
+=== java-inheritedfield
+--- p/Base.java
+package p;
+class Base { Store st; private Hidden hid; }
+--- p/Store.java
+package p;
+class Store { void save() {} }
+--- p/Hidden.java
+package p;
+class Hidden { void save() {} }
+--- p/X.java
+package p;
+class X extends Base { void go() { st.save(); this.st.save(); this.hid.save(); } }
++++
+p/X.java:2 save -> p/Hidden.java:2 Hidden.save
+p/X.java:2 save -> p/Store.java:2 Store.save
+=== java-ifacedef interface default method
+--- p/K.java
+package p;
+interface K { default void more() {} void keep(); }
+--- p/X.java
+package p;
+class X implements K { public void keep() {} void go() { more(); this.more(); keep(); } }
++++
+p/X.java:2 keep -> p/X.java:2 X.keep
+=== java-samename same class in two modules, same folder tail
+--- m1/src/p/Store.java
+package p;
+public class Store { public void save() {} }
+--- m2/src/q/X.java
+package q;
+import p.Store;
+class X { void go(Store s) { s.save(); } }
++++
+m2/src/q/X.java:3 save -> m1/src/p/Store.java:2 Store.save
+=== java-samename2 tail mismatch
+--- m1/src/com/p/Store.java
+package com.p;
+public class Store { public void save() {} }
+--- m2/src/q/X.java
+package q;
+import p.Store;
+class X { void go(Store s) { s.save(); } }
++++
+=== java-overload same arity
+--- p/X.java
+package p;
+class X {
+  void put(int a) {}
+  void put(String a) {}
+  void go() { put("x"); this.put(1); }
+}
++++
+=== java-typeparam
+--- p/T.java
+package p;
+class T { void run() {} }
+--- p/Box.java
+package p;
+class Box<T> { T v; void go(T t) { t.run(); v.run(); } }
++++
+=== java-staticstar static import of two classes
+--- p/X.java
+package p;
+import static q.A.*;
+import static lib.B.*;
+class X { void go() { helper(1); Inner i = new Inner(); } }
+--- q/A.java
+package q;
+public class A { static void helper(int x) {} static class Inner {} }
++++
+p/X.java:4 Inner -> q/A.java:2 Inner
+p/X.java:4 helper -> q/A.java:2 A.helper
+=== java-outercall inner class calls outer method / inherits from library
+--- p/X.java
+package p;
+class X { void helper() {}
+  class In extends lib.Base { void go() { helper(); this.helper(); } }
+  class In2 { void helper() {} }
+}
++++
+=== java-recordp
+--- p/R.java
+package p;
+record R(Store s) { void go() { s.save(); this.s.save(); s().save(); } }
+--- p/Store.java
+package p;
+class Store { void save() {} }
++++
+=== js-shadow
+--- a.ts
+class Store { save() {} }
+class X {
+  s: Store;
+  go() { this.s.save(); s.save(); }
+}
++++
+a.ts:4 save -> a.ts:1 Store.save
+=== js-held object literal functions
+--- a.ts
+const api = { load() { return 1; }, save: () => 2, run: function () {} };
+export function go() { load(); save(); run(); api.save(); api.load(); }
++++
+=== js-nested nested functions & hoisting
+--- a.ts
+export function one() { helper(); function helper() {} }
+export function two() { helper(); }
+export function helper() {}
++++
+=== js-nested2 class in function
+--- a.ts
+export function one() { class Store { save() {} } const s = new Store(); s.save(); }
+export function two() { const s = new Store(); s.save(); }
++++
+a.ts:1 Store -> a.ts:1 Store
+a.ts:1 save -> a.ts:1 Store.save
+a.ts:2 Store -> a.ts:1 Store
+a.ts:2 save -> a.ts:1 Store.save
+=== js-mixin extends call
+--- a.ts
+class Base { ping() {} }
+class X extends mix(Base) { go() { this.ping(); } }
+class Y extends Base { go() { this.ping(); super.ping(); } }
+class Z extends (Base as any) { go() { this.ping(); } }
++++
+a.ts:3 ping -> a.ts:1 Base.ping
+=== js-iface interface extends
+--- a.ts
+interface A { ping(): void }
+interface B extends A { pong(): void }
+function f(b: B) { b.ping(); b.pong(); }
+class C implements B { ping() {} pong() {} }
++++
+=== js-shadowimport
+--- a.ts
+import { helper } from "./b";
+export function go(helper: any) { helper(); }
+export function go2() { const { helper } = x; helper(); }
+export function go3() { try {} catch (helper) { helper(); } for (const helper of l) helper(); }
+export function go4() { helper(); }
+--- b.ts
+export function helper() {}
++++
+a.ts:5 helper -> b.ts:1 helper
+=== js-default
+--- a.ts
+import Thing, { other } from "./b";
+Thing(); other();
+--- b.ts
+function Thing() {}
+export function other() {}
+export default Thing;
++++
+a.ts:2 other -> b.ts:2 other
+=== js-tsalias star baseUrl makes a library name a file
+--- tsconfig.json
+{"compilerOptions": {"baseUrl": "./src"}}
+--- src/react.ts
+export function useState() {}
+--- src/a.ts
+import { useState } from "react";
+import { x } from "util/x";
+useState(); x();
+--- src/util/x.ts
+export function x() {}
++++
+src/a.ts:3 useState -> src/react.ts:1 useState
+src/a.ts:3 x -> src/util/x.ts:1 x
+=== js-tsalias2 node_modules
+--- tsconfig.json
+{"compilerOptions": {"paths": {"*": ["./types/*"]}}}
+--- types/lodash.d.ts
+export function chunk(): void;
+--- a.ts
+import { chunk } from "lodash";
+chunk();
++++
+=== js-reexport cycle
+--- a.ts
+export * from "./b";
+--- b.ts
+export * from "./a";
+--- c.ts
+import { zap } from "./a";
+zap();
+--- d.ts
+export function zap() {}
++++
+=== js-getter field is a function and method
+--- a.ts
+class X { run = () => {}; go() { this.run(); } }
+class Y extends X { run2() { this.run(); } }
+function f(x: X) { x.run(); }
++++
+a.ts:1 run -> a.ts:1 X.run
+a.ts:2 run -> a.ts:1 X.run
+a.ts:3 run -> a.ts:1 X.run
+=== js-proto
+--- a.js
+class A extends B { go() { this.constructor(); this.ping(); } }
+class B extends A { ping() {} }
++++
+a.js:1 ping -> a.js:2 B.ping
+=== js-hash imports
+--- package.json
+{"name": "x", "imports": {"#db": "./src/db.ts", "#util/*": {"node": "./src/node/*.ts", "default": "./src/web/*.ts"}}}
+--- src/db.ts
+export function open() {}
+--- src/node/a.ts
+export function zip() {}
+--- src/web/a.ts
+export function zip() {}
+--- src/m.ts
+import { open } from "#db";
+import { zip } from "#util/a";
+open(); zip();
++++
+src/m.ts:3 open -> src/db.ts:1 open
+src/m.ts:3 zip -> src/node/a.ts:1 zip
+=== js2-fetch object method called fetch
+--- worker.js
+export default {
+  async fetch(req, env) {
+    return handle(req);
+  },
+};
+async function handle(req) {
+  const r = await fetch("https://x");
+  return r;
+}
++++
+worker.js:3 handle -> worker.js:6 handle
+=== js2-fetch2 bun
+--- s.ts
+Bun.serve({
+  fetch(req) { return handle(req); },
+  error(e) { return new Response("x"); },
+});
+function handle(req) {
+  return fetch("https://x");
+}
++++
+s.ts:2 handle -> s.ts:5 handle
+=== js2-fieldshadow
+--- a.ts
+class Base { run() {} }
+class X extends Base {
+  constructor(f) { super(); this.run = f; }
+  go() { this.run(); }
+}
+class Y extends Base {
+  run: any;
+  go() { this.run(); }
+}
++++
+=== js2-oneline
+--- a.ts
+export const a1 = () => 1; export const b1 = () => 2;
+--- b.ts
+import { a1, b1 } from "./a";
+a1(); b1();
++++
+b.ts:2 a1 -> a.ts:1 a1
+b.ts:2 b1 -> a.ts:1 b1
+=== js2-oneline2
+--- a.ts
+export function a1() { return 1; } export function b1() { return 2; }
+--- b.ts
+import { a1, b1 } from "./a";
+a1(); b1();
++++
+b.ts:2 a1 -> a.ts:1 a1
+b.ts:2 b1 -> a.ts:1 b1
+=== js2-factory
+--- a.ts
+export function make() {
+  function inner() {}
+  return { inner };
+}
+--- b.ts
+import { make, inner } from "./a";
+make(); inner();
++++
+b.ts:2 make -> a.ts:1 make
+=== js2-nestedclass class in a function, and a method with helper inside
+--- a.ts
+export const store = create((set) => ({
+  load: async () => { refresh(); },
+  refresh: () => {},
+}));
+function refresh() {}
++++
+a.ts:2 refresh -> a.ts:5 refresh
+=== js2-reducer pair keys vs imports
+--- a.ts
+import { load } from "./b";
+const m = { load: () => 1 };
+load();
+--- b.ts
+export function load() {}
++++
+=== js2-default export pair
+--- a.ts
+import api from "./b";
+api.load();
+--- b.ts
+const api = { load: () => 1 };
+export default api;
++++
+=== js2-ns import star
+--- a.ts
+import * as api from "./b";
+api.load(); api.save();
+--- b.ts
+export const x = { load: () => 1 };
+export function save() {}
++++
+a.ts:2 save -> b.ts:2 save
+=== kt-shadow lambda params, destructuring, when, catch, it
+--- a.kt
+package p
+class Store { fun save() {} }
+class Other { fun save() {} }
+class X(val s: Store) {
+  fun a(l: List<Other>) { l.forEach { s -> s.save() } }
+  fun b() { val (s, t) = make(); s.save() }
+  fun c() { for (s in others()) { s.save() } }
+  fun d() { try { } catch (s: Other) { s.save() } }
+  fun e(o: Any) { when (val s = other()) { is Other -> s.save() } }
+  fun f() { for ((s, t) in others()) s.save() }
+  fun g() { l.forEach { (s, t) -> s.save() } }
+  fun h() { l.forEach(fun(s: Other) { s.save() }) }
+}
++++
+a.kt:12 save -> a.kt:3 Other.save
+=== kt-ext extension functions on library types
+--- a.kt
+package p
+fun String.shorten() = this
+class Store { fun go() {} }
+fun Store.extra() {}
+fun x(s: String, t: Store, u: lib.Store) { s.shorten(); t.extra(); u.extra(); u.go() }
+fun List<Store>.flushAll() {}
+fun y(l: List<Int>) { l.flushAll() }
++++
+=== kt-ext2 member wins over extension
+--- a.kt
+package p
+class Store { fun go() {} }
+fun Store.go() {}
+fun x(t: Store) { t.go() }
++++
+a.kt:4 go -> a.kt:2 Store.go
+=== kt-ext3 extension in another file without import
+--- a/a.kt
+package p
+class Store { }
+--- b/b.kt
+package q
+fun Store.go() {}
+--- c/c.kt
+package p
+fun x(t: Store) { t.go() }
++++
+=== kt-imp same name in library import star
+--- a.kt
+package p
+import lib.*
+fun x() { helper(1); val s = Store(); s.save() }
+--- b.kt
+package lib.internal
+fun helper(x: Int) {}
+class Store { fun save() {} }
++++
+=== kt-implicit this in lambda with receiver: apply / with
+--- a.kt
+package p
+class Other { fun save() {} }
+class X {
+  fun save() {}
+  fun go(o: Other) { o.apply { save() }; with(o) { this.save() } }
+}
++++
+=== kt-super library superclass with same method as a top-level function
+--- a.kt
+package p
+fun finish(x: Int) {}
+class X : lib.Activity() { fun go() { finish(1) } }
++++
+=== kt-nested nested class name reuse
+--- a.kt
+package p
+class One { class Builder { fun build() {} } }
+--- b.kt
+package p
+class Two { fun go(b: Builder) { b.build(); Builder() } }
++++
+=== kt-companion companion object vs other class
+--- a.kt
+package p
+class A { companion object { fun make() {} } }
+class B { companion object { fun make() {} } fun go() { make(); A.make() } }
++++
+=== kt-typeparam generics
+--- a.kt
+package p
+class T { fun run() {} }
+class Box<T>(val v: T) { fun go() { v.run() } }
+fun <T> f(t: T) { t.run() }
++++
+=== kt-open overriding
+--- a.kt
+package p
+open class Base { open fun spin() {} 
+ fun go() { spin() } }
+class D : Base() { override fun spin() {} }
++++
+a.kt:3 spin -> a.kt:2 spin
+=== kt-overload by type
+--- a.kt
+package p
+class X { 
+ fun put(a: Int) {}
+ fun put(a: String) {}
+ fun go() { put("x") } }
+fun top(a: Int) {}
+fun top(a: String) {}
+fun g() { top("x") }
++++
+=== kt-propfun a property with function type named like a function
+--- a.kt
+package p
+fun onClick() {}
+class X(val onClick: () -> Unit) { fun go() { onClick() } }
+class Y { val onClick: () -> Unit = {}
+ fun go() { onClick() } }
++++
+a.kt:3 onClick -> a.kt:2 onClick
+=== kt-interface interface implemented; delegation by
+--- a.kt
+package p
+interface Keeper { fun keep() }
+class R : Keeper { override fun keep() {} }
+class D(k: Keeper) : Keeper by k { fun go() { keep() } }
+fun f(r: R, d: D) { r.keep(); d.keep() }
++++
+=== kt2-oneline class on one line, then the rest
+--- a.kt
+package p
+class A { fun make() {} }
+class B { fun go(a: A) { a.make() } }
+fun top() { B().go(A()) }
++++
+=== kt2-oneline2 sealed
+--- a.kt
+package p
+sealed class R { object Ok : R() }
+fun top() { helper() }
+fun helper() {}
++++
+a.kt:3 helper -> a.kt:4 helper
+=== kt2-oneline3 object
+--- a.kt
+package p
+object Util { fun make(n: Int) = n }
+fun top() { helper() }
+fun helper() {}
++++
+a.kt:3 helper -> a.kt:4 helper
+=== kt2-oneline4 interface
+--- a.kt
+package p
+interface K { fun keep() }
+fun top() { helper() }
+fun helper() {}
++++
+a.kt:3 helper -> a.kt:4 helper
+=== kt2-oneline5 companion
+--- a.kt
+package p
+class K {
+  companion object { const val A = 1 }
+  fun top() { helper() }
+  fun helper() {}
+}
++++
+a.kt:4 helper -> a.kt:5 K.helper
+=== kt2-ext extension functions on library types
+--- a.kt
+package p
+fun String.shorten() = this
+class Store {
+  fun go() {}
+}
+fun Store.extra() {}
+fun x(s: String, t: Store, u: lib.Store) { s.shorten(); t.extra(); u.extra(); u.go() }
+fun List<Store>.flushAll() {}
+fun y(l: List<Int>) { l.flushAll() }
++++
+=== kt2-ext2 member wins over extension
+--- a.kt
+package p
+class Store {
+  fun go() {}
+}
+--- b.kt
+package p
+fun Store.go() {}
+fun Store.other() {}
+--- c.kt
+package p
+fun x(t: Store) { t.go() }
+--- d.kt
+package p
+class Store2 : Store() {
+  fun other() {}
+}
+fun y(t: Store2) { t.other(); t.go() }
++++
+c.kt:2 go -> a.kt:3 Store.go
+d.kt:5 go -> a.kt:3 Store.go
+d.kt:5 other -> d.kt:3 Store2.other
+=== kt2-ext4 local extension receiver this
+--- a.kt
+package p
+class Store {
+  fun go() {}
+}
+fun go() {}
+fun lib.Thing.run2() { go(); this.go() }
+fun Store.run3() { go(); this.go() }
++++
+a.kt:7 go -> a.kt:3 Store.go
+=== kt2-companion companion object vs other class
+--- a.kt
+package p
+class A {
+  companion object {
+    fun make() {}
+  }
+}
+class B {
+  companion object {
+    fun make() {}
+  }
+  fun go() { make(); A.make() }
+}
++++
+a.kt:11 make -> a.kt:4 A.make
+a.kt:11 make -> a.kt:9 B.make
+=== kt2-companion2 companion and instance method with the same name
+--- a.kt
+package p
+class A {
+  fun put(x: Int) {}
+  companion object {
+    fun put(x: String) {}
+  }
+}
+fun f(a: A) { A.put("x"); a.put(1) }
++++
+=== kt2-typeparam generics
+--- a.kt
+package p
+class T {
+  fun run() {}
+}
+class Box<T>(val v: T) {
+  fun go() { v.run() }
+}
+fun <T> f(t: T) { t.run() }
++++
+=== kt2-open overriding
+--- a.kt
+package p
+open class Base {
+  open fun spin() {}
+  fun go() { spin() }
+}
+class D : Base() {
+  override fun spin() {}
+}
++++
+=== kt2-interface interface implemented; delegation by
+--- a.kt
+package p
+interface Keeper {
+  fun keep()
+}
+class R : Keeper {
+  override fun keep() {}
+}
+class D(k: Keeper) : Keeper by k {
+  fun go() { keep() }
+}
+fun f(r: R, d: D) { r.keep(); d.keep() }
++++
+=== kt2-shadowfield local var of an outer function shadows; nested class field not visible
+--- a.kt
+package p
+class Store {
+  fun save() {}
+}
+class Outer(val s: Store) {
+  class Nested {
+    fun go() { s.save() }
+  }
+}
+object Glob {
+  val s = lib.make()
+}
++++
+=== kt2-private private top-level function in another file
+--- a.kt
+package p
+private fun secret() {}
+--- b.kt
+package p
+import lib.*
+fun go() { secret() }
++++
+=== kt2-test different packages same class in same folder: fields
+--- d/a.kt
+package p
+class Svc {
+  fun go() { s.save() }
+}
+val s = lib.make()
+--- d/b.kt
+package q
+class Svc(val s: Store) {
+}
+class Store {
+  fun save() {}
+}
++++
+=== kt2-imp2 explicit import of library class and same-package class
+--- a.kt
+package p
+import lib.Store
+fun go(s: Store) { s.save() }
+--- b.kt
+package p
+class Store {
+  fun save() {}
+}
++++
+=== kt2-alias typealias
+--- a.kt
+package p
+typealias Store = lib.Store
+fun go(s: Store) { s.save() }
+--- b.kt
+package q
+class Store {
+  fun save() {}
+}
++++
+=== last-scalaexpr expression body loses the outer call
+--- a.scala
+package p
+object M {
+  def f(): Unit = helper_it(inner_it())
+  def g(): Unit = { helper_it(1) }
+  def helper_it(x: Int): Unit = {}
+  def inner_it(): Int = 1
+}
++++
+a.scala:3 helper_it -> a.scala:5 M.helper_it
+a.scala:3 inner_it -> a.scala:6 M.inner_it
+a.scala:4 helper_it -> a.scala:5 M.helper_it
+=== last-ktone one-line class with a block body, then the rest of the file
+--- a.kt
+package p
+class A { fun make() {} }
+fun top() { helper_it() }
+fun helper_it() {
+}
++++
+a.kt:3 helper_it -> a.kt:4 helper_it
+=== last-cfp function pointer parameter and local
+--- a.c
+static int cb(int x) { return x; }
+int f(int (*cb)(int)) { return cb(1); }
+int g(void) { int (*cb)(int) = pick(); return cb(2); }
++++
+=== last-protoself
+--- a.py
+from lib import Widget
+
+
+def render_it():
+    pass
+
+
+class Page(Widget):
+    def go(self):
+        render_it()
++++
+a.py:10 render_it -> a.py:4 render_it
+=== last-gofield
+--- go.mod
+module ex.com/p
+--- a.go
+package p
+
+type Base struct{}
+
+func (b *Base) SaveIt() {}
+
+type S struct {
+	Base
+	SaveIt func()
+}
+
+func use(s *S) { s.SaveIt() }
++++
+=== misc-shbuiltin function named like a builtin called within itself/other file sourced by several
+--- lib/a.sh
+log() { echo "a"; }
+--- lib/b.sh
+log() { echo "b"; }
+--- run1.sh
+. lib/a.sh
+log x
+--- run2.sh
+source "${BASH_SOURCE%/*}/lib/b.sh"
+log x
+--- run3.sh
+source "$1"
+source "$HOME/.bashrc"
+log x
+--- run4.sh
+for f in lib/*.sh; do source "$f"; done
+log x
++++
+run1.sh:2 log -> lib/a.sh:1 log
+run2.sh:2 log -> lib/b.sh:1 log
+=== misc-shsrc source a library file, name equals a repo file
+--- run.sh
+source /etc/profile.d/lib.sh
+source "$NVM_DIR/nvm.sh"
+nvm_it use
+--- other/nvm.sh
+nvm_it() { :; }
++++
+=== misc-shtail source that names only the variable
+--- run.sh
+source "$ROOT"
+source "${ROOT}"
+source <(kubectl completion bash)
+eval x
+helper_it
+--- sub/ROOT
+helper_it() { :; }
++++
+=== misc-shunset a function in a subshell / conditional; alias
+--- run.sh
+deploy_it() ( work_it )
+work_it() { :; }
+unset -f work_it
+work_it
++++
+run.sh:1 work_it -> run.sh:2 work_it
+run.sh:4 work_it -> run.sh:2 work_it
+=== misc-phpinst PHP static/instance & interface const
+--- a.php
+<?php
+class A { public static function make() {} public function go() { self::make(); static::make(); $this->make(); A::make(); } }
+abstract class B { abstract function ping(); function go() { $this->ping(); } }
+class C extends B { function ping() {} }
+enum E: string { case X = 'x'; function label() {} static function all() {} }
+function f(E $e) { $e->label(); E::all(); E::X->label(); }
++++
+a.php:2 make -> a.php:2 A.make
+a.php:6 all -> a.php:5 E.all
+a.php:6 label -> a.php:5 E.label
+=== misc-phpheredoc html mix
+--- a.php
+<html><body><?php helper(1); ?><p><?= helper(2) ?></p>
+<?php function helper($x) {} ?>
++++
+a.php:1 helper -> a.php:2 helper
+=== misc-phpns braces
+--- a.php
+<?php
+namespace A { function helper_it() {} class Store { function save_it() {} } }
+namespace B { function go() { helper_it(); \A\helper_it(); $s = new Store(); $s->save_it(); $t = new \A\Store(); $t->save_it(); } }
++++
+a.php:3 helper_it -> a.php:2 helper_it
+=== misc-phpuse2 use leaks between namespaces blocks
+--- a.php
+<?php
+namespace A { use C\Store; class Q {} }
+namespace B { function go(Store $s) { $s->save_it(); } }
+--- c.php
+<?php
+namespace C; class Store { function save_it() {} }
++++
+=== misc-ktimport import an object member and a nested class
+--- a.kt
+package p
+import q.Util.make_it
+import q.Outer.Inner
+import q.Outer
+fun go() {
+  make_it(1)
+  Inner().run_it()
+  Outer.Inner().run_it()
+}
+--- b.kt
+package q
+object Util {
+  fun make_it(x: Int) {
+  }
+}
+class Outer {
+  class Inner {
+    fun run_it() {
+    }
+  }
+}
++++
+a.kt:7 Inner -> b.kt:7 Inner
+=== misc-ktsame package in two modules; same top-level function
+--- m1/a.kt
+package p
+fun helper_it() {
+}
+--- m2/b.kt
+package p
+import lib.helper_it
+fun go() { helper_it() }
++++
+=== misc-ktsame2
+--- m1/a.kt
+package p
+fun helper_it() {
+}
+--- m2/b.kt
+package p
+import lib.*
+fun go() { helper_it() }
++++
+m2/b.kt:3 helper_it -> m1/a.kt:2 helper_it
+=== misc-swiftmodtests tests and examples
+--- App/Sources/a.swift
+class X { func go() { helper_it() } }
+--- Kit/Sources/b.swift
+func helper_it() {}
++++
+=== misc-swiftmod2 nested packages with the same Sources name
+--- A/Sources/Core/a.swift
+class X { func go() { helper_it() } }
+--- B/Sources/Core/b.swift
+func helper_it() {}
++++
+=== misc-swiftroot flat files at the root, two apps
+--- a.swift
+class X { func go() { helper_it() } }
+--- b.swift
+func helper_it() {}
++++
+a.swift:1 helper_it -> b.swift:1 helper_it
+=== misc-swiftapp
+--- Apps/One/a.swift
+import Lib
+class X { func go() { helper_it(); let s = Store(); s.save_it() } }
+--- Apps/Two/b.swift
+func helper_it() {}
+class Store { func save_it() {} }
++++
+=== misc-scalaimp wildcard of object with same-named def
+--- a.scala
+package p
+import q.Util._
+class X { def go(): Unit = { make_it(1); Util.make_it(2) } }
+--- b.scala
+package q
+object Util { def make_it(x: Int): Unit = {} }
+--- c.scala
+package p
+object Util { def make_it(x: Int): Unit = {} }
++++
+a.scala:3 make_it -> c.scala:2 Util.make_it
+=== misc-csfolder fields by owner in the same folder
+--- a/x.cs
+namespace P;
+class Svc { IStore store; void Go() { store.SaveIt(); } }
+--- a/y.cs
+namespace Q;
+class Svc2 { }
+interface IStore { void SaveIt(); }
+class Store : IStore { public void SaveIt() {} }
++++
+=== php-trait order
+--- a.php
+<?php
+class Base { public function ping() {} }
+trait T { public function ping() {} }
+class X extends Base { use T; function go() { $this->ping(); } }
+trait U { public function pong() {} }
+trait V { public function pong() {} }
+class Y { use U, V { V::pong insteadof U; } function go() { $this->pong(); } }
+class Z { use U { pong as other; } function pong() {} function go() { $this->pong(); } }
++++
+a.php:8 pong -> a.php:8 Z.pong
+=== php-sameclass two classes same name no namespace
+--- one/a.php
+<?php
+class Cmd { function run() { $this->helper(1); } }
+--- two/a.php
+<?php
+class Cmd { function helper($x) {} }
++++
+=== php-func global function fallback
+--- a.php
+<?php
+namespace App;
+function go() { strlen_it("x"); helper(1); \helper(2); \App\helper(3); }
+--- b.php
+<?php
+function helper($x) {}
+--- c.php
+<?php
+namespace Other;
+function helper($x) {}
++++
+a.php:3 helper -> b.php:2 helper
+=== php-func2 two programs no include
+--- one.php
+<?php
+function go() { helper(1); }
+--- sub/two.php
+<?php
+function helper($x) {}
++++
+=== php-use alias to library
+--- a.php
+<?php
+namespace App;
+use Lib\Store;
+class X { function go(Store $s) { $s->save(); Store::open(); new Store(); } }
+--- b.php
+<?php
+namespace App;
+class Store { function save() {} static function open() {} }
++++
+=== php-use2 multiple use lists with use function / class of the same name
+--- a.php
+<?php
+namespace App;
+use function Lib\helper;
+class X { function go() { helper(1); } }
+--- b.php
+<?php
+namespace App;
+function helper($x) {}
++++
+=== php-shadow
+--- a.php
+<?php
+class Store { function save() {} }
+class Other { function save() {} }
+class X {
+  function a(Store $s) { foreach (others() as $s) { $s->save(); } }
+  function b(Store $s) { [$s, $t] = make(); $s->save(); }
+  function c(Store $s) { try {} catch (Err $s) { $s->save(); } }
+  function d(Store $s) { $f = function ($s) { $s->save(); }; }
+  function e(Store $s) { $f = fn($s) => $s->save(); }
+  function f(Store $s) { $s ??= other(); $s->save(); }
+  function g(Store $s) { list($s) = make(); $s->save(); }
+  function h(Store $s) { global $s; $s->save(); }
+  function i(Store $s) { if ($s = other()) { $s->save(); } }
+  function j(Store $s) { fill($s); $s->save(); }
+  function k(Store $s) { $f = function () use ($q) { $q->save(); }; unset($s); static $s; $s->save(); }
+}
++++
+a.php:14 save -> a.php:2 Store.save
+=== php-union
+--- a.php
+<?php
+class Store { function save() {} }
+class X { function go(Store|Other $s, ?Store $t, Store&Lib $u) { $s->save(); $t->save(); $u->save(); } }
++++
+a.php:3 save -> a.php:2 Store.save
+=== php-parent library parent
+--- a.php
+<?php
+namespace App;
+class X extends \Lib\Base { function go() { $this->helper(1); parent::helper(2); self::helper(3); static::helper(4); } }
+trait T { function helper() {} }
++++
+=== php-parent2 static
+--- a.php
+<?php
+namespace App;
+class Base { static function make() {} function go() { static::make(); } }
+class D extends Base { static function make() {} }
++++
+a.php:3 make -> a.php:3 Base.make
+=== php-anon anonymous class
+--- a.php
+<?php
+class X { function save() {} function go() { $y = new class { function save() {} function go2() { $this->save(); } }; $this->save(); } }
++++
+a.php:2 save -> a.php:2 X.save
+=== php-prop property reassigned
+--- a.php
+<?php
+class Store { function save() {} }
+class X { private $s; function __construct() { $this->s = new Store(); } function set($o) { $this->s = $o; } function go() { $this->s->save(); } }
+class Y { public $s; function __construct() { $this->s = new Store(); } function go() { $this->s->save(); } }
++++
+a.php:3 Store -> a.php:2 Store
+a.php:4 Store -> a.php:2 Store
+=== php-nested function declared conditionally in two
+--- a.php
+<?php
+if (!function_exists('helper')) { function helper($x) {} }
+helper(1);
++++
+a.php:3 helper -> a.php:2 helper
+=== php-traitself
+--- a.php
+<?php
+trait T { function go() { $this->ping(); self::pong(); } }
+class A { use T; function ping() {} static function pong() {} }
+--- b.php
+<?php
+class B { use \Lib\Other, T; function ping() {} }
++++
+a.php:2 ping -> a.php:3 A.ping
+a.php:2 pong -> a.php:3 A.pong
+=== py-joined intermediate class overridden by leaf
+--- a.py
+class Mixin:
+    def go(self):
+        self.ping_it()
+
+
+class A(Mixin):
+    def ping_it(self):
+        pass
+
+
+class B(A):
+    def ping_it(self):
+        pass
+
+
+A().go()
++++
+a.py:16 A -> a.py:6 A
+=== py-harmless GObject.Object first
+--- a.py
+from gi.repository import GObject
+
+
+class Local:
+    def emit_it(self):
+        pass
+
+
+class App(GObject.Object, Local):
+    def go(self):
+        self.emit_it()
++++
+=== py-harmless2 own class called Protocol
+--- proto.py
+class Protocol:
+    def send_it(self):
+        pass
+
+
+class Base:
+    def send_it(self):
+        pass
+
+
+class Client(Protocol, Base):
+    def go(self):
+        self.send_it()
++++
+proto.py:13 send_it -> proto.py:2 Protocol.send_it
+=== py-harmless3 asyncio.Protocol
+--- a.py
+import asyncio
+
+
+class Base:
+    def data_received(self):
+        pass
+
+
+class Client(asyncio.Protocol, Base):
+    def go(self):
+        self.data_received()
++++
+=== py-syspath poetry deps and dev groups and other import names
+--- pyproject.toml
+[tool.poetry]
+name = "p"
+[tool.poetry.dependencies]
+requests = "*"
+gitpython = "*"
+[dependency-groups]
+dev = ["docker"]
+--- tools/run.py
+import sys
+sys.path.insert(0, "x")
+--- app/clients/requests.py
+def get_it(u):
+    pass
+--- app/vcs/git.py
+def clone_it(u):
+    pass
+--- app/box/docker.py
+def from_env_it():
+    pass
+--- app/main.py
+import requests
+import git
+import docker
+from git import clone_it
+
+
+def go():
+    requests.get_it("x")
+    git.clone_it("x")
+    docker.from_env_it()
+    clone_it("y")
++++
+=== py-syspath2 only reads sys.path, in a comment
+--- a/main.py
+# we do not touch sys.path here
+import yaml
+
+
+def go():
+    yaml.safe_load_it("x")
+--- requirements.txt
+PyYAML
+--- b/yaml.py
+def safe_load_it(x):
+    pass
++++
+=== py-fieldshadow inherited method shadowed by a field of the class
+--- a.py
+class Base:
+    def reply_it(self):
+        pass
+
+
+class X(Base):
+    def __init__(self, f):
+        self.reply_it = f
+
+    def go(self):
+        self.reply_it()
+
+
+class Y(Base):
+    reply_it = print
+
+    def go(self):
+        self.reply_it()
+
+
+class Z(Y):
+    def go2(self):
+        self.reply_it()
++++
+=== py-propshadow typed receiver with a field
+--- a.py
+class X:
+    def __init__(self, f):
+        self.reply_it = f
+
+    def reply_it(self):
+        pass
+
+
+def go(x: X):
+    x.reply_it()
++++
+a.py:10 reply_it -> a.py:5 X.reply_it
+=== py-oneline functions on one line / nested
+--- a.py
+from b import one, two
+one(); two()
+--- b.py
+def one(): return 1
+def two(): return 2
++++
+a.py:2 one -> b.py:1 one
+a.py:2 two -> b.py:2 two
+=== py-metaclass and dynamic base
+--- a.py
+class Base:
+    def ping_it(self):
+        pass
+
+
+class X(Base, metaclass=Meta):
+    def go(self):
+        self.ping_it()
+
+
+class Y(make_base(), Base):
+    def go(self):
+        self.ping_it()
+
+
+class Z(*bases, Base):
+    def go(self):
+        self.ping_it()
+
+
+class G(Base[int]):
+    def go(self):
+        self.ping_it()
+
+
+class H(typing.Generic[T], Base):
+    def go(self):
+        self.ping_it()
++++
+a.py:23 ping_it -> a.py:2 Base.ping_it
+a.py:8 ping_it -> a.py:2 Base.ping_it
+=== py-superd super with other class
+--- a.py
+class A:
+    def ping_it(self):
+        pass
+
+
+class B(A):
+    def ping_it(self):
+        super().ping_it()
+        super(B, self).ping_it()
+
+
+class C:
+    def ping_it(self):
+        pass
+
+
+class D(B, C):
+    def ping_it(self):
+        super().ping_it()
++++
+a.py:19 ping_it -> a.py:7 B.ping_it
+a.py:8 ping_it -> a.py:2 A.ping_it
+=== py-supermro super in a diamond: next is a sibling
+--- a.py
+class Root:
+    def ping_it(self):
+        pass
+
+
+class L(Root):
+    def ping_it(self):
+        super().ping_it()
+
+
+class R(Root):
+    def ping_it(self):
+        pass
+
+
+class D(L, R):
+    pass
++++
+=== py-cond class defined two times
+--- a.py
+try:
+    from fast import Base
+except ImportError:
+    class Base:
+        def ping_it(self):
+            pass
+
+
+class X(Base):
+    def go(self):
+        self.ping_it()
++++
+=== py-nestedcls nested class of same name
+--- a.py
+class One:
+    class Meta:
+        def ping_it(self):
+            pass
+
+
+class Two:
+    class Meta:
+        def go(self):
+            self.ping_it()
++++
+a.py:10 ping_it -> a.py:3 Meta.ping_it
+=== real-javarecv receiver parameter
+--- p/X.java
+package p;
+class X {
+  boolean ok(@UnderInitialization X this, int a) { return true; }
+  boolean ok() { return true; }
+  void go() { ok(1); ok(); }
+}
++++
+p/X.java:5 ok -> p/X.java:4 X.ok
+=== real-javaover own overload with another count; the inherited one is called
+--- p/Base.java
+package p;
+class Base { void put_it(int a) {} void join_it(int a, int b) {} }
+--- p/Mid.java
+package p;
+class Mid extends Base { void join_it(int a) {} }
+--- p/X.java
+package p;
+class X extends Mid {
+  void put_it(int a, int b) {}
+  void go() { put_it(1); this.put_it(1); super.join_it(1, 2); }
+}
++++
+=== real-javalib own overload, and the library has the other
+--- p/X.java
+package p;
+class X extends lib.Base {
+  void put_it(int a, int b) {}
+  void go() { put_it(1); this.put_it(1); }
+}
++++
+=== real-csover
+--- a.cs
+namespace A;
+class Base { public void PutIt(int a) {} }
+class X : Base { public void PutIt(int a, int b) {} void Go() { PutIt(1); this.PutIt(1); } }
++++
+=== real-ktover
+--- a.kt
+package p
+open class Base {
+  fun putIt(a: Int) {
+  }
+}
+class X : Base() {
+  fun putIt(a: Int, b: Int) {
+  }
+  fun go() {
+    putIt(1)
+    this.putIt(1)
+  }
+}
++++
+=== real-cppover default hides in C++ but not arity
+--- a.cpp
+int put_it(int a, int b) { return 1; }
+namespace lib { }
+using namespace lib;
+int go() { return put_it(1); }
++++
+=== real-swnested several nested types of one name
+--- Sources/A/a.swift
+struct One {
+  struct Entry { func load_it() {} }
+  func go() { let e = Entry(); e.load_it() }
+}
+--- Sources/A/b.swift
+struct Two {
+  struct Entry { func load_it() {} 
+    func only_two() {} }
+  func go() { let e = Entry(); e.load_it(); e.only_two() }
+}
++++
+Sources/A/a.swift:3 Entry -> Sources/A/a.swift:2 Entry
+Sources/A/a.swift:3 load_it -> Sources/A/a.swift:2 Entry.load_it
+Sources/A/b.swift:4 Entry -> Sources/A/b.swift:2 Entry
+Sources/A/b.swift:4 load_it -> Sources/A/b.swift:2 Entry.load_it
+Sources/A/b.swift:4 only_two -> Sources/A/b.swift:3 Entry.only_two
+=== real-csnested2 several nested types of one name
+--- a.cs
+namespace A;
+class One { class Entry { public void LoadIt() {} } }
+--- b.cs
+namespace A;
+class Two { class Entry { public void LoadIt() {} public void OnlyTwo() {} } void Go() { var e = new Entry(); e.LoadIt(); e.OnlyTwo(); } }
+--- c.cs
+namespace A;
+class Three { void Go(Entry e) { new Entry(); e.OnlyTwo(); } }
++++
+b.cs:2 Entry -> b.cs:2 Entry
+b.cs:2 LoadIt -> b.cs:2 Entry.LoadIt
+b.cs:2 OnlyTwo -> b.cs:2 Entry.OnlyTwo
+=== real-swext an extension with an attribute is taken for the type
+--- Sources/A/a.swift
+import AppKit
+@MainActor
+extension NSView {
+  func tint_it() {}
+}
+@available(macOS 11, *) extension Color { func mix_it() {} }
+--- Sources/A/b.swift
+import AppKit
+class X {
+  func go() { let v = NSView(); v.tint_it(); Color().mix_it() }
+}
++++
+=== real-extdata an extension of a library type, and a call with its name in the same file
+--- Sources/A/a.swift
+import Foundation
+@objc extension Data { func hex_it() {} }
+func go() { let d = Data(); d.hex_it(); d.append_it() }
++++
+=== ruby-shadow
+--- a.rb
+class Store
+  def save; end
+end
+def helper(x); end
+class X
+  def initialize
+    @s = Store.new
+  end
+  def a(l)
+    s = Store.new
+    l.each { |s| s.save }
+    l.each do |s|
+      s.save
+    end
+  end
+  def b
+    s = Store.new
+    s, t = make
+    s.save
+  end
+  def c
+    for s in l
+      s.save
+    end
+  end
+  def d
+    s = Store.new
+    s ||= other
+    s.save
+  end
+  def e
+    begin
+    rescue Err => s
+      s.save
+    end
+  end
+  def f
+    helper = 1
+    helper(2)
+  end
+end
++++
+a.rb:10 Store -> a.rb:1 Store
+a.rb:17 Store -> a.rb:1 Store
+a.rb:27 Store -> a.rb:1 Store
+a.rb:7 Store -> a.rb:1 Store
+=== ruby-reopen class reopened in another file / library (monkey patch)
+--- a.rb
+require_relative "b"
+class String
+  def shorten; end
+end
+String.new.shorten
+x = String.new
+x.shorten
++++
+a.rb:7 shorten -> a.rb:3 String.shorten
+=== ruby-noreq no require, two top-level functions of the same name
+--- a.rb
+require "lib"
+helper(1)
+--- sub/lib.rb
+def helper(x); end
++++
+=== ruby-ns nested modules
+--- a.rb
+module A
+  class Store
+    def save; end
+  end
+end
+--- b.rb
+module B
+  class X
+    def go
+      s = Store.new
+      s.save
+      t = A::Store.new
+      t.save
+    end
+  end
+end
++++
+=== ruby-ns2 nested class in a class
+--- a.rb
+class One
+  class Config
+    def apply; end
+  end
+  def go
+    Config.new.apply
+    c = Config.new
+    c.apply
+  end
+end
+--- b.rb
+class Two
+  def go
+    c = Config.new
+    c.apply
+    d = One::Config.new
+    d.apply
+  end
+end
++++
+a.rb:6 Config -> a.rb:2 Config
+a.rb:7 Config -> a.rb:2 Config
+a.rb:8 apply -> a.rb:3 Config.apply
+=== ruby-ns3 class A::B::C compact
+--- a.rb
+class A::B::Store
+  def save; end
+end
+--- b.rb
+class Store
+  def save; end
+end
+--- c.rb
+s = Store.new
+s.save
+t = A::B::Store.new
+t.save
++++
+=== ruby-mixin include from library first
+--- a.rb
+module Loud
+  def ping; end
+end
+class X
+  include Lib::Thing
+  include Loud
+  def go
+    ping
+    self.ping
+  end
+end
+class Y
+  include Loud
+  include Lib::Thing
+  def go
+    self.ping()
+  end
+end
+class Z
+  prepend Loud
+  def ping; end
+  def go
+    self.ping
+  end
+end
+class W
+  extend Loud
+  def go
+    self.ping
+  end
+end
++++
+a.rb:9 ping -> a.rb:2 Loud.ping
+=== ruby-order last include wins
+--- a.rb
+module A
+  def ping; end
+end
+module B
+  def ping; end
+end
+class X
+  include A
+  include B
+  def go
+    self.ping
+    ping(1)
+  end
+end
+class Y < Base
+  include A
+  def go
+    self.ping
+  end
+end
+class Base
+  def ping; end
+end
++++
+a.rb:11 ping -> a.rb:5 B.ping
+a.rb:12 ping -> a.rb:5 B.ping
+a.rb:18 ping -> a.rb:2 A.ping
+=== ruby-classinst class method vs instance method of the same name
+--- a.rb
+class X
+  def self.run(x)
+    helper(1)
+  end
+  def helper(x); end
+end
+class Y
+  def self.make; end
+  def go
+    make()
+    self.make
+    Y.make
+    Y.new.make
+  end
+end
++++
+a.rb:12 make -> a.rb:8 Y.make
+a.rb:13 Y -> a.rb:7 Y
+=== ruby-libsuper
+--- a.rb
+def render(x); end
+class C < ApplicationController
+  def go
+    render(1)
+  end
+end
++++
+=== ruby-dynamic attr_accessor
+--- a.rb
+class Store
+  def save; end
+end
+class X
+  attr_accessor :s
+  def initialize
+    @s = Store.new
+  end
+  def go
+    s.save
+    @s.save
+    @s = Other.new
+  end
+  def reset(o)
+    @s = o
+  end
+end
++++
+a.rb:7 Store -> a.rb:1 Store
+=== ruby-sameclass two classes same name same space in two files
+--- one/a.rb
+class Cmd
+  def run(x)
+    helper(x)
+  end
+  def helper(x); end
+end
+--- two/a.rb
+class Cmd
+  def run2(x)
+    helper(x)
+  end
+  def helper(x); end
+end
++++
+one/a.rb:3 helper -> one/a.rb:5 Cmd.helper
+two/a.rb:3 helper -> two/a.rb:5 Cmd.helper
+=== ruby-sameclass2 two programs: class in other program
+--- one/a.rb
+class Cmd
+  def run(x)
+    helper(x)
+  end
+end
+--- two/a.rb
+class Cmd
+  def helper(x); end
+end
++++
+=== ruby-singleton class << self
+--- a.rb
+class X
+  class << self
+    def make; end
+    def go
+      make()
+    end
+  end
+end
+X.make
++++
+a.rb:5 make -> a.rb:3 X.make
+a.rb:9 make -> a.rb:3 X.make
+=== ruby-superc super
+--- a.rb
+class A
+  def go; end
+end
+class B < A
+  def go
+    super
+    super()
+  end
+end
++++
+=== ruby-local var call without parens
+--- a.rb
+def total; end
+def go
+  total = 1
+  total
+  total()
+end
++++
+=== scala-shadow
+--- a.scala
+package p
+class Store { def save(): Unit = {} }
+class Other { def save(): Unit = {} }
+class X(s: Store) {
+  def a(l: List[Other]): Unit = l.foreach(s => s.save())
+  def a2(l: List[Other]): Unit = l.foreach { s => s.save() }
+  def a3(l: List[Other]): Unit = l.foreach { (s: Other) => s.save() }
+  def b(): Unit = { val (s, t) = make(); s.save() }
+  def c(): Unit = for (s <- others()) { s.save() }
+  def d(): Unit = try { } catch { case s: Other => s.save() }
+  def e(o: Any): Unit = o match { case s: Other => s.save() }
+  def f(): Unit = for { s <- others(); t = s.save() } yield t
+  def g(): Unit = { val Some(s) = make(); s.save() }
+}
++++
+a.scala:7 save -> a.scala:3 Other.save
+=== scala-imp
+--- a.scala
+package p
+import lib._
+import other.Tools.helper
+object M { def go() = { helper(1); val s = new Store(); s.save(); run2(1) } }
+--- b.scala
+package lib.internal
+class Store { def save(): Unit = {} }
+object Tools { def helper(x: Int) = 1 }
+--- c.scala
+package p
+object Tools2 { def run2(x: Int) = 1 }
++++
+=== scala-nested
+--- a.scala
+package p
+class One { class Builder { def build(): Unit = {} } }
+--- b.scala
+package p
+class Two { def go(b: Builder): Unit = { b.build(); new Builder() } }
++++
+=== scala-companion class and object with the same method
+--- a.scala
+package p
+class A { def make(): Int = 1 }
+object A { def make(): Int = 2 
+ def other(): Int = 3 }
+class B { def go(a: A): Unit = { A.make(); a.make(); a.other() } }
++++
+=== scala-typeparam
+--- a.scala
+package p
+class T { def run(): Unit = {} }
+class Box[T](v: T) { def go(): Unit = v.run() }
++++
+=== scala-override concrete override
+--- a.scala
+package p
+class Base { def spin(): Unit = {}
+ def go(): Unit = spin() }
+class D extends Base { override def spin(): Unit = {} }
+object M { def f(b: Base): Unit = b.spin() }
++++
+a.scala:3 spin -> a.scala:2 Base.spin
+a.scala:5 spin -> a.scala:2 Base.spin
+=== scala-linear trait linearization
+--- a.scala
+package p
+trait A { def hi(): Unit = {} }
+trait B { def hi(): Unit = {} }
+class C extends A with B { def go(): Unit = { this.hi(); hi() } }
++++
+=== scala-superlib
+--- a.scala
+package p
+class X extends lib.Actor with Local { def go(): Unit = { this.ping(); ping() } }
+trait Local { def ping(): Unit = {} }
+class Y extends Local with lib.Actor { def go(): Unit = { this.ping(); ping() } }
++++
+=== scala-companion object of same names as case class apply
+--- a.scala
+package p
+case class Store(x: Int)
+object Store { def apply(x: String): Store = new Store(1) }
+object M { def f() = { Store("x"); Store(1) } }
++++
+=== scala-implicit imports of a val, then call
+--- a.scala
+package p
+class Store { def save(): Unit = {} }
+class X { 
+  def go(): Unit = { import other.Store; val s = new Store(); s.save() } }
+--- b.scala
+package other
+class Store { def save(): Unit = {} }
++++
+a.scala:4 Store -> b.scala:2 Store
+a.scala:4 save -> b.scala:2 Store.save
+=== scala-package nested packages
+--- a.scala
+package a
+package b
+class Store { def save(): Unit = {} }
+--- b.scala
+package a.c
+class X { def go(s: Store): Unit = s.save() }
+--- c.scala
+package a
+package c
+class Y { def go(s: b.Store): Unit = s.save() }
++++
+=== scala2-companion class and object with the same method
+--- a.scala
+package p
+class A { def make(): Int = { 1 } }
+object A { def make(): Int = { 2 }
+ def other(): Int = { 3 } }
+class B { def go(a: A): Unit = { A.make(); a.make(); a.other() } }
++++
+=== scala2-typeparam
+--- a.scala
+package p
+class T { def run(): Unit = {} }
+class Box[T](v: T) { def go(): Unit = { v.run() } }
+object M { def f[T](t: T): Unit = { t.run() } }
++++
+=== scala2-override concrete override
+--- a.scala
+package p
+class Base { def spin(): Unit = {}
+ def go(): Unit = { spin() } }
+class D extends Base { override def spin(): Unit = {} }
+object M { def f(b: Base): Unit = { b.spin() } }
++++
+a.scala:3 spin -> a.scala:2 Base.spin
+a.scala:5 spin -> a.scala:2 Base.spin
+=== scala2-absoverride trait method called from its own trait
+--- a.scala
+package p
+trait Keep { def keep(): Unit
+ def go(): Unit = { keep() } }
+class R extends Keep { def keep(): Unit = {} }
++++
+=== scala2-linear trait linearization, last wins
+--- a.scala
+package p
+trait Root { def hi(): Unit = {} }
+trait A extends Root { override def hi(): Unit = {} }
+trait B extends Root { override def hi(): Unit = {} }
+class C extends A with B { def go(): Unit = { this.hi() } }
+object M { def f(c: C): Unit = { c.hi() } }
++++
+=== scala2-linear2 class base + trait mixing override
+--- a.scala
+package p
+class Base { def hi(): Unit = {} }
+trait T extends Base { override def hi(): Unit = {} }
+class C extends Base with T { def go(): Unit = { this.hi() } }
+object M { def f(c: C): Unit = { c.hi() } }
++++
+=== scala2-selfmix self in trait joined by one class; but an anonymous class joins too
+--- a.scala
+package p
+trait T { def go(): Unit = { this.ping() } }
+class C extends T { def ping(): Unit = {} }
++++
+=== scala2-package nested packages
+--- a.scala
+package a
+package b
+class Store { def save(): Unit = {} }
+--- b.scala
+package a.c
+class X { def go(s: Store): Unit = { s.save() } }
+--- c.scala
+package a
+package c
+class Y { def go(s: b.Store): Unit = { s.save() } }
++++
+=== scala2-pkgobj two objects with the same nested names
+--- a.scala
+package p
+object One { def run(): Unit = { helper() } 
+ def helper(): Unit = {} }
+object Two { def helper(): Unit = {} }
+class Three { import Two._
+ def go(): Unit = { helper() } }
++++
+a.scala:2 helper -> a.scala:3 One.helper
+=== scala2-innerdef local def
+--- a.scala
+package p
+object One { def run(): Unit = { def helper(): Unit = {}
+ helper() } 
+ def run2(): Unit = { helper() } }
++++
+=== scala2-toplevel scala3 toplevel
+--- a.scala
+package p
+def helper(): Unit = {}
+--- b.scala
+package p
+class X extends lib.Y { def go(): Unit = { helper() } }
++++
+=== scala2-same-name fields in two classes of the same name
+--- a/a.scala
+package p
+class Svc { def go(): Unit = { s.save() } }
+--- a/b.scala
+package q
+class Svc(s: Store) { }
+class Store { def save(): Unit = {} }
++++
+=== sh-cmd function with the same name as a program in other file
+--- a.sh
+#!/bin/bash
+build
+install foo
+--- b.sh
+build() { :; }
+install() { :; }
++++
+=== sh-src source by variable, two candidates
+--- a.sh
+source "$DIR/lib.sh"
+build
+--- x/lib.sh
+build() { :; }
++++
+=== sh-abs source absolute library path
+--- a.sh
+source /usr/lib/tool/lib.sh
+build
+. ~/.profile
+--- x/lib.sh
+build() { :; }
+--- usr/lib/tool/lib.sh
+build2() { :; }
++++
+=== sh-nested defined twice
+--- a.sh
+if true; then
+  go() { :; }
+else
+  go() { echo; }
+fi
+go
++++
+=== sh-later redefined
+--- a.sh
+work() { echo 1; }
+work
+work() { echo 2; }
+work
++++
+=== sh-cmd2 command builtins
+--- a.sh
+ls() { command ls; }
+ls
+command ls
+env ls
+sudo ls
+\ls
+"ls"
+$(ls)
++++
+a.sh:2 ls -> a.sh:1 ls
+a.sh:8 ls -> a.sh:1 ls
+=== sh-override local function overrides sourced
+--- lib.sh
+work() { :; }
+--- a.sh
+. ./lib.sh
+work() { :; }
+work
++++
+a.sh:3 work -> a.sh:2 work
+=== sh-bothsrc two sourced
+--- one.sh
+work() { :; }
+--- two.sh
+work() { :; }
+--- a.sh
+. ./one.sh
+. ./two.sh
+work
++++
+=== sh-nosrc source in subshell only
+--- lib.sh
+work() { :; }
+--- a.sh
+( . ./lib.sh )
+work
++++
+a.sh:2 work -> lib.sh:1 work
+=== sw2-trail trailing closures
+--- Sources/A/a.swift
+class X {
+  func run2(_ a: Int, f: () -> Void) {}
+  func run2(_ f: () -> Void) {}
+  func go() {
+    run2(1) { }
+    run2 { }
+    run2() { }
+  }
+}
++++
+=== sw2-vis internal type of an imported module, and a library with the same name
+--- Sources/A/a.swift
+import B
+import Lib
+class X { func go(s: Store) { s.save_it() } }
+--- Sources/B/b.swift
+class Store { func save_it() {} }
++++
+=== sw2-modname import of a library with the name of a folder of the repo
+--- Sources/App/a.swift
+import Logging
+class X { func go(s: Logger) { s.info_it() } }
+--- Examples/Logging/b.swift
+public class Logger { public func info_it() {} }
++++
+=== sw2-tgt targets with a path
+--- Package.swift
+// swift-tools-version:5.5
+--- iOS/Screens/a.swift
+import Lib
+class X { func go(s: Cell) { s.load_it() } }
+--- iOS/Widget/b.swift
+class Cell { func load_it() {} }
++++
+=== sw2-ktshadow2 property of companion / object initialised in function by name
+--- Sources/A/a.swift
+class Store { func save_it() {} }
+class Other { func save_it() {} }
+class X {
+  var s: Store
+  func a() {
+    if true { let s = Other(); s.save_it() }
+    s.save_it()
+  }
+}
++++
+Sources/A/a.swift:6 Other -> Sources/A/a.swift:2 Other
+Sources/A/a.swift:6 save_it -> Sources/A/a.swift:2 Other.save_it
+=== sw2-fieldtwo two classes of one name in two modules and their fields
+--- Sources/A/a.swift
+class Svc { func go() { s.save_it() } 
+  let s = Lib.make() }
+--- Sources/A/c.swift
+class Store { func save_it() {} }
+--- Sources/A/sub.swift
+extension Svc { func more() { s.save_it(); self.s.save_it() } }
++++
+=== swift-shadow
+--- Sources/App/a.swift
+class Store { func save() {} }
+class Other { func save() {} }
+class X {
+  var s: Store
+  func a(l: [Other]) { l.forEach { s in s.save() } }
+  func a2(l: [Other]) { l.forEach { (s: Other) in s.save() } }
+  func b() { let (s, t) = make(); s.save() }
+  func c() { for s in others() { s.save() } }
+  func d() { do { } catch let s { s.save() } }
+  func e(o: Any) { switch o { case let s as Other: s.save() default: break } }
+  func f(o: Any) { if let s = o as? Other { s.save() } }
+  func g(o: Any) { guard let s = o as? Other else { return }; s.save() }
+  func h(o: Any) { if case let .some(s) = o { s.save() } }
+  func i(_ o: Any) { while let s = next() { s.save() } }
+}
++++
+=== swift-modules two modules with the same class
+--- Sources/A/a.swift
+import B
+class X { func go(s: Store) { s.save() } }
+--- Sources/B/b.swift
+public class Store { public func save() {} }
+--- Sources/C/c.swift
+import Foundation
+class Y { func go(s: Store) { s.save() } }
++++
+Sources/A/a.swift:2 save -> Sources/B/b.swift:1 Store.save
+=== swift-noset app without Sources: everything is one folder
+--- App/a.swift
+class X { func go(s: Store) { s.save() } }
+--- Kit/b.swift
+public class Store { public func save() {} }
++++
+=== swift-private func private in another file
+--- Sources/A/a.swift
+import Lib
+class X { func go() { secret() } }
+--- Sources/A/b.swift
+private func secret() {}
+fileprivate func secret2() {}
++++
+=== swift-ext extension on library type
+--- Sources/A/a.swift
+extension String { func shorten() {} }
+class X { func go(s: String, t: Lib.Thing) { s.shorten(); t.shorten() } }
++++
+=== swift-ext2 extension of own type in other module adding method
+--- Sources/A/a.swift
+import B
+class X { func go(s: Store) { s.extra() } }
+--- Sources/B/b.swift
+public class Store { }
+--- Sources/C/c.swift
+import B
+extension Store { func extra() {} }
++++
+=== swift-nested nested type names
+--- Sources/A/a.swift
+class One { class Config { func apply() {} } }
+--- Sources/A/b.swift
+import Lib
+class Two { func go(c: Config) { c.apply(); Config() } }
++++
+=== swift-label overloads by argument label
+--- Sources/A/a.swift
+class X {
+  func put(name: String) {}
+  func put(id: Int) {}
+  func go() { put(id: 1); self.put(name: "x") }
+}
++++
+=== swift-libsuper
+--- Sources/A/a.swift
+import UIKit
+func present(_ x: Int) {}
+class V: UIViewController { func go() { present(1) } }
++++
+=== swift-typeparam
+--- Sources/A/a.swift
+class T { func run() {} }
+class Box<T> { var v: T
+ func go() { v.run() } }
+func f<T>(t: T) { t.run() }
++++
+=== swift-proto protocol extension default
+--- Sources/A/a.swift
+protocol K { func keep() }
+extension K { func keep() {} 
+  func more() {} }
+class R: K { func keep() {} }
+func f(k: K, r: R) { k.keep(); r.keep(); r.more() }
++++
+Sources/A/a.swift:5 keep -> Sources/A/a.swift:4 R.keep
+=== swift-closureprop
+--- Sources/A/a.swift
+func onTap() {}
+class X { let onTap: () -> Void
+ func go() { onTap() } }
++++
+=== swift-override
+--- Sources/A/a.swift
+class Base { func spin() {}
+ func go() { spin() } }
+class D: Base { override func spin() {} }
++++
+Sources/A/a.swift:2 spin -> Sources/A/a.swift:1 Base.spin
+=== swift-selfalias Self and static
+--- Sources/A/a.swift
+class X { static func make() {}
+ func go() { Self.make(); X.make() } }
++++
+Sources/A/a.swift:2 make -> Sources/A/a.swift:1 X.make
+=== swift-closure closure parameter named as a function
+--- Sources/A/a.swift
+func done() {}
+func go(done: () -> Void) { done() }
+func go2(_ done: @escaping () -> Void) { run { done() } }
++++
+=== swift-ext3 extension of a library type that has the same name as ours in other module
+--- Sources/A/a.swift
+extension Store { func extra() {} 
+ func go() { self.extra2() } }
+--- Sources/B/b.swift
+public class Store { func extra2() {} }
++++
+=== zig-modules
+--- main.zig
+const a = @import("a.zig");
+const b = @import("b.zig");
+const std = @import("std");
+const Store = a.Store;
+const Alias = b.Store;
+pub fn main() void {
+    const s = a.Store{};
+    s.save(1);
+    const t: b.Store = .{};
+    t.save(1);
+    const u = Store{};
+    u.save(1);
+    const v = Store.init();
+    v.save(1);
+    a.open(1);
+    b.open(1);
+    std.open(1);
+    Alias.init();
+}
+--- a.zig
+pub const Store = struct {
+    pub fn init() Store { return .{}; }
+    pub fn save(self: *Store, n: u32) void { _ = self; _ = n; }
+};
+pub fn open(n: u32) void { _ = n; }
+--- b.zig
+pub const Store = struct {
+    pub fn init() Store { return .{}; }
+    pub fn save(self: *Store, n: u32) void { _ = self; _ = n; }
+};
+pub fn open(n: u32) void { _ = n; }
++++
+main.zig:15 open -> a.zig:5 open
+main.zig:16 open -> b.zig:5 open
+=== zig-shadow payload captures
+--- main.zig
+const Store = struct {
+    pub fn save(self: *Store) void { _ = self; }
+};
+fn helper() void {}
+const X = struct {
+    s: Store,
+    fn go(self: *X, list: []Other) void {
+        for (list) |s| s.save();
+        self.s.save();
+        if (maybe()) |self2| self2.save();
+        for (list) |helper| helper();
+        while (next()) |s| { s.save(); }
+        const r = foo() catch |helper| helper();
+    }
+};
+fn gen(comptime T: type) type {
+    return struct {
+        fn push(self: *@This()) void { self.grow(); grow(); }
+        fn grow(self: *@This()) void { _ = self; }
+    };
+}
+const T2 = struct { fn grow() void {} };
++++
+main.zig:18 grow -> main.zig:19 grow
+main.zig:9 save -> main.zig:2 Store.save
+=== zig-nested struct in struct with same names
+--- a.zig
+const A = struct {
+    const Inner = struct { fn run(self: *Inner) void { _ = self; } };
+    fn go(i: *Inner) void { i.run(); }
+};
+const B = struct {
+    const Inner = struct { fn run(self: *Inner) void { _ = self; } };
+    fn go(i: *Inner) void { i.run(); }
+};
+fn out(i: *Inner) void { i.run(); }
++++
+a.zig:3 run -> a.zig:2 Inner.run
+a.zig:7 run -> a.zig:6 Inner.run
+=== zig-selfcall fields and a function in struct called free
+--- a.zig
+fn run() void {}
+const A = struct {
+    fn run() void {}
+    fn go() void { run(); A.run(); @This().run(); }
+};
++++
+a.zig:4 run -> a.zig:1 run
+a.zig:4 run -> a.zig:3 A.run
+=== zig-samefile two imports of the same tail
+--- x/main.zig
+const u = @import("util.zig");
+pub fn main() void { u.go(); }
+--- y/util.zig
+pub fn go() void {}
++++
+=== zig-pkg a package name that equals a file
+--- src/main.zig
+const clap = @import("clap");
+pub fn main() void { clap.go(); }
+--- src/clap
+x
+--- src/clap.zig
+pub fn go() void {}
++++
+=== zig2-inner import in a struct
+--- main.zig
+const std = @import("std");
+pub const Api = struct {
+    const store = @import("store.zig");
+    n: u32,
+    pub fn run(self: *Api) void {
+        self.more();
+        helper();
+    }
+    fn more(self: *Api) void { _ = self; }
+};
+fn helper() void {}
+pub fn main() void { var a = Api{ .n = 1 }; a.run(); }
+--- store.zig
+pub fn open() void {}
++++
+main.zig:12 run -> main.zig:5 Api.run
+main.zig:6 more -> main.zig:9 Api.more
+main.zig:7 helper -> main.zig:11 helper
+=== zig2-fnlocal import in a function; block
+--- main.zig
+pub fn main() void {
+    const u = @import("u.zig");
+    u.go();
+    const x = blk: { const v = @import("v.zig"); break :blk v.make(); };
+    x.go();
+}
+--- u.zig
+pub fn go() void {}
+--- v.zig
+pub fn go() void {}
+pub fn make() void {}
++++
+=== zig2-owner fields by name across files
+--- a/main.zig
+const Server = struct {
+    s: Store,
+    fn go(self: *Server) void { self.s.save(); }
+};
+const Store = struct { fn save(self: *Store) void { _ = self; } };
+const Other = struct { fn save(self: *Other) void { _ = self; } };
+fn gen(self: anytype) void { self.s.save(); }
+fn shadow(Store2: type) void { Store2.save(); }
+const E = enum { a, b, fn save(self: E) void { _ = self; } };
+fn useE(e: E) void { e.save(); }
+fn opt(o: ?*Store) void { if (o) |s| s.save(); o.?.save(); }
+fn err(o: !Store, p: []Store, q: [2]Store) void { p.save(); q.save(); }
++++
+a/main.zig:10 save -> a/main.zig:9 E.save
+a/main.zig:11 save -> a/main.zig:5 Store.save
+a/main.zig:3 save -> a/main.zig:5 Store.save
+=== zig2-outer function of the file called in a struct of the same name
+--- a.zig
+fn deinit_it() void {}
+const A = struct {
+    fn deinit_it(self: *A) void { _ = self; }
+    fn go(self: *A) void { deinit_it(); self.deinit_it(); }
+};
++++
+a.zig:4 deinit_it -> a.zig:1 deinit_it
+a.zig:4 deinit_it -> a.zig:3 A.deinit_it

@@ -42,6 +42,16 @@ code = [
   "tree-sitter-typescript>=0.23.2,<0.24",
   "tree-sitter-go>=0.25,<0.26",
   "tree-sitter-java>=0.23.5,<0.24",
+  "tree-sitter-c>=0.24,<0.25",
+  "tree-sitter-cpp>=0.23.4,<0.24",
+  "tree-sitter-c-sharp>=0.23,<0.25",
+  "tree-sitter-kotlin>=1.1,<2",
+  "tree-sitter-scala>=0.26,<0.27",
+  "tree-sitter-swift>=0.7,<0.8",
+  "tree-sitter-ruby>=0.23,<0.24",
+  "tree-sitter-php>=0.24,<0.26",
+  "tree-sitter-bash>=0.25,<0.26",
+  "tree-sitter-zig>=1.1,<2",
 ]
 
 [project.scripts]
