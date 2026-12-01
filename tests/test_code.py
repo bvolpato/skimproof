@@ -148,8 +148,8 @@ def test_gitattributes_decide(tmp_path):
 
 def test_documents_that_explain_are_read_and_the_others_are_listed(project):
     take, left = repo.documents(repo.inventory(project))
-    assert [f.path for f in take] == ["README.md", "docs/design.md"]
-    assert {f.path for f, _ in left} == {"CONTRIBUTING.md", "docs/benchmarks/2026-01-01.md"}
+    assert [f.path for f in take] == ["README.md", "docs/design.md", "CONTRIBUTING.md"]
+    assert {f.path for f, _ in left} == {"docs/benchmarks/2026-01-01.md"}
 
 
 def test_only_committed_text_is_read_and_links_go_to_the_commit(project):
@@ -749,3 +749,110 @@ def test_a_package_with_the_names_of_another_is_not_compiled_from_it(tmp_path):
     write(tmp_path, {**{f"packages/server/src/{n}.js": "go();\n" for n in names}, **{f"packages/client/src/{n}.ts": "go();\n" for n in names}, "AppTests/A.swift": "class A {}\n", "latest.cpp": "int x;\n", "RunTest.java": "class RunTest {}\n"})
     kinds = {f.path: f.kind for f in repo.inventory(tmp_path).files}
     assert kinds["packages/server/src/index.js"] == kinds["latest.cpp"] == "source" and kinds["AppTests/A.swift"] == kinds["RunTest.java"] == "test"
+
+
+def test_the_rules_for_a_change_and_the_notes_of_central_folders_are_read(tmp_path):
+    long = "It says how one part of the program works. " * 20
+    files = {"app/core/a.py": "def go():\n    pass\n", "README.md": "# P\n\n" + long, "AGENTS.md": long + "land", "CONTRIBUTING.md": long + "test", "app/core/AGENTS.md": long + "core", "lib/other/AGENTS.md": long + "other", "docs/user-guide.md": long + "guide"}
+    files |= {f"docs/f{i}-design.md": long + str(i) for i in range(6)}
+    write(tmp_path, files)
+    take, _ = repo.documents(repo.inventory(tmp_path), ["app/core/a.py"])
+    order = [f.path for f in take]
+    assert order[:4] == ["README.md", "AGENTS.md", "CONTRIBUTING.md", "app/core/AGENTS.md"] and order.index("docs/user-guide.md") < order.index("docs/f0-design.md")
+
+
+def test_a_long_document_gives_the_start_of_each_section():
+    text = "# A\n\nFirst of a. " + "word " * 40 + "\n\nSecond of a. " + "word " * 400 + "\n\n## B\n\nFirst of b.\n\n```sh\nmake\n\nmake test\n```\n\nLast of b. " + "word " * 400
+    got = repo.extract(text, 120)
+    assert "First of a." in got and "First of b." in got and "Second of a." not in got and "Last of b." not in got and got.count("```") % 2 == 0
+    r = next(f for f in [repo.File("docs/x.md", "doc", data=text.encode())])
+    assert len(repo.extract(r.text, 10_000).split()) == len(text.split())
+
+
+@pytest.mark.parametrize("name, text, said", [
+    ("a.py", '# Copyright Acme\n"""Moves water from a to b. It is slow."""\nx = 1\n', "Moves water from a to b."),
+    ("b.rs", "//! Keeps the log of each run.\n//! More.\nfn a() {}\n", "Keeps the log of each run."),
+    ("c.go", "// Copyright 2020 Acme. All rights reserved.\n\n// Package c keeps the valves in order.\npackage c\n", "Package c keeps the valves in order."),
+    ("d.ts", "/* eslint-disable */\n/**\n * Draws the page of a run.\n */\nexport const a = 1;\n", "Draws the page of a run."),
+    ("e.java", "/* Licensed to Acme under the Apache License. */\npackage e;\n\n/** Parses the {@code PUMP} clause. */\npublic class E {}\n", "Parses the PUMP clause."),
+    ("f.sh", "#!/bin/sh\n# Starts the pump one time.\n", "Starts the pump one time."),
+    ("g.py", "x = 1\n", ""),
+])
+def test_what_a_file_says_about_itself(tmp_path, name, text, said):
+    from skimproof.about import about
+
+    write(tmp_path, {name: text})
+    assert about(next(f for f in repo.inventory(tmp_path).files if f.path == name)) == said
+
+
+DOUBT = BRIEF.replace("## The parts", "## Keep in mind\n- PLACE\n\n## The parts", 1)
+
+
+@pytest.mark.parametrize("line, code", [
+    ("The pump never stops. [src/pump/motor.py:5-7]", "sweeping"),
+    ("It raises an error because the motor is hot. [src/pump/motor.py:5-7]", "reason"),
+    ("The pump moves water. [1]", "only-document"),
+    ("It runs the pump. [src/pump/cli.py:12]", "only-comment"),
+])
+def test_a_doubtful_statement_is_sent_back_to_the_code(bundle, line, code):
+    r = put(bundle, DOUBT.replace("PLACE", line))
+    assert any(i.code == code for i in r.issues)
+
+
+def test_the_value_of_a_constant_goes_with_the_proof(bundle):
+    r = put(bundle, DOUBT.replace("PLACE", "More than 40 liters raises an error. [src/pump/motor.py:5-6]"))
+    b = next(b for b in r.brief if "More than 40" in b.get("text", "")) if hasattr(r, "brief") else None
+    code = codemap.open_code(bundle.path)
+    got = codecheck.values(code, [codecheck.anchor(code, "src/pump/motor.py:5-6")])
+    assert [(a["code"], a["a"], a["value"]) for a in got] == [("src/pump/motor.py", 1, "LIMIT")] and b is None
+
+
+def test_where_a_name_gets_the_function_that_runs(tmp_path):
+    write(tmp_path / "p", {"pyproject.toml": '[project]\nname = "p"\n', "p/__init__.py": "", **{f"p/x{i}.py": "x = 1\n" for i in range(3)}, "p/a.py": "from p.b import FileReader\n\n\nclass App:\n    def __init__(self):\n        self.reader = FileReader()\n\n    def go(self):\n        return self.reader()\n", "p/b.py": "class FileReader:\n    def __call__(self):\n        return 1\n"})
+    b = skimproof.capture(tmp_path / "p", tmp_path / "b", ocr="none")
+    code = codemap.open_code(b.path)
+    got = codecheck.wiring(code, {"call": "p/a.py:9", "to": "p/b.py:2-3", "t": "FileReader.__call__"})
+    assert [(a["code"], a["a"], a["value"]) for a in got] == [("p/a.py", 6, "reader")]
+
+
+def test_the_steps_of_a_flow_are_in_the_reading_copy(bundle):
+    from skimproof import codefocus
+
+    code = codemap.open_code(bundle.path)
+    o = {"parts": OUTLINE["parts"], "flows": [{"name": "x", "start": "src/pump/cli.py:13", "steps": ["src/pump/store.py:8"]}]}
+    names = [y["name"] for y, _ in codefocus._choose(bundle.path, code, o, 5_000)]
+    assert {"main", "join"} <= set(names)
+
+
+def test_a_change_recipe_names_each_place_of_its_example(tmp_path):
+    files = {"pyproject.toml": '[project]\nname = "p"\n', "p/__init__.py": "", "p/kinds.py": "KINDS = ['page_sections', 'other_kind']\n", "p/page.py": "def page_sections():\n    return 1\n", "web/kinds.ts": "export const kinds = ['pageSections'];\n", "tests/test_kinds.py": "from p.kinds import KINDS\n\n\ndef test_kinds():\n    assert 'page_sections' in KINDS\n", "p/a.py": "x = 1\n", "p/b.py": "y = 1\n"}
+    write(tmp_path / "p", files)
+    code = codemap.open_code(skimproof.capture(tmp_path / "p", tmp_path / "b", ocr="none").path)
+    assert [p for p, _, _ in codecheck.places(code, "page_sections")] == ["p/kinds.py", "p/page.py", "web/kinds.ts", "tests/test_kinds.py"]
+    b = {"heads": ["To", "Like", "Start at", "Then"], "cells": ["Add a kind", "`page_sections`", "`kinds.py`", ""], "section": "To change it", "code": [{"code": "p/page.py", "a": 1, "b": 2}]}
+    (_, kind, _, said), = codecheck.recipe(code, b, "line 1")
+    assert kind == "also-in" and "web/kinds.ts:1" in said and "tests/test_kinds.py:5" in said and "p/page.py" not in said and "p/kinds.py" not in said
+    b["cells"][1] = "`no_such_kind`"
+    assert codecheck.recipe(code, b, "line 1")[0][1] == "like"
+
+
+def test_the_tree_of_calls_of_a_function(tmp_path):
+    write(tmp_path, {"pyproject.toml": '[project]\nname = "p"\n', "p/__init__.py": "", "p/a.py": "from p.b import load, save\n\n\ndef run():\n    load()\n    save()\n", "p/b.py": "def load():\n    read()\n    save()\n\n\ndef save():\n    pass\n\n\ndef read():\n    pass\n"})
+    x = syntax.index(repo.inventory(tmp_path))
+    assert "## run p/a.py:4-6\n  5 load p/b.py:1\n    2 read p/b.py:10\n" in codemap.trees(x)
+
+
+def test_a_reader_that_opens_the_code(bundle):
+    r = put(bundle)
+    task = (bundle.path / "check.task.md").read_text()
+    key = re.search(r"line \d+: (\w{12})  .*starts the motor", task)[1]
+    other = re.search(r"line \d+: (\w{12})  .*above 40 liters", task)[1]
+    (bundle.path / "check.json").write_text(json.dumps([{"key": key, "verdict": "wrong", "why": "it opens no valve, src/pump/cli.py:14"}, {"key": other, "verdict": "right", "why": ""}]))
+    r = skimproof.build(bundle)
+    assert r.page and [(i.code, i.text) for i in r.errors] == [("refuted", "wrong: it opens no valve, src/pump/cli.py:14")]
+    html = r.page.read_text()
+    assert "looked for what is false in 2 statements and found 1: 1 of them is open." in html and "A reader that opened the code: wrong." in html
+    r = put(bundle, BRIEF.replace("opens the valve, starts the motor", "starts the motor"))
+    assert not r.errors and "in 2 statements and found 1: it is changed since." in r.page.read_text()
+    (bundle.path / "check.json").write_text('[{"key": "x", "verdict": "bad"}]')
+    assert [i.code for i in skimproof.build(bundle).errors] == ["json"]

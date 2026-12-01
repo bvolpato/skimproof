@@ -21,7 +21,7 @@ summary:hover .n,details[open]>summary .n,tr.s:hover .n,tr.s.open .n{background:
 .tag{display:inline-block;font-size:.69rem;font-weight:620;line-height:1;color:var(--soft);border:1px solid var(--soft);border-radius:4px;padding:.2em .42em;vertical-align:.14em;margin-right:.2em;white-space:nowrap}
 .run{margin:.8rem 0;padding-left:.95rem;border-left:2px solid var(--off)}.run .rl{margin:0 0 .1rem;line-height:1.2}
 ul.b{margin:.5rem 0;padding-left:1.15rem}ul.b li::marker{color:var(--soft)}ul.b details.s{margin:.2rem 0}ul.b details.s>summary{margin-left:-.45rem;padding-left:.45rem}
-.src{font-size:.84rem;line-height:1.5;color:var(--soft);margin:.35rem 0 .9rem;padding:.1rem 0 .1rem .85rem;border-left:2px solid var(--keep)}.src,.readout,h2,h3,summary{overflow-wrap:anywhere}td{overflow-wrap:break-word}td code{overflow-wrap:normal}.src p{margin:.4rem 0}.src q{color:var(--ink)}.src pre.qc{max-height:13rem;overflow:auto;margin:.4rem 0 .2rem;font-size:.78rem}
+.src{font-size:.84rem;line-height:1.5;color:var(--soft);margin:.35rem 0 .9rem;padding:.1rem 0 .1rem .85rem;border-left:2px solid var(--keep)}.src,.readout,h2,h3,summary{overflow-wrap:anywhere}td{overflow-wrap:break-word}td code{white-space:normal;overflow-wrap:break-word}td:not(.nc){min-width:5.4rem}.src p{margin:.4rem 0}.src q{color:var(--ink)}.src pre.qc{max-height:13rem;overflow:auto;margin:.4rem 0 .2rem;font-size:.78rem}
 .gos{margin:-.1rem 0 .5rem;font-size:.82rem;display:flex;flex-wrap:wrap;gap:.1rem .9rem}
 
 /* tables, code, figures */

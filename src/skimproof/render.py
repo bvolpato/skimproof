@@ -95,7 +95,8 @@ def _rich(text: str) -> str:
     """Escape, then allow bold and code. Nothing else from a brief becomes markup."""
     out = e(text)
     # A short name with a hyphen stays on one line. "--release" must not become "--" and "release".
-    out = re.sub(r"`([^`]+)`", lambda m: f'<code{" class=k" if len(m[1]) <= 26 and re.search(r"[-/ ]", m[1]) else ""}>{m[1]}</code>', out)
+    # A long name can break after a dot, a slash, or an underscore, and not in a word.
+    out = re.sub(r"`([^`]+)`", lambda m: f'<code{" class=k" if len(m[1]) <= 26 and re.search(r"[-/ ]", m[1]) else ""}>{m[1] if len(m[1]) <= 14 else re.sub(r"((?<=[^&])(?:[/_.]|::)(?=[A-Za-z*]))|(?<=[a-z])(?=[A-Z][a-z])", lambda k: k[0] + "<wbr>", m[1])}</code>', out)
     return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", out)
 
 
@@ -174,12 +175,12 @@ def _quotes(S: _Source, cs: list[dict], verdict: dict | None) -> str:
             rows.append(f'<p><q>{e(a.get("quote", ""))}</q> <a href="#{e(a.get("fig", ""))}">{e(name)}figure, {layer}</a></p>')
     rows += [f"<p>{e(u['derived']['expr'])} = {e(str(u['derived']['value']))}</p>" for u in cs if u.get("type") == "derived"]
     if verdict:
-        rows.append(f'<p class="v">An independent reader: {VERDICT.get(verdict["verdict"], verdict["verdict"].lower())}.</p>')
+        rows.append(f'<p class="v">A reader that opened the code: {e(verdict["code"])}. {e(verdict.get("why", ""))}</p>' if verdict.get("code") else f'<p class="v">An independent reader: {VERDICT.get(verdict["verdict"], verdict["verdict"].lower())}.</p>')
     return f'<div class="src">{"".join(rows)}</div>'
 
 
 def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
-    from .verify import _items
+    from .verify import _items, looked
 
     src = load(d)
     brief, L = load_brief(d, src)
@@ -188,8 +189,10 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     units = {u["id"]: u for u in L["units"]}
     lfig = {f["id"]: f for f in L.get("figures", [])}
     items = _items(brief, L, src)
-    v = load_verdicts(d)
-    verdicts = {x["line"]: v[x["key"]] for x in items if x["key"] in v}
+    given = load_verdicts(d)
+    verdicts = {x["line"]: given[x["key"]] for x in items if x["key"] in given}
+    seen = {x["line"]: looks[x["key"]] for looks in [looked(d)] for x in items if x["key"] in looks}
+    verdicts |= {n: {"verdict": "UNSUPPORTED", "why": x.get("why", ""), "code": x["verdict"]} for n, x in seen.items() if x["verdict"] != "right"}
 
     if S.code:
         for b in brief:
@@ -417,9 +420,13 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
 
     n, w = brief_words(brief), src["meta"]["words"]
     title = L.get("title") or src["meta"].get("title") or "Brief"
-    judged = [verdicts[x["line"]]["verdict"] for x in items if x["line"] in verdicts]
+    judged = [given[x["key"]]["verdict"] for x in items if x["key"] in given]
     good = sum(v in ("SUPPORTED", "NEIGHBOR") for v in judged)
     trust = f"An independent reader confirmed {good:,} of {len(items):,} statements." if judged else "The quotes are exact. No second reader judged the statements."
+    if all_ := looked(d) if S.code else {}:
+        found, open_ = sum(x["verdict"] != "right" for x in all_.values()), sum(x["verdict"] != "right" for x in seen.values())
+        rest = f"{open_} of them {'is' if open_ == 1 else 'are'} open" if open_ else f"{'it is' if found == 1 else 'all are'} changed since"
+        trust = f"A reader that opened the code looked for what is false in {len(all_):,} statements and found {f'{found}: {rest}' if found else 'nothing'}." + (f" {trust}" if judged else "")
     days = sorted(x["updated"] for x in docs.values() if x.get("updated")) or ([src["meta"]["updated"]] if src["meta"].get("updated") else [])
     fresh = f"Captured {_day(src['meta']['captured'])}." if src["meta"].get("captured") else ""
     if days:

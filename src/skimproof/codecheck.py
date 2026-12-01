@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .codemap import Code
 from .codeplan import check_outline, outline, part_of
@@ -25,6 +25,48 @@ def anchor(code: Code, cite: str) -> dict | None:
     if not 1 <= a <= b <= n:
         return None
     return {"code": path, "a": a, "b": b, "quote": code.text(path, a, b)}
+
+
+def values(code: Code, anchors: list[dict]) -> list[dict]:
+    """The lines that give the values of the constants in these lines: OUTBOX = "outbox.json". They go with the proof, so that its reader sees the value."""
+    out: list[dict] = []
+    have = {(a["code"], n) for a in anchors if a.get("code") for n in range(a["a"], a["b"] + 1)}
+    for a in anchors:
+        for name in dict.fromkeys(re.findall(r"(?<![\w.])_?[A-Z][A-Z0-9_]{3,}\b", a["quote"])) if a.get("code") else ():
+            found = [y for y in code.by_name.get(name, []) if y["kind"] == "const" and not y["test"]]
+            found = [y for y in found if y["path"] == a["code"]] or found
+            if len(found) == 1 and (found[0]["path"], found[0]["start"]) not in have and len(out) < 3:
+                y = found[0]
+                line = code.text(y["path"], y["start"], y["start"])
+                if len(line) < 180 and re.search(r"[=:]\s*\S", line):
+                    out.append({"code": y["path"], "a": y["start"], "b": y["start"], "quote": line, "value": name})
+                    have.add((y["path"], y["start"]))
+    return out
+
+
+def wiring(code: Code, s: dict) -> list[dict]:
+    """For a step that no call shows: the lines where the name that is called gets the function or the type that runs, such as self.reader = FileReader(path)."""
+    call, to = anchor(code, s.get("call") or ""), anchor(code, s.get("to") or "")
+    if not call or not to:
+        return []
+    used = set(re.findall(r"([A-Za-z_]\w{3,})\s*(?:\(|\?\.\()", call["quote"])) | set(re.findall(r"\.([A-Za-z_]\w{3,})", call["quote"]))
+    goals = {_last(s["t"]), *(i for i in _ids(s["t"]) if len(i) > 3)}
+    out: list[dict] = []
+    memo = code.__dict__.setdefault("_texts", {})
+    for p in sorted(code.files, key=lambda p: (p not in (call["code"], to["code"]), p)):
+        if code.files[p]["k"] != "source" or not used or len(out) >= 2:
+            continue
+        if p not in memo:
+            memo[p] = (code.d / "code" / p).read_text(encoding="utf-8", errors="replace") if p in code.paths else ""
+        if not any(g in memo[p] for g in goals) or not any(u in memo[p] for u in used):
+            continue
+        for n, line in enumerate(code.lines(p), 1):
+            if len(line) < 200 and any(g in line for g in goals):
+                m = re.search(r"([A-Za-z_]\w{3,})\s*(?::=|=(?![=>])|:(?!:))\s*(.*)$", line)
+                if m and m[1] in used and any(re.search(rf"\b{re.escape(g)}\b", m[2]) for g in goals) and not (p == call["code"] and call["a"] <= n <= call["b"]):
+                    out.append({"code": p, "a": n, "b": n, "quote": line, "value": m[1]})
+                    break
+    return out
 
 
 def why_lost(code: Code, cite: str) -> str:
@@ -190,6 +232,107 @@ def thin(code: Code, a: dict) -> dict | None:
     return y if a["b"] <= n else None
 
 
+_WORD = re.compile(r"^\s*(?://|#(?!include|define|if|endif|\[)|\*|/\*|--\s|<!--)")
+
+
+def comments(code: Code, path: str) -> set[int]:
+    """The lines of a file that are a comment or a docstring. They say what somebody meant, and not what runs."""
+    memo = code.__dict__.setdefault("_comments", {})
+    if path in memo:
+        return memo[path]
+    out: set[int] = set()
+    inside = ""
+    for n, line in enumerate(code.lines(path), 1):
+        s = line.strip()
+        if inside:
+            out.add(n)
+            if inside in s:
+                inside = ""
+        elif _WORD.match(line):
+            out.add(n)
+            if s.startswith("/*") and "*/" not in s:
+                inside = "*/"
+        elif path.endswith((".py", ".pyi")) and (m := re.match(r"[rRuU]?(\"\"\"|\'\'\')", s)):
+            out.add(n)
+            if m[1] not in s[m.end() :]:
+                inside = m[1]
+    memo[path] = out
+    return out
+
+
+_REASON = re.compile(r"\b(?:because|so that|in order to|to avoid|to prevent)\b")
+_SWEEP = re.compile(r"\b(?:only|never|always|nothing|nobody|no other|not any other|cannot)\b", re.IGNORECASE)
+
+
+def doubts(code: Code, b: dict, w: str) -> list[tuple[str, str, str, str]]:
+    """Statements that were often wrong when a reader opened the code: what only a comment or a document says, a reason that nothing gives, and a claim about all of the code."""
+    out = []
+    cites, text = [a for a in b.get("code", []) if not a.get("value")], b["text"]
+    rules = bool(re.match(r"rules|run and test|words|to change", b["section"], re.IGNORECASE)) or "Conflict" in text
+    said = [(a["code"], n) for a in cites for n in range(a["a"], a["b"] + 1) if code.lines(a["code"])[n - 1].strip()]
+    told = all(n in comments(code, p) for p, n in said)
+    if cites and told and not rules:
+        out.append(("warning", "only-comment", w, "its proof is only a comment or a docstring"))
+    elif not cites and not rules and re.match(r"what happens|state|keep in mind", b["section"], re.IGNORECASE):
+        out.append(("warning", "only-document", w, "its proof is only a document"))
+    why = any(n in comments(code, p) for p, n in said) or any(re.search(r"because|so that|in order|avoid|prevent|since|therefore|to ", x) for x in b.get("docs", []))
+    if (m := _REASON.search(text)) and not why:
+        out.append(("warning", "reason", w, f"{m[0]!r}: no comment or document in its proof gives the reason"))
+    if not rules and (m := _SWEEP.search(re.sub(r"`[^`]*`", "", text))) and not re.search(rf"\b{m[0]}\b", " ".join([*(a["quote"] for a in cites), *b.get("docs", [])]), re.IGNORECASE):
+        out.append(("warning", "sweeping", w, m[0]))
+    return out
+
+
+COMMON = 70  # files. A name that is in more of them says nothing.
+
+
+def forms(name: str) -> re.Pattern:
+    """A name as code, configuration, and documents write it: page_sections, pageSections, PageSections, page-sections."""
+    words = [w for w in re.split(r"[_\-\s]+|(?<=[a-z0-9])(?=[A-Z])", name) if w]
+    if len(words) < 2 or not re.fullmatch(r"[\w-]+", name):
+        return re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])")
+    return re.compile("(?<![A-Za-z])" + "[_-]?".join(f"[{w[0].lower()}{w[0].upper()}]{re.escape(w[1:])}" if w[0].isalpha() else re.escape(w) for w in words) + "(?![a-z])")
+
+
+def places(code: Code, name: str) -> list[tuple[str, int, int]]:
+    """Each file with a name, the number of lines that have it, and the first one. Code first, then settings, tests, and documents."""
+    memo = code.__dict__.setdefault("_texts", {})
+    pat, stem = forms(name), re.split(r"[_\-\s]+|(?<=[a-z0-9])(?=[A-Z])", name)[0].lower()
+    order = {"source": 0, "example": 1, "config": 1, "test": 2}
+    out = []
+    for p in code.paths:
+        kind = code.files.get(p, {}).get("k", "doc")
+        if kind == "generated":
+            continue
+        if p not in memo:
+            memo[p] = (code.d / "code" / p).read_text(encoding="utf-8", errors="replace")
+        if stem in memo[p].lower() and (hits := list(pat.finditer(memo[p]))):
+            out.append((order.get(kind, 3), -len(hits), p, memo[p][: hits[0].start()].count("\n") + 1))
+    return [(p, -n, line) for _, n, p, line in sorted(out)]
+
+
+def recipe(code: Code, b: dict, w: str) -> list[tuple[str, str, str, str]]:
+    """A row of To change it names one that exists. The files that have its name, and that the row does not cite, are places to look at."""
+    heads = [h.strip().lower() for h in b.get("heads") or []]
+    if "like" not in heads or heads.index("like") >= len(b["cells"]):
+        return [("warning", "like", w, "a row of To change it has no column Like, with the name of one that exists")]
+    names = [m.strip("/ ") for m in re.findall(r"`([^`]+)`", b["cells"][heads.index("like")])] or [m.strip("/ ") for m in re.findall(r"[\w./-]{4,}", b["cells"][heads.index("like")])][:1]
+    cited = {a["code"] for a in b.get("code", [])}
+    shown = " ".join(b["cells"])
+    found: list[tuple[str, int, int]] = []
+    for name in names[:2]:
+        rows = places(code, name) if len(name) > 2 else []
+        if len(rows) > COMMON:
+            return [("warning", "like", w, f"`{name}` is in {len(rows)} files. Take one with a name of its own")]
+        found += rows
+    open_ = [(p, n, line) for p, n, line in dict.fromkeys(found) if p not in cited and p not in shown and PurePosixPath(p).name not in shown]
+    near = [x for x in open_ if code.files.get(x[0], {}).get("k") in ("source", "config", "example", "test")]
+    if not found and names:
+        return [("warning", "like", w, f"`{names[0]}` is nowhere in this repository")]
+    rest = len(open_) - len(near[:9])
+    return [("warning", "also-in", w, f"`{', '.join(names[:2])}` is also in " + ", ".join(f"{p}:{line}" for p, _, line in near[:9]) + (f", and {rest} more files" if rest > 0 else ""))] if near else []
+
+
 def check(d: Path, code: Code, brief: list[dict]) -> list[tuple[str, str, str, str]]:
     E: list[tuple[str, str, str, str]] = []
     for x in check_outline(d, code):
@@ -205,7 +348,7 @@ def check(d: Path, code: Code, brief: list[dict]) -> list[tuple[str, str, str, s
         w = f"line {b['line']}"
         if b["kind"] == "heading":
             continue
-        cites = b.get("code", [])
+        cites = [a for a in b.get("code", []) if not a.get("value")]
         if b.get("cells") and b["cells"][0]:
             rows.add(re.sub(r"[*`]", "", b["cells"][0]).strip())
         for a in cites:
@@ -229,8 +372,12 @@ def check(d: Path, code: Code, brief: list[dict]) -> list[tuple[str, str, str, s
                 elif name in parts and cite and (a := anchor(code, cite)) and home.get(a["code"], name) != name:
                     E.append(("warning", "part", w, f"{a['code']} is in the part {home[a['code']]!r}, not {name!r}"))
         if b["kind"] in ("sentence", "pointer") and (cites or b.get("docs")):
-            advice = bool(re.match(r"to change|run and test", b["section"], re.IGNORECASE))  # it points to a place, and does not say what the place does
+            advice = bool(re.match(r"to change|run and test|rules", b["section"], re.IGNORECASE))  # it points to a place, and does not say what the place does
             E += _names(code, b, w, advice)
+            E += doubts(code, b, w)
+            if b.get("cells") and re.match(r"to change", b["section"], re.IGNORECASE):
+                found = recipe(code, b, w)
+                E += [x for x in found if x not in E and not (x[1] == "like" and "no column" in x[3] and any(y[1] == "like" and "no column" in y[3] for y in E))]
             solid = [a for a in cites if not thin(code, a)]
             if b.get("step") and b["step"].get("to"):
                 call = anchor(code, b["step"]["call"])
@@ -285,7 +432,7 @@ def spread(brief: list[dict]) -> dict[str, list[tuple[int, int]]]:
     """The cited lines of each file, joined."""
     raw: dict[str, list[tuple[int, int]]] = {}
     for b in brief:
-        for a in b.get("code", []):
+        for a in (a for a in b.get("code", []) if not a.get("value")):
             raw.setdefault(a["code"], []).append((a["a"], a["b"]))
     out = {}
     for p, xs in raw.items():

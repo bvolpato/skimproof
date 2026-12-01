@@ -10,11 +10,13 @@ from functools import cached_property, lru_cache
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from .repo import MANIFEST, SUBMODULE, SUPPORT, Repo, documents, entries, safe, surfaces
+from .about import about, names
+from .about import folders as says
+from .repo import MANIFEST, SUBMODULE, SUPPORT, File, Repo, documents, entries, safe, surfaces
 from .syntax import PARSED, PROVED, Index
 
 CORE = 40  # files in the map with their functions
-COPY = 60_000_000  # bytes of source that a bundle holds
+COPY = 120_000_000  # bytes of source that a bundle holds
 
 
 def pagerank(nodes: list[str], edges: Counter, rounds: int = 50) -> dict[str, float]:
@@ -88,10 +90,10 @@ class Ranks:
         return out
 
 
-def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> dict:
+def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> list[File]:
     """Write the code that can be cited, its index, and the map. Vendored and generated files are only listed."""
     ranks = Ranks(r, x)
-    take, left = documents(r)
+    take, left = documents(r, ranks.order)
     total = copied = 0
     taken: set[str] = set()
     clash: list[str] = []
@@ -99,7 +101,7 @@ def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> dict:
     order = {p: i for i, p in enumerate(ranks.order)}
     read = {f.path for f in take}
     first = {"source": 2, "example": 3, "doc": 4, "config": 5, "test": 6}
-    for f in sorted(r.files, key=lambda f: (f.path not in read, 1 if f.kind == "config" and PurePosixPath(f.path).name in MANIFEST else first.get(f.kind, 9), order.get(f.path, 10**6))):
+    for f in sorted(r.files, key=lambda f: (f.path not in read, 1 if f.kind == "config" and (PurePosixPath(f.path).name in MANIFEST or re.match(r"\.github/workflows/|\.gitlab-ci|\.circleci/|azure-pipelines|Jenkinsfile", f.path)) else first.get(f.kind, 9), order.get(f.path, 10**6))):
         keep = f.kind in ("source", "test", "example", "doc") or (f.kind == "config" and f.size < 120_000)
         if not keep or not f.data or total + len(f.data) > COPY or not safe(f.path):
             continue
@@ -128,11 +130,49 @@ def save(d: Path, r: Repo, x: Index, snippets: bool = True) -> dict:
         "core": ranks.order[:CORE], "not_copied": sum(bool(f.data) for f in r.of("source")) - copied - sum(f.path in clash for f in r.of("source")), "clash": clash,
         "other": Counter(PurePosixPath(f.path).suffix.lower() or PurePosixPath(f.path).name for f in r.files if f.kind == "other").most_common(14), "not_parsed": sorted({f.lang for f in r.of("source") if f.lang not in PARSED}), "failed": x.failed,
     }
+    said = {f.path: about(f) for f in r.of("source")}
+    per: dict[str, list] = defaultdict(list)
+    for y in x.defs:
+        per[y.path].append(y)
+    place = {p: i for i, p in enumerate(ranks.order)}
+    (d / "files.txt").write_text("".join(f"{cite(f.path)} ({f.lines - x.test_lines[f.path]:,} lines{', rank ' + str(place[f.path] + 1) if place.get(f.path, 999) < 200 else ''}): {said[f.path] or names(per[f.path]) or 'no functions'}\n" for f in sorted(r.of("source"), key=lambda f: f.path)), encoding="utf-8")
+    (d / "trees.txt").write_text(trees(x), encoding="utf-8")
     (d / "code.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    (d / "map.md").write_text(text(r, x, ranks, data, take), encoding="utf-8")
+    (d / "map.md").write_text(text(r, x, ranks, data, take, said), encoding="utf-8")
     (d / "symbols.txt").write_text("".join(f"{cite(y.path)}:{y.start}-{y.end} {y.kind} {y.label}{'  # ' + y.doc if y.doc else ''}\n" for y in x.defs if not y.test), encoding="utf-8")
     (d / "calls.txt").write_text("".join(f"{cite(c.path)}:{c.line} {x.defs[c.caller].label if c.caller >= 0 else '(file)'} -> {x.defs[c.to].label} {cite(x.defs[c.to].path)}:{x.defs[c.to].start} {c.how}\n" for c in x.calls if c.how), encoding="utf-8")
-    return data
+    return take
+
+
+def trees(x: Index, most: int = 12_000) -> str:
+    """For each function that leads many others: what it calls, and what those call, so that a flow can be followed without opening the code."""
+    out: dict[int, dict[int, tuple[int, str]]] = defaultdict(dict)
+    into: Counter = Counter()
+    for c in x.calls:
+        if c.how and c.caller >= 0 and c.to != c.caller and not x.defs[c.caller].test:
+            out[c.caller].setdefault(c.to, (c.line, c.how))
+            into[c.to] += 1
+
+    def weight(i: int) -> float:
+        y = x.defs[i]
+        return len(out.get(i, ())) + 2 * sum(x.defs[t].path != y.path for t in out.get(i, ()))
+
+    def row(i: int, deep: int, seen: set[int], rows: list[str]) -> None:
+        kids = [(t, n, how) for t, (n, how) in out.get(i, {}).items() if t not in seen and not (into[t] > 30 and weight(t) < 4)]
+        kids = sorted(sorted(kids, key=lambda k: -weight(k[0]) - (3 if x.defs[k[0]].path != x.defs[i].path else 0))[: 14 if deep == 1 else 4], key=lambda k: k[1])
+        for t, n, how in kids:
+            y = x.defs[t]
+            seen.add(t)
+            rows.append(f"{'  ' * deep}{n} {'~' if how != PROVED else ''}{y.label} {cite(y.path)}:{y.start}")
+            if deep < 2 and len(rows) < 26:
+                row(t, deep + 1, seen, rows)
+
+    parts = []
+    for i in sorted((i for i in out if not x.defs[i].test and len(out[i]) > 1), key=lambda i: -weight(i))[:most]:
+        y, rows = x.defs[i], []
+        row(i, 1, {i}, rows)
+        parts.append((y.path, y.start, f"## {y.label} {cite(y.path)}:{y.start}-{y.end}" + (f"  # {y.doc}" if y.doc else "") + "\n" + "\n".join(rows)))
+    return "A number is the line of the call. ~ only fits by name.\n\n" + "\n\n".join(t for _, _, t in sorted(parts)) + "\n"
 
 
 def _folders(size: dict[str, int], rows: int = 30) -> dict[str, tuple[int, int]]:
@@ -163,7 +203,7 @@ def _folders(size: dict[str, int], rows: int = 30) -> dict[str, tuple[int, int]]
     return {k: (len(v), sum(size[p] for p in v)) for k, v in out.items()}
 
 
-def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
+def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list, said: dict[str, str]) -> str:
     """About 10,000 tokens. The order is what a reader needs first."""
     size = {f.path: f.lines for f in r.files}
     by_kind: dict[str, list[int]] = {}
@@ -192,7 +232,8 @@ def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
     out += [f"- {more} more scripts and entry points"] * (more > 0) + [""]
 
     folders = _folders({f.path: f.lines - x.test_lines[f.path] for f in r.of("source")})
-    out += ["## Folders of source", "", "| Folder | Files | Lines without tests |", "| --- | --- | --- |", *(f"| {k} | {n:,} | {m:,} |" for k, (n, m) in sorted(folders.items(), key=lambda kv: -kv[1][1])[:30]), ""]
+    speaks = says(r, said)
+    out += ["## Folders of source", "", "files.txt says the same for each file.", "", "| Folder | Files | Lines without tests | It says |", "| --- | --- | --- | --- |", *(f"| {k} | {n:,} | {m:,} | {speaks.get(k, '').replace('|', '/')} |" for k, (n, m) in sorted(folders.items(), key=lambda kv: -kv[1][1])[:30]), ""]
 
     out += ["## Core files", "", "Conductors call many parts. Foundations are called by many parts. Hot spots change often. \"in\" counts proved calls to a function, \"out\" counts proved calls from it.", ""]
     near: dict[str, Counter] = defaultdict(Counter)
@@ -208,6 +249,8 @@ def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
         n = 7 if i < 14 else 4 if i < 26 else 2
         roles = ranks.roles(p)
         out.append(f"### {cite(p)} ({size[p] - x.test_lines[p]:,} lines{', ' + format(x.test_lines[p], ',') + ' more of tests' if x.test_lines[p] else ''}){' ' + ', '.join(roles) if roles else ''}")
+        if said.get(p):
+            out.append(said[p])
         if back[p]:
             out.append("called from: " + ", ".join(f"{q} {k}" for q, k in back[p].most_common(5)))
         if near[p]:
@@ -246,7 +289,7 @@ def text(r: Repo, x: Index, ranks: Ranks, data: dict, take: list) -> str:
         out.append("")
     conf = [f.path for f in r.of("config") if PurePosixPath(f.path).name in ("Cargo.toml", "package.json", "pyproject.toml", "go.mod", "Makefile", "justfile", "Dockerfile", "docker-compose.yml", "compose.yaml") or f.path.startswith(".github/workflows/") or PurePosixPath(f.path).name.startswith(("Dockerfile", ".gitlab-ci"))]
     out += ["## Build, run, and release files", "", ", ".join(sorted(conf, key=lambda p: (p.count("/"), p))[:40]) or "none", ""]
-    out += ["## Documents", "", "Read these in read.md: " + (", ".join(f"{f.path} ({len(f.data.split()):,} words)" for f in take) or "none"), ""]
+    out += ["## Documents", "", "Read these in read.md: " + (", ".join(f"{f.path} ({len(f.data.split()):,} words" + (f" of {f.cut:,}, the start of each section" if f.cut else "") + ")" for f in take) or "none"), ""]
     if data["docs_left"]:
         why: dict[str, list[str]] = {}
         for p, n, w in data["docs_left"]:

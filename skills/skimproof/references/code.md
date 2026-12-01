@@ -1,6 +1,6 @@
 # A repository or a folder of code
 
-The commands are the same. `capture` takes a folder with code, or the link of a repository (`https://github.com/owner/name`, also with `/tree/branch/folder`). It makes one page that a new contributor can read in 10 to 15 minutes: the parts and a picture of who calls whom, flows with a proof for each arrow, state, where to change things, and limits. No code of the repository runs.
+The commands are the same. `capture` takes a folder with code, or the link of a repository (`https://github.com/owner/name`, also with `/tree/branch/folder`). It makes one page that a new contributor can read in 10 to 15 minutes: the parts and a picture of who calls whom, the words of the project, flows with a proof for each arrow, state, recipes for a change, rules and commands, and limits. No code of the repository runs.
 
 ```bash
 "$SK" capture ~/work/project -o "$B"                # one agent
@@ -11,15 +11,15 @@ The commands are the same. `capture` takes a folder with code, or the link of a 
 | Option | Use |
 |---|---|
 | `--for "<who, what for>"` | Another reader than a new contributor, for example "an operator on call" |
-| `--words N` | Another length. Without it, the size of the code sets 1,100 to 3,400 words |
+| `--words N` | Another length. Without it, the size of the code sets 1,100 to 3,600 words |
 | `--team` | A planner, three readers at the same time, and an editor. Only if the user asks for depth |
 | `--docs` | Only the documents of the folder |
 | `--no-snippets` | The page links to lines and has no code in it. For private code that people outside must not see |
 
 ## What a script does, and what an agent does
 
-1. **Script.** `capture` reads the committed files, and not what is changed in the folder. It sorts them into source, tests, generated, and vendored code, parses the source, and writes `map.md` (what is central, where it starts, what calls what), `symbols.txt`, and `calls.txt`. It chooses the documents to read, up to 25,000 words.
-2. **Agent.** It writes `outline.json`: the parts, the flows, and what is set aside. `build` checks that each source file has a place, and writes `focus.md`, the code to read.
+1. **Script.** `capture` reads the committed files, and not what is changed in the folder. It sorts them into source, tests, generated, and vendored code, parses the source, and writes `map.md` (what is central, where it starts, what calls what), `files.txt` (what each file says about itself), `symbols.txt`, `calls.txt`, and `trees.txt` (what each function calls, to a depth of two). It chooses the documents to read, up to 25,000 words: what explains the project first, then the rules for a change (AGENTS.md, CONTRIBUTING.md, development guides, and the notes of the central folders), then the rest. Of a long one it takes the start of each section.
+2. **Agent.** It writes `outline.json`: the parts, the flows with a line in each function that they go through, and what is set aside. `build` checks that each source file has a place, and writes `focus.md`: those functions with what they call, and the central ones of each part.
 3. **Agent.** It reads the code and writes `brief.md`.
 4. **Script.** `build` checks each citation and each arrow, draws the picture from the calls that it counted, and writes `brief.html`.
 
@@ -34,6 +34,8 @@ The commands are the same. `capture` takes a folder with code, or the link of a 
 - An inherited method is proved if each type on the way is of this repository, and a method of a mixin if each class that joins it has the same one.
 - Vendored code is listed with its version and who imports it, and nobody reads it. `.gitattributes` (`linguist-vendored`, `linguist-generated`) decides if it says something. Submodules, generated code, and JavaScript that is compiled from TypeScript are set apart too.
 - A notebook is a document: its text and its code, without outputs.
+- The value of a constant in the cited lines goes with the proof, and so does the line in which a name gets the function that a step reaches.
+- Warnings that the agent must look into: `only-comment` and `only-document` (nothing that runs is cited), `reason` (nothing in the proof gives it), `sweeping` ("only" or "never" that the proof does not say), and `also-in` (files that have the name of the example of a recipe, and that the recipe does not cite).
 
 Calls are parsed for Rust, Go, Java, Python, JavaScript, TypeScript (Node, Bun, and `tsconfig` paths), C, C++, C#, Kotlin, Scala, Swift, Ruby, PHP, shell, and Zig. Other languages can be cited and their arrows are name matches or inferred.
 

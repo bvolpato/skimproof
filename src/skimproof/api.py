@@ -17,10 +17,10 @@ from .checks import Issue, brief_words, load_brief, run, todo
 from .codemap import is_repo, open_code
 from .ingest import ingest
 from .render import render
-from .verify import write_sheets
+from .verify import write_code_check, write_sheets
 
 # What a second reader found does not stop the page. The page shows it.
-JUDGED = {"unverified", "unsupported", "scope", "verdict"}
+JUDGED = {"unverified", "unsupported", "scope", "verdict", "refuted"}
 
 
 @dataclass(frozen=True)
@@ -213,6 +213,7 @@ def build(bundle: Bundle | str | Path) -> Result:
             old.unlink(missing_ok=True)
         return r
     write_sheets(b.path)
+    write_code_check(b.path)
     r.page = render(b.path)
     return r
 

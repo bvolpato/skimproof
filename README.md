@@ -76,7 +76,7 @@ Keep in mind: It was not tested in a storm. [88]
 
 > Skim https://github.com/bvolpato/ivygrep
 
-A repository, or a folder of code, becomes one page that a new contributor reads in 10 to 15 minutes: the parts and **a picture of who calls whom that a script draws from the calls**, flows in which **each arrow cites the line of the call**, what is stored and where, where to start a change, and limits. See the [page about ivygrep](https://bvolpato.github.io/skimproof/demos/ivygrep.html): 84,921 lines of source in 14 minutes.
+A repository, or a folder of code, becomes one page that a new contributor reads in 10 to 15 minutes: the parts and **a picture of who calls whom that a script draws from the calls**, flows in which **each arrow cites the line of the call**, the words of the project, what is stored and where, **recipes for a change with each place that it needs**, the rules that a first change can break, and limits. See the [page about ivygrep](https://bvolpato.github.io/skimproof/demos/ivygrep.html): 84,921 lines of source in 14 minutes.
 
 <p align="center">
   <a href="https://bvolpato.github.io/skimproof/demos/ivygrep.html"><img src="https://raw.githubusercontent.com/bvolpato/skimproof/main/assets/repository.png" width="620" alt="The page of a repository: boxes for the parts with arrows for the calls between them, and below it a flow in which each step names two functions and shows the line of the call."></a>
@@ -90,7 +90,7 @@ A repository, or a folder of code, becomes one page that a new contributor reads
 | 4 | `skimproof build <folder>` checks each citation and arrow, draws the picture, and writes `brief.html` | script | no |
 
 - **An arrow is proved, a name match, or inferred, and the page shows which.** Proved: an import, a path, or a known type names the target. On ten public projects, 37,002 of 37,009 proved calls had the same target in the Go type checker, the TypeScript compiler, clang, or [jedi](https://github.com/davidhalter/jedi) ([how](https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md#calls)). The other languages have tests with small projects only. Name match: the line names it, and the type is not known. Inferred: HTTP, a queue, a trait. The picture counts proved calls, and a dashed line is a step of a flow that the syntax does not prove.
-- **`build` stops** at a line that does not exist, a name that is not in the cited lines, a call outside the function that it claims, a citation that shows only a signature, or a source file that no part has and nobody set aside.
+- **`build` stops** at a line that does not exist, a name that is not in the cited lines, a call outside the function that it claims, a citation that shows only a signature, or a source file that no part has and nobody set aside. It also sends statements back to the code that are wrong most often: a proof that is only a comment, a reason that nothing gives, "only" or "never" with no search, and a recipe that misses files in which its own example stands.
 - **Vendored code is mentioned and not read**: its name, its version, and who imports it. `.gitattributes` decides if it says something. Submodules, generated code, and JavaScript that is compiled from TypeScript are set apart too.
 - **Documents and code that disagree** are on the page as conflicts.
 - **No code of the repository runs**, only committed files are read, and links go to that commit. With `--no-snippets`, the page links to lines and has no code in it.

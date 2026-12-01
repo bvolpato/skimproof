@@ -21,7 +21,7 @@ HOW = {
 
 
 def place(a: dict) -> str:
-    return f"{a['code']}:{a['a']}" + (f"-{a['b']}" if a["b"] > a["a"] else "")
+    return f"{a['code']}:{a['a']}" + (f"-{a['b']}" if a["b"] > a["a"] else "") + (f" sets {a['value']}" if a.get("value") else "")
 
 
 def snippet(code: Code, a: dict, mark: str = "") -> str:

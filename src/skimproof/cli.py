@@ -15,6 +15,8 @@ from .codemap import is_repo
 from .render import minutes
 
 HINT = {
+    "also-in": "the example of the row is in files that the row does not cite: open them, and add what a change needs", "like": "name one that exists, as code writes it",
+    "only-comment": "its proof is only a comment, which can be old: read the code that does it", "only-document": "its proof is only a document: look for the code that does it", "reason": "nothing in its proof gives the reason: cite what does, or cut it", "sweeping": "a word about all of the code: search for an exception, or say less",
     "hedge": "a quote has a qualifier that the sentence lacks", "scope-drift": "the sentence can be broader than its quote", "negation": "the quote is negative and the sentence is not",
     "dense": "long statement", "risky-writeoff": "a limit is written off", "far-caveat": "a caution is far from its claim",
 }
@@ -55,7 +57,7 @@ def _short(issues: list) -> list[str]:
             continue
         bits = []
         for i in xs[:24]:
-            said = " ".join(re.findall(r"'[^']{1,24}'(?: \[\d+\])?", i.text)[:3]).replace("'", "") if code in ("hedge", "scope-drift") else "" if code in HINT else i.text[:90]
+            said = " ".join(re.findall(r"'[^']{1,24}'(?: \[\d+\])?", i.text)[:3]).replace("'", "") if code in ("hedge", "scope-drift") else i.text if code in ("sweeping", "also-in", "like") else "" if code in HINT else i.text[:90]
             bits.append(f"{i.where.replace('line ', 'L')}{' ' + said if said else ''}")
         out.append(f"{code} ({HINT[code]}): " if code in HINT else f"{code}: ")
         out[-1] += "; ".join(bits) + (f"; {len(xs) - 24} more in checks.md" if len(xs) > 24 else "")

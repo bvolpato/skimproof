@@ -57,6 +57,28 @@ Java, Kotlin, Scala, C#, Swift, Ruby, PHP, shell, Zig, and Rust have no such che
 
 An agent that saw only the change reviewed each version. The first review found types of a library with a name that the repository has too, names that two imports bind, parameters that shadow a function, and calls through an interface. The second one found 23 ways in which a proof in the new languages was wrong, such as nested types with one name, overloads, names that a pattern binds, unknown base classes, and namespaces. All of these are name matches or nothing now, and the cases are in `tests/traps.txt`. The numbers here are from after that.
 
+## The second layout of the page
+
+Three critics, who wrote their questions from the code before they opened a page, found what pages of the first layout miss: the rules that a first change can break, complete recipes for a change, and the words of a project. They also found where statements were wrong: a comment or a document that the code no longer follows, a condition that was dropped, and a list that stops half way. So the documents for contributors are read first, the outline names the steps of each flow, the page has the words, the rules, and a recipe with an example, and `build` sends doubtful statements back to the code.
+
+A blind grader gave points to the old and to the new page for the same questions as above, directly from the text and with neutral names. This is another measure than the answers of readers, so compare inside a row. The task changed between the runs, and each run is one page. All runs are here, in order.
+
+| Repository | Old page | New page, first task | Later tasks | Last task |
+|---|---|---|---|---|
+| badstate | 81% | 86% | not run | not run |
+| omnisession | 76% to 78% | 71% | 69%, 67% | 77% |
+| ivygrep | 68% to 70% | 62% | 62% | 60% |
+
+**On these questions, the new layout is not better.** One repository gained 5 points, one is equal in its best run and lower in three others, and one lost 6 to 8 points in all three runs. The range of the old page is one text that was graded several times, so the grader moves by 2 points. How much two runs of the same task differ was not measured, because the task changed each time. So no cause is known for the difference between 67% and 77%.
+
+Two things favor the old pages. The first task was changed after its scores on the questions of badstate and ivygrep, and the old page of ivygrep was repaired after a second reader. Also, these questions ask where code is and how it works, and few ask about rules. But the loss on ivygrep is in details that the old page has, such as the fields of an options type and the cap of a boost. It is not explained away.
+
+The critics wrote other questions for other repositories, and the new pages did better on those. The layout was designed with the results of these same questions, so this is not held out, and the scores are not reported. It shows that the pages now have what the critics missed. It does not show that a page of a new repository is better.
+
+**A reader that opens the code** took the 45 most doubtful statements of one page of a public repository. It found 13 that were wrong, misleading, or incomplete. The agent that wrote the page opened the code and agreed with all of them. That agent is not independent of the reader, because both are one model family. So expect such statements on a page that nobody checked. The task is `check.task.md`, and it costs 300,000 to 500,000 tokens.
+
+An agent still opens more code than its task allows, and one page costs 360,000 to 600,000 tokens.
+
 ## Ranking, cost, and limits
 
 **Ranking.** With 24 of the 61 core files of ivygrep as a key, chosen from its architecture document, plain PageRank found 11 in its first 24, PageRank with edges in both directions 17, and recent changes or file size 18. Chance is about 9. The map joins four orders, and the agent decides.

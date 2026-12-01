@@ -16,5 +16,5 @@ Two commands, with the work of an agent between them. The commands are scripts a
 ## Only when the user asks
 
 - For a longer or shorter brief of the same sources: `capture` again with `--force --words N`.
-- To evaluate the quality, or before a decision with much at stake: a second reader, [verify.md](references/verify.md).
+- To evaluate the quality, or before a decision with much at stake: a second reader, [verify.md](references/verify.md). For a repository, it can open the code and look for what is false.
 - To account for each sentence that is left out: [full.md](references/full.md), several times slower.

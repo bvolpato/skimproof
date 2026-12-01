@@ -250,6 +250,8 @@ def resolve(text: str, L: dict, src: dict) -> tuple[list[dict], dict]:
         L["units"].append({"id": uid, "tier": "could", "type": kind, "text": b["text"], "anchors": anchors, "auto": True, "lost": lost})
         b["cites"] = [uid, *(c for c in b["cites"] if re.fullmatch(r"u\d+[a-z]?", c))]
         if src.get("code"):
+            extra = codecheck.values(src["code"], anchors) + (codecheck.wiring(src["code"], b["step"]) if (b.get("step") or {}).get("arrow") in ("~>", "⇢") else [])
+            anchors += [a for a in extra if not any(a["code"] == y.get("code") and y["a"] <= a["a"] <= y["b"] for y in anchors)]
             b["code"] = [a for a in anchors if a.get("code")]
             b["docs"] = [a["quote"] for a in anchors if a.get("s")]
     L["quick"] = direct and all(u.get("auto") for u in L["units"])
@@ -745,7 +747,7 @@ def has_verdicts(d: Path) -> bool:
 def run(d: Path, part: str = "") -> list[Issue]:
     """The brief, its ledger if there is one, and the verdicts if an independent reader judged it."""
     from .plan import lost_parts
-    from .verify import check_verdicts
+    from .verify import check_looks, check_verdicts
 
     src = load(d)
     E = [Issue("error", "missing-part", f"parts/{n}.brief.md", "this reader wrote nothing, so the brief does not have its sentences") for n in lost_parts(d)]
@@ -773,6 +775,10 @@ def run(d: Path, part: str = "") -> list[Issue]:
     for n, line in enumerate((d / "brief.md").read_text(encoding="utf-8").splitlines(), 1):
         if not src.get("code") and re.match(r"#+\s", line) and (odd := _nums(norm(line)) - known):
             E.append(Issue("warning", "heading", f"line {n}", f"{', '.join(sorted(odd))} is not in the source, and a heading has no citation"))
+    try:
+        E += check_looks(d, brief, L, src)
+    except ValueError as e:
+        E.append(Issue("error", "json", "check.json", str(e)))
     if not has_verdicts(d):
         return E
     try:

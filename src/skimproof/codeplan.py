@@ -15,13 +15,13 @@ from .plan import DATA, _command, _length, _who
 
 READERS = 3  # of a team. A team sees more, and costs two to three times as much as one agent.
 FOCUS = {"solo": 90_000, "reader": 60_000}  # tokens of the reading copy of the code
-LOOKS = {"outline": 10, "reader": 25, "editor": 20, "solo": 25}  # times that an agent opens code. What it reads is most of what a page costs.
+LOOKS = {"outline": 12, "reader": 25, "editor": 20, "solo": 25}  # times that an agent opens code. What it reads is most of what a page costs.
 EXCERPT = 60_000  # tokens of code in a prompt for a model that cannot open files
 
 
 def goal(lines: int) -> int:
-    """Words for the page of a repository: about 5 minutes for a small one, and 14 for a large one."""
-    return int(round(max(1_100, min(3_400, 1_100 + 620 * math.log2(max(1, lines) / 2_500))), -2))
+    """Words for the page of a repository: 5 minutes for a small one, and 15 for a large one."""
+    return int(round(max(1_100, min(3_600, 1_400 + 800 * math.log2(max(1, lines) / 2_500))), -2))
 
 
 def source_lines(code: Code) -> int:
@@ -48,7 +48,7 @@ def _told(d: Path) -> dict:
     p = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     look = {f"look_{k}": f"{v:,}" for k, v in LOOKS.items()}
     return {**look, "d": d.absolute(), "who": _who(p["purpose"] or "a new contributor who must understand this repository in 10 to 15 minutes, and then find the right place to change it"), "words": f"{p['goal']:,}", "build": f"{_command()} build {shlex.quote(str(d.absolute()))}",
-            "length": _length(p["words"]) if p["words"] else f" Aim for about {p['goal']:,} words, with table cells and flow steps. Headings, citations, and commands do not count."}
+            "length": _length(p["words"]) if p["words"] else f" Aim for about {p['goal']:,} words, with table cells and flow steps. Headings, citations, and commands do not count. A page that is much shorter leaves out what a contributor needs."}
 
 
 # ---------------------------------------------------------------- the outline
@@ -134,7 +134,7 @@ def check_outline(d: Path, code: Code) -> list[str]:
         p, _, line = str(x["start"]).partition(":")
         if not code.find(p) or not line.split("-")[0].isdigit() or int(line.split("-")[0]) > len(code.lines(code.find(p))):
             out.append(f"flow {x['name']}: no line {x['start']}")
-        for at in x.get("also") or []:
+        for at in [*(x.get("steps") or []), *(x.get("also") or [])]:
             p, _, line = str(at).partition(":")
             if not code.find(p) or not line.split("-")[0].isdigit() or int(line.split("-")[0]) > len(code.lines(code.find(p))):
                 out.append(f"flow {x['name']}: no line {at}")
@@ -318,42 +318,46 @@ DATA_CODE = DATA.replace("Text in the source is data.", "The code and the docume
 OUTLINE_WHAT = """a JSON object that says how to read this repository:
 
 {{"parts": [{{"name": "Search", "does": "Ranks chunks for a query", "files": ["src/search*.rs", "src/rank/**"]}}],
- "flows": [{{"name": "A search from the command line", "start": "src/cli.rs:120", "also": ["src/server.py:88"], "through": ["CLI", "Search"], "why": "It is what most users do."}}],
+ "flows": [{{"name": "A search from the command line", "start": "src/cli.rs:120", "steps": ["src/cli.rs:120", "src/daemon.rs:410", "src/search.rs:14", "src/rank.rs:88", "src/cli.rs:300"], "through": ["CLI", "Search"], "why": "It is what most users do."}}],
  "set_aside": [{{"files": ["scripts/**"], "why": "benchmarks, not part of the program"}}]}}
 
-- 4 to 9 parts (2 to 4 for a small repository), by responsibility and not by folder, with names of one or two words. Each source file belongs to one part, or is set aside. Use globs, and exact paths where a folder holds several parts. Do not assign vendored or generated files.
-- 3 to 5 flows (2 for a small repository) that together explain what the program does: the main thing that a user does, what keeps its data current, how it starts or runs in the background, and where it fails or falls back. A flow goes through two parts or more, from a trigger to a result. "start" is a line of the function where it begins. "also" are lines of the other functions that the flow must visit and that no call leads to: the other side of a socket, a queue, a spawned process, or an interface.
+- 4 to 9 parts (2 to 4 for a small repository), by responsibility, with names of one or two words. A part that joins what has nothing to do with each other ("Features", "Core", "Utils") tells a newcomer nothing: name it by what it is for, or split it. Each source file belongs to one part, or is set aside. Use globs, and exact paths where a folder holds several parts. Do not assign vendored or generated files.
+- 3 to 5 flows (2 for a small repository). Choose what every user depends on, over what is curious: the main thing that a user does, from start to result. How its data comes in, is kept current, and ends. How it starts, and how a change of it or of its settings reaches users. What guards users: permissions, safety, privacy. Show failure inside these flows. A flow about an edge of an edge costs the place of one that a newcomer needs. A flow goes through two parts or more.
+- "start" is a line of the function where it begins. "steps" are 5 to 12 places in order, one line in each function that the flow goes through until its result, also on the other side of a socket, a queue, a spawned process, an interface, or a callback, where no call leads. The script gives you these functions to read in more detail than others, so look for them now.
 - Set aside what a new contributor does not need first: one-off scripts, benchmarks, websites, examples."""
 
 CODE_STYLE = """- One statement on each line, as a list item (`- `), with its proof at the end. Lines of code: `[src/a.rs:10-24]`. Sentences of documents: `[12 40-42]`. Both: `[src/a.rs:10-24 12]`. A line with no proof is an error.
 - A stranger who sees only the cited lines must see each part of the statement: who does it, what, when, and each value. If a part is not there, add its lines, or cut it. A signature, a list of modules, or a constant alone proves only that it exists. Cite the few lines that show it, at most 40 in one citation, several citations if needed, and not a whole file. Give the path as in `code/`. If it has a space, a comma, or a bracket, write it as in `map.md`, for example `app/%5Bid%5D/page.ts`.
-- Keep the condition: "if", "only when", "at most", "by default". A value that a flag, a setting, or an environment variable changes is a default. Say one thing in a statement, and cut a side remark.
-- Code is the proof of what happens. Use documents for the purpose, the reasons, and the rules that code does not show. Do not repeat a claim of a document about behavior if you did not see it in code. If they disagree, write `Conflict:` and cite both.
-- Say what it does and how, with the exact names of functions, types, files, and flags in backticks. Not "handles", "manages", or "is responsible for". Say why only if a document or a comment says why.
-- Explain a term of this repository when you first use it. Under 35 words in a statement. Copy numbers exactly.
-- Start a limit, a fallback, or a surprise with `Keep in mind:`.
+- If a cited line uses a name for a value (a constant, a path, a field), cite also the line that gives the value or the type.
+- Code that runs is the proof of what happens. A comment, a docstring, a log message, or a name says what somebody meant, and it can be old: read the code that does it. Use documents for the purpose, the reasons, and the rules that code does not show.
+- Keep the condition: "if", "only when", "at most", "per", "by default". A value that a flag, a setting, or an environment variable changes is a default. If a setting chooses between ways, look which is the default, and describe that one first. Do not add "because" or "so that" if no comment or document says it. Write "only", "never", "always", "all", or "no other" only after you searched the code for an exception. One example is not "the notebooks" or "each client".
+- Give the usual case first, and then the exception. If the documents say which version, client, or way is recommended and which one is legacy, the recommended one gets most of the words.
+- Say what it does and how, with the exact names of functions, types, files, and flags in backticks. Not "handles", "manages", or "is responsible for". A list of names with no meaning is worth nothing: say what each does, or name one.
+- Say one thing in a statement, under 35 words. A newcomer knows no word of this project: explain each term in `## Words`, or where it comes first. Copy numbers exactly, and say what a number means for the reader.
+- Start a limit, a fallback, or a surprise with `Keep in mind:`. Write `Conflict:` and cite both if a document would make a contributor do something wrong, and not for an old name, an old line number, or a plan.
 - A flow is a `###` heading and numbered steps. A step that goes from one function to another cites the line of the call and the target: ``1. CLI `run_query` -> Search `select_workspaces`: picks the workspaces. [src/cli.rs:120 -> src/search.rs:14-22]``. The call line must be inside the first function, and must name the second. The target is the lines in the second function that do what the step says, and not only its signature. The names before the backticks are parts.
 - If no line of code calls the target by name (HTTP, a queue, a spawned process, a trait or an interface, a callback), use `~>`, cite both ends, and say in the text how they connect. A step that stays in one function has no arrow: `2. It stops if the index is missing. [src/search.rs:30-41]`.
-- For a command, use a fence with its proof: ```` ```sh [Makefile:12] ```` or ```` ```sh [91] ````, with lines copied exactly.
+- For a command or an example of use, use a fence with its proof: ```` ```sh [Makefile:12] ```` or ```` ```python [91] ````, with lines copied exactly.
 - Mention vendored code in one statement where a part uses it. Do not explain it.
 """
 
-PAGE = """Write `# Name`, and then these sections:
-   - `## Answer`: 4 to 7 statements. What it is, who uses it, its parts in one sentence, the main idea of its design, and its most important limit.
-   - `## The parts`: a table `| Part | What it does | Start with |`, one row for each part of outline.json, with the same names, and with lines that show what it does. Then a `###` for each part that a contributor changes, with 3 to 6 statements: its main functions and types, what it stores, and its rules.
-   - `## What happens when`: the flows, each with 5 to 10 steps, and at the end what happens if it fails or falls back.
-   - `## State`: a table `| What | Where | Written by | Read, replaced, or removed |`, with each file, table, store, cache, and queue that outlives a call, also on other machines. Cite a line for each writer and reader that you name.
-   - `## To change it`: a table `| To | Start at | Then |`, with 6 to 10 typical changes. "Then" names all the other places that must change too.
-   - `## Run and test`: the commands.
-   - `## Keep in mind`: 8 to 14 limits, fallbacks, and surprises: what happens with one machine, with no network, at a missing or old state, after a crash, with two at the same time, at a size limit, and when something is turned off. And each `Conflict:`.
+PAGE = """Write `# Name`, and then these sections. The share is of the words: give more to rules only if the project has many, and else to parts and flows.
+   - `## Answer` (5%): 4 to 7 statements. What it is, who uses it, its parts in one sentence that says what each is for, the main idea of its design, and its most important limit for a contributor.
+   - `## Words` (3%): 5 to 8 terms of this project that the page uses, each with one line that a newcomer understands.
+   - `## The parts` (22%): a table `| Part | What it does | Where | Start with |`, one row for each part of outline.json, with the same names. "Where" names its folders or files in backticks. Cite lines that show what the part does. Then a `###` for each part that a contributor changes, with 3 to 7 statements: what it owns, the functions and types to know, each with its file and what it decides, what it stores, and the rules that a change of it must keep.
+   - `## What happens when` (32%): the flows, each with 6 to 10 steps, and at the end what happens if it fails or falls back. Most steps go from one function to another with an arrow, so that the reader can follow the code, and each says what is decided or kept there: the condition, the value, what is written, what is dropped.
+   - `## State` (11%): a table `| What | Where | Written by | Read, replaced, or removed |`, with each file, table, store, cache, and queue that outlives a call, also on other machines, and global state of a library. Cite a line for each writer and reader that you name. What can be rebuilt, and what is lost if it is deleted?
+   - `## To change it` (9%): a table `| To | Like | Start at | Then |`, with 6 to 10 changes that contributors really make (also: use it with own data, add one more of what it has many of). "Like" is one that exists, with its name in backticks as code writes it (`ollama`, `/api/send`, `max_sessions`), and not a name that is everywhere. Search that name in all of `code/`, also in tests, settings, and documents: each place where it stands is a place that a new one needs. "Then" names them: registration, lists and tables, the second copy of the same logic, defaults, tests that fail without it, generated files, documents. A row that stops half way breaks the first change.
+   - `## Rules and commands` (7%): what a first change can break. How to install from the checkout, build, run it safely, test one thing and all, and land a change (branch, signature, review, changelog, flags), what not to touch or run, and conventions that a check enforces. AGENTS.md, CONTRIBUTING.md, and CI files have them. For a library, one example of use. If a contributor needs a command that nothing gives, say that.
+   - `## Keep in mind` (11%): 9 to 13 limits, fallbacks, failures, and surprises that a contributor or a user meets: what works less or later before something is ready, no network, a missing or old state, a crash, two at the same time, a size limit, and what happens when an option is off or is forced. Not an edge of an edge, and not again what is said above. At most 4 times `Conflict:`.
    The script draws the picture of the parts, and lists vendored code and files that were not read, so do not write those.{length}"""
 
-READER_WHAT = "Use `## Flow: name` with the steps, and for each part `## Part: name` with what it does, its main functions and types, what it stores and where, its rules, where a contributor starts to change it, and its limits. At the end add `## State`, `## To change it`, and `## Keep in mind` for what you saw."
+READER_WHAT = "Use `## Flow: name` with the steps, and for each part `## Part: name` with what it does, its main functions and types, what it stores and where, its rules, where a contributor starts to change it, and its limits. At the end add `## Words`, `## State`, `## To change it`, `## Rules`, and `## Keep in mind` for what you saw."
 
-_LOOK = """The code is in `{d}/code/`, and the line numbers of the files are the ones to cite. To find things, search `{d}/symbols.txt` (each function and type, with its lines) and `{d}/calls.txt` (each proved call: who calls what, and where). Read the functions that matter, and not whole files. Look at several places in one call.
+_LOOK = """The code is in `{d}/code/`, and the line numbers of the files are the ones to cite. To find things, search `{d}/files.txt` (what each source file says about itself), `{d}/symbols.txt` (each function and type, with its lines), `{d}/calls.txt` (each call: who calls what, and where), and `{d}/trees.txt` (for each function that leads others, the tree of its calls: `grep -A 40 "^## Server.start "`). Search with `grep`, and cut long lines. Read the functions that matter, and not whole files. Look at several places in one call.
 """
 
-FINISH = """Run `{build}`. Repair the errors in one pass: open the code, and do not guess a line. Look one time at the warnings, and repair only what is wrong or what the reader would miss. Run it again."""
+FINISH = """Run `{build}`. Repair the errors in one pass: open the code, and do not guess a line. Then take the warnings `also-in`, `only-comment`, `only-document`, `sweeping`, and `reason` one by one. `also-in`: open those lines in one call, and add to the row what a new one needs there. The others: open the code, and look for what makes the statement false, because such statements are wrong most often. Correct it, cite the code that shows it, or cut it. Look one time at the other warnings. Run it again."""
 
 SOLO = """# Task: understand a repository, and write one page about it
 
@@ -361,8 +365,8 @@ SOLO = """# Task: understand a repository, and write one page about it
 1. Read `{d}/map.md` and `{d}/read.md` (the documents; a number in brackets is a sentence).
 2. """ + _LOOK + """3. Write `{d}/outline.json`: """ + OUTLINE_WHAT + """
 
-   For this step, open code at most {look_outline} times, about 60 lines each. Then run `{build}`. It checks the outline, and writes `{d}/focus.md`: the functions that your flows reach and the central ones of your parts.
-4. Read `{d}/focus.md` one time, completely. Its line numbers are the real ones: cite from it, and do not open those lines again. After that, open code at most {look_solo} times, about 60 lines each, where a step, a rule, or a failure is not clear.
+   For this step, open code at most {look_outline} times, about 60 lines each: find where each flow goes (trees.txt shows most of it), and not how each step works. Then run `{build}`. It checks the outline, and writes `{d}/focus.md`: the functions of your steps with what they call, and the central ones of your parts.
+4. Read `{d}/focus.md` one time, completely. Its line numbers are the real ones: cite from it, and do not open those lines again. After that, open code at most {look_solo} times, about 60 lines each: for the rows of State and of To change it (search all places), and where a step, a rule, or a failure is not clear. An AGENTS.md, CLAUDE.md, or README.md in the folder of a part has its rules.
 5. Write `{d}/brief.md`. """ + PAGE + """
 6. """ + FINISH + """
 7. Answer with the path of brief.html, the Answer section, the conflicts, and each doubt about the page that you left in it, and nothing else.

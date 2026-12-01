@@ -209,8 +209,7 @@ def _ingest_code(target: str, out: Path, mode: str, snippets: bool) -> dict:
         r = repo.inventory(d, folder)
         if not r.of("source"):
             raise SkimError(f"There is no source code in {target}. To read only its documents, add --docs.")
-        codemap.save(out, r, syntax.index(r), snippets)
-        take, _ = repo.documents(r)
+        take = codemap.save(out, r, syntax.index(r), snippets)
         for p, data in repo.images(r, take).items():
             f = out / "code" / p
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -219,7 +218,7 @@ def _ingest_code(target: str, out: Path, mode: str, snippets: bool) -> dict:
         for n, f in enumerate(take, 1):
             home = out / f"d{n}"
             home.mkdir()
-            one = _one(str(out / "code" / f.path), home, None, mode) if f.path.endswith((".md", ".markdown")) else _from_markdown(f.text, home, base=str(out / "code" / f.path), name=f.path)
+            one = _one(str(out / "code" / f.path), home, None, mode) if f.path.endswith((".md", ".markdown")) and not f.cut else _from_markdown(f.text, home, base=str(out / "code" / f.path), name=f.path)
             one["meta"] |= {"named": True, "title": f.path, "url": r.link(f.path), "path": f.path, "group": ""}
             got.append((f.path, home, one))
     finally:
