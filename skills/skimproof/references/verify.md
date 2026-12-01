@@ -2,11 +2,11 @@
 
 Use it only when the user asks for it, to evaluate quality or before a decision with much at stake. It costs about as much as the brief.
 
-There are two for a repository. The reader of the steps below sees only a statement and its cited lines, so it finds what the lines do not show. The reader of the code opens the repository, so it finds what the rest of the code makes false. For a repository, start with the second one:
+There are two for a repository (with a version after 0.9.0, which writes `check.task.md`). The reader of the steps below sees only a statement and its cited lines, so it finds what the lines do not show. The reader of the code opens the repository, so it finds what the rest of the code makes false. For a repository, start with the second one:
 
 1. Start one fresh agent with the prompt "Follow $B/check.task.md" and nothing else. It takes 45 statements, and costs 300,000 to 500,000 tokens.
-2. Run `"$SK" build "$B"`. It lists what is `wrong`, `misleading`, or `incomplete`.
-3. Give the list to the agent that wrote the page. If you cannot continue that agent, start one, or do it yourself. The prompt: "Run `<SK> build <B>`. For each `refuted` line, open the code first, because the reader can be wrong. If it is right, correct the statement in `<B>/brief.md` and cite the code that shows it, or cut it. Build again until there are no errors." The page says what was looked at.
+2. Run `"$SK" build "$B"`. It lists what is `wrong`, `misleading`, or `incomplete`, and the facts that the reader misses.
+3. Give the list to the agent that wrote the page. If you cannot continue that agent, start one, or do it yourself. The prompt: "Run `<SK> build <B>`. For each `refuted` line, open the code first, because the reader can be wrong. If it is right, correct the statement in `<B>/brief.md` and cite the code that shows it, or cut it. For each `missing` fact, open its place too. If it is right, put it on the page in the place of a statement that is worth less, so that the page does not grow. Build again until there are no errors." The page says what was looked at.
 
 ## The reader of the citations
 

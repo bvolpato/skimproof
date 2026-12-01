@@ -79,6 +79,40 @@ The critics wrote other questions for other repositories, and the new pages did 
 
 An agent still opens more code than its task allows, and one page costs 360,000 to 600,000 tokens.
 
+## Very large repositories, and the third layout of the page
+
+**Capture.** Sixteen public repositories were captured as a stress test. The largest are Linux (31.5 million lines of source), the JDK (6.9 million), Rust (2.5 million), and Kubernetes (1.1 million). At first, Linux took 39 minutes, and only 743 of its 65,068 source files could be cited. Now these four take 5 minutes, 2 minutes, 90 seconds, and 35 seconds on a laptop with 18 cores, and all but 12 files of Linux can be cited. These 12 differ from another path only in upper and lower case. Linux needs 9 GB of memory.
+
+What was wrong at this size: the copy was full of tables of registers, documents were chosen by name (licenses and man pages for the JDK), the core of Linux was graphics drivers, and generated code and copied projects counted as source. JavaScript with Flow types was the worst: the script found 1,537 of 4,407 functions in the Flow files of React, and now it finds 4,394 of 4,409. The C and C++ proofs of llama.cpp were compared with clang again after the change: 10,758 of 10,760 are the same, and the two others are the ones from before.
+
+A fresh agent that saw only the change reproduced 25 faults in it after all tests passed: nine ways to a wrong proof (one of them in the version before), patterns that hang on hostile text, code of a project that counted as generated or copied, and crashes in odd folders. Most have a test now. The proofs of the pages below were made again after that, and no arrow of 20 pages changed.
+
+**Exams.** Before a page existed, one agent for each repository read the code and wrote 15 questions with 74 or 75 points: 4 about the whole, 4 flows, 2 state, 1 rule, 1 limit, and 3 changes. A point has the weight 3 (without it, a newcomer goes wrong), 2, or 1. A blind grader gave each point to a page, half of it if a part is missing. The first four repositories were used to change the task, and the other five were not read before their pages existed. The length of a page was then changed for the largest ones, so codex, Kubernetes, and Linux are no longer held out for this change.
+
+| Repository | Lines | Second layout | Third layout | After the repair | Weight 3 |
+|---|---|---|---|---|---|
+| helm | 53,000 | 66% | 65%, 76%, 76% | 76% | 79% |
+| meilisearch | 178,000 | 63% | 81% | 77% | 82% |
+| temporal | 421,000 | 54% | 73%, 78% | 82% | 85% |
+| React | 446,000 | 53% | 78% | 78% | 78% |
+| terraform | 273,000 | not run | 82% | 86% | 91% |
+| firecracker | 91,000 | not run | 81% | 86% | 91% |
+| codex | 1,200,000 | not run | 64%, longer 74% | 67% | 73% |
+| Kubernetes | 1,080,000 | not run | 66%, longer 72% | 75% | 81% |
+| Linux | 31,500,000 | not run | 55%, longer 80% | 77% | 82% |
+
+All runs are here. Several numbers in one cell are several pages. The pages "after the repair" were graded later by another grader, together with the page before the repair. Compare these two only inside that grading: the repair gave 0 to 7 points, and 3 on average.
+
+**Noise.** The same task gave 65% and 76% for helm, and 73% and 78% for temporal. The page with 65% was written without most of its notes, so `build` checks the notes now. The same page got 74% and 66% (codex), 80% and 74% (Linux), and 81% and 77% (meilisearch) from two graders. So a difference of 5 points between two cells can be noise.
+
+**What the third layout changed.** Before the page, the agent writes the questions that an expert would ask, with proved answers, and `build` checks that they are there. The page has a section "How it works" for the model and its rules. The heart of the project gets most of the words. A recipe says what breaks if a place is forgotten. Words, flows, and questions grow with the size of the repository.
+
+**False statements.** A reader that opens the code took the 45 most doubtful statements of 16 pages: 497 of 720 were right, 41 wrong, 82 misleading, and 100 incomplete. It also listed 12 missing facts for each page, before it saw the page. The agents that wrote the pages opened the code, and agreed with all findings, with two of them in part. They put all the missing facts on the pages, which grew by 3% to 8%. They are the same model as the reader, so this is not independent. The grading after the repair still found 2 statements that a key contradicts, and the code showed that the key was right. Expect some such statements on a page, and more on one that nobody checked.
+
+**With the code open.** Two agents answered the questions about terraform with 12 looks at the code. One read the page first, and the other started with the README. They got 86% and 83%, with 106,000 and 117,000 tokens, in 120 and 167 seconds. So a page helps an agent that already knows what to ask only a little. It was one run.
+
+**Cost.** A page took 460,000 to 910,000 tokens, the reader of the code 340,000 to 610,000, and the repair 40,000 to 110,000 more.
+
 ## Ranking, cost, and limits
 
 **Ranking.** With 24 of the 61 core files of ivygrep as a key, chosen from its architecture document, plain PageRank found 11 in its first 24, PageRank with edges in both directions 17, and recent changes or file size 18. Chance is about 9. The map joins four orders, and the agent decides.

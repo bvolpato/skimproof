@@ -142,6 +142,15 @@ def build(d: Path, part: str = "") -> int:
     if open_:
         print(f"{_n(len(open_), 'statement')} new or changed after the second reader. For a verdict, start one agent for each of these:")
         print("\n".join(f"  Follow {p.absolute()}" for p in sorted((d / "verify.d").glob("*.md"))))
+    if is_repo(d):
+        from .codecheck import unsaid
+        from .codemap import open_code
+        from .verify import missing
+
+        if rows := missing(d, open_code(d)):
+            print("missing: the reader of the code misses these facts. Open each place. If it is right, put it on the page, in the place of what is worth less:\n" + "\n".join(rows))
+        if (d / "notes.md").exists() and (lost := unsaid(d, open_code(d))):
+            print(f"notes: the page cites no place of {_n(len(lost), 'fact')} of notes.md. Is each on the page in other words, or worth less than what is there?\n" + "\n".join(f"  {x}" for x in lost[:20]))
     if not any(i.code == "json" for i in r.issues):
         print("\n".join(risky(d)) + "\n" if risky(d) else "", end="")
     if r.page is None:
@@ -154,7 +163,7 @@ def build(d: Path, part: str = "") -> int:
 
 def _next_code(d: Path) -> int:
     """A repository has steps before the page: an outline, and then readers."""
-    from . import codeplan
+    from . import codecheck, codeplan
     from .codemap import open_code
 
     if not (d / "outline.json").exists():
@@ -165,8 +174,13 @@ def _next_code(d: Path) -> int:
         return 1
     if (d / "outline.task.md").exists():
         print("outline.json is complete.\n" + "\n".join(codeplan.trace(d)))
-    else:
+    elif not (d / "focus.md").exists() or (d / "focus.md").stat().st_mtime < (d / "outline.json").stat().st_mtime:
         print("outline.json is complete.\n" + "\n".join(codeplan.focus(d)))
+    elif bad := codecheck.notes(d, open_code(d))[1]:
+        print("notes.md is not complete. Repair it, and run build again:\n" + "\n".join(f"  {x}" for x in bad))
+        return 1
+    else:
+        print("notes.md is complete. Next, write brief.md, as task.md says.")
     return 0
 
 

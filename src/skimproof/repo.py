@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -20,10 +21,12 @@ LANG = {
     ".swift": "Swift", ".m": "Objective-C", ".mm": "Objective-C", ".sh": "Shell", ".bash": "Shell", ".zsh": "Shell", ".fish": "Shell", ".ps1": "PowerShell", ".sql": "SQL", ".lua": "Lua", ".zig": "Zig", ".ex": "Elixir", ".exs": "Elixir",
     ".erl": "Erlang", ".hs": "Haskell", ".ml": "OCaml", ".clj": "Clojure", ".dart": "Dart", ".r": "R", ".jl": "Julia", ".pl": "Perl", ".vue": "Vue", ".svelte": "Svelte", ".proto": "Protobuf", ".graphql": "GraphQL", ".tla": "TLA+", ".lean": "Lean",
     ".groovy": "Groovy", ".cu": "CUDA", ".cuh": "CUDA", ".bzl": "Starlark", ".star": "Starlark", ".nix": "Nix", ".tf": "Terraform",
+    ".s": "Assembly", ".asm": "Assembly", ".qnt": "Quint",
 }
 DOC = {".md", ".mdx", ".markdown", ".rst", ".adoc"}
-CONFIG = {".toml", ".yaml", ".yml", ".json", ".ini", ".cfg", ".conf", ".gradle", ".properties", ".xml", ".env", ".hcl", ".html", ".htm", ".css", ".scss", ".tmpl", ".j2", ".jinja", ".txtar"}
-MANIFEST = {"Cargo.toml", "package.json", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Package.swift", "mix.exs", "CMakeLists.txt", "Makefile", "justfile", "Taskfile.yml", "Dockerfile", "docker-compose.yml", "compose.yaml", "compose.yml", "Procfile", "WORKSPACE", "MODULE.bazel", "pnpm-workspace.yaml", "bunfig.toml", "deno.json", "tsconfig.json", "build.sbt", "build.zig", "meson.build", "Rakefile", "CODEOWNERS"}
+CONFIG = {".toml", ".yaml", ".yml", ".json", ".ini", ".cfg", ".conf", ".gradle", ".properties", ".xml", ".env", ".hcl", ".html", ".htm", ".css", ".scss", ".tmpl", ".j2", ".jinja", ".txtar", ".tbl", ".mk", ".gmk", ".cmake", ".m4", ".bazel", ".bazelrc"}
+CONFIG_NAME = ("Dockerfile", "Kconfig", "Kbuild", "Makefile", "MAINTAINERS")
+MANIFEST = {"Cargo.toml", "package.json", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Package.swift", "mix.exs", "CMakeLists.txt", "Makefile", "justfile", "Taskfile.yml", "Dockerfile", "docker-compose.yml", "compose.yaml", "compose.yml", "Procfile", "WORKSPACE", "MODULE.bazel", "pnpm-workspace.yaml", "bunfig.toml", "deno.json", "tsconfig.json", "build.sbt", "build.zig", "meson.build", "Rakefile", "CODEOWNERS", "BUILD", "BUILD.bazel"}
 PROJECT = {"Cargo.toml", "package.json", "pyproject.toml", "setup.py", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "Package.swift", "mix.exs", "CMakeLists.txt", "build.sbt", "build.zig", "meson.build"}
 LOCK = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "uv.lock", "poetry.lock", "go.sum", "Gemfile.lock", "composer.lock", "bun.lock", "bun.lockb", "flake.lock"}
 INSTALLED = {"node_modules", "bower_components", "site-packages", "Pods", "Carthage"}  # a package manager puts code there
@@ -33,11 +36,13 @@ OUTPUT = {"dist", "__generated__", ".next", "storybook-static"}
 NOT_A_DOC = re.compile(r"^(?:licen[cs]e|copying|notice|contributors|code[_-]of[_-]conduct|changelog|changes|history|news|releases?|authors|maintainers|security|support|governance|codeowners|pull_request_template|issue_template)\b", re.IGNORECASE)
 DESIGN_DOC = re.compile(r"^(?!(?:.*[-_ /.])?(?:style|porting|coding|migrat|upgrad|releas|troubleshoot|faq)).*(?:architect|design|overview|internals|how[-_]?it[-_]?works|guide|concepts|getting[-_]?started|structure|data[-_]?flow|pipeline|development|contract|protocol|glossary)", re.IGNORECASE)
 WHOLE_DOC = re.compile(r"^(?:\d+[-_])?(?:architecture(?:[-_]?(?:overview|map))?|overview|how[-_]?it[-_]?works|internals|system[-_]?(?:overview|design)|design)$", re.IGNORECASE)  # about the whole project
-TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e|testdata|__snapshots__|__mocks__)/|^(?:[^/]+/)?(?:specs?|benches|benchmarks?|fixtures)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|[._-](?:tests?|bench)\.[a-z]+$|\.spec\.[a-z]+$|_spec\.rb$|(?:^|/)tests?\.rs$", re.IGNORECASE)
+TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e|testdata|__snapshots__|__mocks__|selftests?|kunit|test[-_]?utils?|test[-_]support|unittests?)/|^[^/]+/(?:[^/]+/)*testing/(?:[^/]+/)*[^/]+\.(?:go|cc|cpp|h)$|^(?:[^/]+/)?(?:specs?|benches|benchmarks?|fixtures)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|[._-](?:tests?|bench)\.[a-z]+$|\.spec\.[a-z]+$|_spec\.rb$|(?:^|/)tests?\.rs$|_(?:unittest|kunit)\.[a-z]+$", re.IGNORECASE)
 # AppTests/Run.swift, App.Tests/Run.cs, androidTest/, RunTest.java, test_run.c
 TEST_CASE = re.compile(r"(?:^|/)(?:[\w.]*[a-z0-9.]Tests|\w+Test)/|(?:^|/)\w*[a-z0-9]Tests?\.(?:java|kt|kts|scala|cs|swift|cc|cpp|cxx|php|mm?|groovy)$|(?:^|/)test_[^/]*\.(?:c|cc|cpp|cxx|rb|sh|zig)$")
 EXAMPLE = re.compile(r"^(?:[^/]+/)?(?:examples?|demos?|samples?|playground)/", re.IGNORECASE)
 GENERATED_NAME = re.compile(r"(?:_pb2(?:_grpc)?\.pyi?|\.pb\.go|\.g\.dart|\.(?:generated|gen)\.[a-z]+|_generated\.[a-z]+|\.min\.(?:js|css)|\.bundle\.js|-bundle\.js)$", re.IGNORECASE)
+GENERATED_LINE = re.compile(rb"^[ \t]{0,4}(?://|#|/\*|\*|--|;|<!--)[ \t!*/]{0,6}(?:code generated\b.{0,120}\bdo not (?:edit|modify)|generated by (?:the )?[\w. -]{2,60}[. ]+do not edit|(?:this (?:code|file) (?:is|was|has been) )?(?:auto[- ]?|automatically )generated\b.{0,80}(?:do not (?:edit|modify)|don't edit)|<auto-generated|amalgamated source file)", re.IGNORECASE | re.MULTILINE)
+CONSTANT = re.compile(rb"^[ \t{(-]*+(?:#[ \t]*+define[ \t]++\w++[ \t]++[(]?[-0-9]|0x[0-9a-fA-F]|[0-9.]++[ \t]*+,)", re.MULTILINE)
 GENERATED_HEAD = re.compile(rb"^\s{0,4}(?://|#|/\*|\*|--|;|<!--|\"\"\")\W{0,8}(?:.{0,80}@generated\b|.{0,60}code generated .{0,60}do not edit|.{0,80}do not edit.{0,60}generated|.{0,40}(?:this file (?:is|was|has been) )?auto(?:matically)?[- ]?generated (?:by|from|file|with|using)|.{0,20}this file (?:is|was) generated)", re.IGNORECASE)
 SHEBANG = re.compile(rb"#!\s*\S*(?:/env\s+(?:-S\s+)?(?:\w+=\S+\s+){0,4}|/)(uv(?=\s+run\b)|python|bash|zsh|sh|node|bun|deno|ruby|php|perl)(?:[\d.]*)(?=\s|$)")  # a program without an extension
 INTERPRETER = {"uv": "Python", "python": "Python", "bash": "Shell", "zsh": "Shell", "sh": "Shell", "node": "JavaScript", "bun": "TypeScript", "deno": "TypeScript", "ruby": "Ruby", "php": "PHP", "perl": "Perl"}
@@ -151,11 +156,15 @@ def clone(url: str, to: Path) -> tuple[Path, str]:
         r = subprocess.run(cmd, capture_output=True, env=env, timeout=900)
         if not r.returncode:
             # The history without the files says how often each file changes, and it is small. A host that does not filter gives no history.
-            more = ["git", "-C", str(to), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "fetch", "--quiet", "--filter=blob:none", "--depth", "400", "--no-tags", "--", "origin"]
-            try:
-                subprocess.run([*more, *([f"refs/heads/{m[4]}"] if m[4] else [])], capture_output=True, env=env, timeout=300)
-            except subprocess.TimeoutExpired:
-                pass
+            for depth, wait in ((400, 120), (40, 120)):  # a project with many merges has a large history at any depth
+                more = ["git", "-C", str(to), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "fetch", "--quiet", "--filter=blob:none", "--depth", str(depth), "--no-tags", "--", "origin"]
+                try:
+                    subprocess.run([*more, *([f"refs/heads/{m[4]}"] if m[4] else [])], capture_output=True, env=env, timeout=wait)
+                    break
+                except subprocess.TimeoutExpired:
+                    for half in to.glob(".git/objects/pack/tmp_pack_*"):
+                        half.unlink(missing_ok=True)
+                    (to / ".git/shallow.lock").unlink(missing_ok=True)
     except FileNotFoundError:
         raise SkimError("git is not installed, and a repository needs it.") from None
     except subprocess.TimeoutExpired:
@@ -191,6 +200,10 @@ def _web_base(remote: str, commit: str) -> str:
     if host == "codeberg.org":
         return f"https://{host}/{path}/src/commit/{commit}/"
     return ""
+
+
+_COPIES = re.compile(r"repos|vendor|third|deps|extern|upstream|reference|submodule", re.IGNORECASE)
+OWN_HIDDEN = {".github", ".gitlab", ".circleci", ".agents", ".claude", ".codex", ".cursor", ".vscode", ".devcontainer", ".storybook", ".config"}
 
 
 def has_code(d: Path) -> bool:
@@ -277,6 +290,29 @@ def _package(parts: tuple[str, ...], i: int) -> str:
     return "/".join(parts[: i + 1] + rest[:n])
 
 
+def _head(data: bytes) -> bytes:
+    """The comments at the top. A line further down can be a text that a generator writes."""
+    out, inside = [], False
+    for line in data[:4_000].split(b"\n")[:70]:
+        s = line.strip()
+        if not (inside or not s or re.match(rb"//|#|/\*|\*|--|;|<!--|\*/|<\?|[\"']use ", s)):
+            break
+        inside = (inside or s.startswith((b"/*", b"<!--"))) and not re.search(rb"\*/|-->", s[2:] if s.startswith(b"/*") else s)
+        out.append(b"* " + line if inside and not re.match(rb"//|#|/\*|\*|<!--", s) else line)
+    return b"\n".join(out)
+
+
+def _table(data: bytes, lines: int) -> bool:
+    """A long file of constants: registers of a device, weights, or tables of characters. It has nothing to follow, and no functions."""
+    return lines > 1_200 and len(CONSTANT.findall(data)) * 100 > 80 * (data.count(b"\n") - len(_EMPTY.findall(data))) and len(_BODY.findall(data)) < 4
+
+
+_BODY = re.compile(rb"\)[ \t]{0,9}(?:const[ \t]{0,9})?\{|^[ \t]{0,40}(?:pub |async |export |static )*(?:def|class|func|fn|function)[ \t]", re.MULTILINE)
+
+
+_EMPTY = re.compile(rb"^[ \t]*(?:/?\*.*|//.*)?$", re.MULTILINE)
+
+
 def _minified(data: bytes) -> bool:
     n = data.count(b"\n") + 1
     return len(data) > 20_000 and len(data) / n > 250
@@ -313,14 +349,19 @@ def inventory(d: Path, folder: str = "", keep_vendored: bool = False) -> Repo:
     licensed = {str(PurePosixPath(p).parent) for p in paths if LICENSE.match(PurePosixPath(p).name)}
     projects = {str(PurePosixPath(p).parent) for p in paths if PurePosixPath(p).name in PROJECT}
 
+    marked = licensed | projects
+    held, held_licensed = ({str(q) for h in hs for q in (PurePosixPath(h), *PurePosixPath(h).parents)} for hs in (marked, licensed))
+
     def vendor_root(p: str) -> str:
         parts = PurePosixPath(p).parts
+        if len(parts) > 2 and parts[0].startswith(".") and parts[0] not in OWN_HIDDEN and _COPIES.search(parts[0]) and "/".join(parts[:2]) in licensed & projects:
+            return "/".join(parts[:2])  # a copy of another project, to look at: .repos/name
         for i, x in enumerate(parts[:-1]):
             named = x in VENDOR or x in ("ThirdParty", "Thirdparty", "Third-Party", "Third_Party", "Vendor", "Vendored")
             if named or x in MAYBE_VENDOR:
                 home, pack = "/".join(parts[: i + 1]), _package(parts, i)
-                known = any(h == home or h == pack or h.startswith(pack + "/") for h in licensed | projects) or f"{home}/modules.txt" in paths
-                with_license = any(h == home or h == pack or h.startswith(pack + "/") for h in licensed)
+                known = home in marked or pack in held or f"{home}/modules.txt" in paths
+                with_license = home in licensed or pack in held_licensed
                 # A folder named "vendor" deep in the source can be about suppliers. Copied code brings a license or a manifest.
                 if x in INSTALLED or (named and (known or (i == 0 and x in VENDOR))) or (x in MAYBE_VENDOR and with_license):
                     return pack
@@ -367,18 +408,18 @@ def inventory(d: Path, folder: str = "", keep_vendored: bool = False) -> Repo:
         elif ext == ".ipynb":
             f.data = _notebook(body)
             f.kind, f.lines = ("doc" if f.data else "other"), f.data.count(b"\n")
-        elif ext in DOC or (ext == ".txt" and re.match(r"readme|architecture|design", name, re.IGNORECASE)):
+        elif ext in DOC or name == "README" or (ext == ".txt" and re.match(r"readme|architecture|design", name, re.IGNORECASE)):
             f.kind = "doc"
         elif lang:
             f.kind = "source"
             segs = set(PurePosixPath(p).parts[:-1])
-            if said.get("linguist-generated") or name in WRAPPER or (said.get("linguist-generated") is not False and (GENERATED_NAME.search(p) or segs & OUTPUT or size > BIG or _minified(body) or any(GENERATED_HEAD.match(x) for x in body[:1500].splitlines()[:6]))):
+            if said.get("linguist-generated") or name in WRAPPER or (said.get("linguist-generated") is not False and (GENERATED_NAME.search(p) or segs & OUTPUT or size > BIG or _minified(body) or any(GENERATED_HEAD.match(x) for x in body[:1500].splitlines()[:6]) or GENERATED_LINE.search(_head(body)) or _table(body, f.lines))):
                 f.kind, f.why = "generated", "generated"
             elif TEST.search(p) or TEST_CASE.search(p):
                 f.kind = "test"
             elif EXAMPLE.search(p):
                 f.kind = "example"
-        elif name in MANIFEST or name.startswith("Dockerfile") or ext in CONFIG:
+        elif name in MANIFEST or name.startswith(CONFIG_NAME) or ext in CONFIG:
             f.kind = "config"
         files.append(f)
     _compiled(files)
@@ -445,7 +486,7 @@ def _changed(d: Path, data: dict[str, bytes]) -> int:
 
 def _wanted(p: str) -> bool:
     n, e = PurePosixPath(p).name, PurePosixPath(p).suffix.lower()
-    return e in LANG or e in DOC or e in CONFIG or e in (".txt", ".ipynb") or n in MANIFEST or n.startswith(("Dockerfile", "README", "Makefile"))
+    return e in LANG or e in DOC or e in CONFIG or e in (".txt", ".ipynb") or n in MANIFEST or n.startswith(("README", *CONFIG_NAME))
 
 
 def _read(d: Path, want: list[tuple[str, str, int, str]], from_git: bool) -> dict[str, bytes]:
@@ -490,25 +531,52 @@ def _usage(r: Repo) -> None:
             rest = f.path[len(f.why) + 1 :].split("/")
             if len(rest) == 2 or (len(rest) == 3 and rest[0] in ("src", "lib", "python")):
                 top.setdefault(f.why, set()).add(rest[-2])
+    whole: dict[str, list[Vendored]] = {}  # a name that an import can have
+    path: dict[str, list[Vendored]] = {}  # the end of an import path, as Go writes it
     for v in r.vendored:
         if v.said:
             continue  # a folder of this project: an import of its name can mean another part of it
         base = v.name.split("/")[-1] if not v.name.startswith("@") else v.name
         if "." in v.name.split("/")[0]:  # a Go module: github.com/owner/name/v2
             base = re.sub(r"/v\d+$", "", v.name).split("/")[-1]
-        names = {v.name, v.name.replace("-", "_"), base, base.replace("-", "_")} | top.get(v.root, set())
-        alts = "|".join(sorted((re.escape(x) for x in names if len(x) > 2), key=len, reverse=True))
-        pat = re.compile(rf"^\s*(?:from|import)\s+(?:{alts})\b|\b(?:use|extern crate)\s+(?:::)?(?:{alts})\b|(?:from|require\(|import)\s*['\"](?:{alts})['\"/]|^\s*(?:import\s+)?(?:[\w.]+\s+)?\"(?:[^\"]*{re.escape('/'.join(v.root.split('/')[1:]))}|{re.escape(v.name)}(?:/[^\"]*)?)\"", re.MULTILINE) if alts else None
-        for f in own:
-            t = f.text
-            if f.kind == "config":
-                if (at := re.search(rf"(?<![\w/-])(?:\./)?{re.escape(v.root)}(?![\w-])", t)) and PurePosixPath(f.path).name in MANIFEST:
-                    v.uses.insert(0, f"{f.path}:{t[: at.start()].count(chr(10)) + 1}")
-            elif pat and any(n in t for n in names if len(n) > 2) and (m := pat.search(t)):
-                v.used += 1
-                if len(v.uses) < 4:
-                    v.uses.append(f"{f.path}:{t[: m.end() - len(m[0].lstrip())].count(chr(10)) + 1}")
+        for n in {v.name, v.name.replace("-", "_"), base, base.replace("-", "_")} | top.get(v.root, set()):
+            if len(n) > 2:
+                whole.setdefault(n, []).append(v)
+        for n in {"/".join(v.root.split("/")[1:]), v.root, v.name}:
+            path.setdefault(n, []).append(v)
+    path.pop("", None)
+    for f in own:
+        t = f.text
+        if f.kind == "config":
+            if PurePosixPath(f.path).name in MANIFEST:
+                for v in r.vendored:
+                    if not v.said and v.root in t and (at := re.search(rf"(?<![\w/-])(?:\./)?{re.escape(v.root)}(?![\w-])", t)):
+                        v.uses.insert(0, f"{f.path}:{t[: at.start()].count(chr(10)) + 1}")
+            continue
+        seen: set[int] = set()
+        for m in (_GO_IMPORT if f.lang == "Go" else _IMPORTED).finditer(t) if whole else ():
+            word, quoted = (None, m[1]) if f.lang == "Go" else (m[1] or m[2], m[3] or m[4])
+            if word:
+                found = whole.get(word, [])
+            else:
+                parts = quoted.split("/")
+                heads = ["/".join(parts[:k]) for k in range(1, len(parts) + 1)]
+                tails = ["/".join(parts[k:]) for k in range(1, len(parts))]
+                script = f.lang != "Go" and m[4] is not None
+                found = [v for x in heads[:2] for v in whole.get(x, [])] if script else [v for x in heads for v in path.get(x, [])] + [v for x in tails if "/" in x for v in path.get(x, [])]
+            for v in found:
+                if id(v) not in seen:
+                    seen.add(id(v))
+                    v.used += 1
+                    if len(v.uses) < 4:
+                        v.uses.append(f"{f.path}:{t[: m.end() - len(m[0].lstrip())].count(chr(10)) + 1}")
+    for v in r.vendored:
         v.uses = v.uses[:4]
+
+
+_GO_IMPORT = re.compile(r"^[ \t]*(?:import[ \t]+)?(?:[\w.]+[ \t]+)?\"([^\"\n]+)\"", re.MULTILINE)
+# import x, use x, import "x" of a script, and the "x" of an import block in Go
+_IMPORTED = re.compile(r"^[ \t]*(?:from|import)[ \t]+(@?[\w-]+)\b|\b(?:use|extern crate)[ \t]+(?:::)?(\w+)\b|^[ \t]*(?:import[ \t]+)?(?:[\w.]+[ \t]+)?(?=\")\"([^\"\n]+)\"|(?:from|require\(|import)[ \t]*['\"]([^'\"\n]+)['\"]", re.MULTILINE)
 
 
 # ---------------------------------------------------------------- documents
@@ -531,10 +599,27 @@ def images(r: Repo, docs: list[File]) -> dict[str, bytes]:
     return {p: b for p, b in out.items() if b and not b.startswith(b"version https://git-lfs")}
 
 
+def _blocks(text: str) -> list[str]:
+    """The paragraphs of Markdown. Code in a fence is one block, also with empty lines in it."""
+    out: list[str] = []
+    now: list[str] = []
+    fence = ""
+    for line in text.split("\n"):
+        mark = re.match(r"\s{0,3}(```+(?=[^`]*$)|~~~+)", line)
+        if mark:
+            fence = "" if fence and mark[1].startswith(fence) else fence or mark[1][:3]
+        if line.strip() or fence:
+            now.append(line)
+        elif now:
+            out.append("\n".join(now))
+            now = []
+    return out + (["\n".join(now)] if now else [])
+
+
 def extract(text: str, limit: int) -> str:
     """The start of each section of a long document: all headings, then the first block of each, then the second, up to a number of words."""
     sections: list[list[str]] = [[]]
-    for block in re.split(r"\n[ \t]*\n(?=(?:[^`]|`(?!``))*(?:```[^`]*```(?:[^`]|`(?!``))*)*\Z)", text) if text.count("```") < 40 else re.split(r"\n[ \t]*\n", text):
+    for block in _blocks(text):
         for part in re.split(r"(?m)^(?=#{1,6} )", block):
             if re.match(r"#{1,6} ", part):
                 head, _, rest = part.partition("\n")
@@ -563,11 +648,15 @@ def _links(f: File | None) -> set[str]:
 USER_DOC = re.compile(r"guide|getting[-_]?started|concepts|glossary|tutorial|faq|quick[-_]?start", re.IGNORECASE)
 RULES = re.compile(r"^(?:contributing|development|developing|developers?|hacking|local[-_]?development|contributor[-_]?(?:guide|onboarding)|onboarding|building|testing)(?:[-_]?guide)?$", re.IGNORECASE)
 NOTE = re.compile(r"[-_](?:(?:re)?design|plan|spec|proposal|rfc|prd)$|^(?:design|plan|spec|proposal)[-_]", re.IGNORECASE)  # about one feature, often before it was built
+_ASIDE = re.compile(r"(?:^|/)(?:legal|licenses?|man|manpages?|logo|branding|release_crates|translations|i18n|l10n|locales?)/", re.IGNORECASE)
+WIDE = 3_000  # source files: here most documents are about one small thing
 LONG, WHOLE_LONG = 2_600, 8_000  # words of a long document that are read: its sections in turn, from their start
 
 
-def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS) -> tuple[list[File], list[tuple[File, str]]]:
-    """The documents to read, best first, and the others with the reason. First what the project is and how it works, then the rules for a change, then what explains the central folders."""
+def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS, terms: set[str] | None = None) -> tuple[list[File], list[tuple[File, str]]]:
+    """The documents to read, best first, and the others with the reason. First what the project is and how it works, then the rules for a change, then what explains the central folders.
+
+    `terms` are names that are central in the code. A document that says many of them is about how the project works."""
     docs = [f for f in r.of("doc") if f.data.strip()]
     left: list[tuple[File, str]] = []
     rank: list[tuple[float, File]] = []
@@ -582,13 +671,21 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS) ->
     for i, c in enumerate((core or [])[:60]):
         for q in list(PurePosixPath(c).parents)[:3]:
             near.setdefault(str(q), i)
+    large = len(docs) > 60
+    wide = len(r.of("source")) >= WIDE
+    many_files = len(r.of("source")) > 1_000
     for f in docs:
         p = PurePosixPath(f.path)
         where, up = str(p.parent), p.name.upper()
+        words = len(f.data.split())
         agent = up in ("AGENTS.MD", "CLAUDE.MD", "GEMINI.MD")
         rules = agent and len(p.parts) == 1 or bool(RULES.match(p.stem)) and len(p.parts) <= 2
-        if f is not readme and len(p.parts) > 2 and len(f.data.split()) < 25:
+        if GENERATED_NAME.search(f.path):
+            left.append((f, "generated"))
+        elif f is not readme and (len(p.parts) > 2 and words < 25 or large and words < 60 and not agent and not rules):
             left.append((f, "only some words"))
+        elif _ASIDE.search(f.path):
+            left.append((f, "not about how it works"))
         elif not rules and (NOT_A_DOC.match(p.name) or any(NOT_A_DOC.match(x) for x in p.parts[:-1] if x.lower() not in ("support", "security", "history", "releases", "news")) or re.search(r"(?:^|/)\.(?:github|gitlab)/", f.path)):
             left.append((f, "not about how it works"))
         elif re.search(r"(?:^|/)(?:fixtures|testdata)/", f.path) or (re.search(r"(?:^|/)(?:tests?|examples?|node_modules|templates?|results?|data|prompts?)/", f.path, re.IGNORECASE) and not re.match(r"readme", p.name, re.IGNORECASE)):
@@ -601,6 +698,8 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS) ->
             left.append((f, "one of many similar files"))
         else:
             whole = bool(WHOLE_DOC.search(p.stem)) and len(p.parts) <= 3
+            said = len((set(re.findall(r"[A-Za-z_][\w/-]{3,}", f.text)) | {w.rstrip(".") for w in re.findall(r"[A-Za-z_][\w./-]{3,}", f.text)}) & terms) if terms else 0
+            side = bool(TEST.search(f.path) or SUPPORT.search(f.path) or EXAMPLE.search(f.path))
             if f is readme:
                 score = 0.0
             elif whole and (f.path in linked or len(p.parts) <= 2):
@@ -616,17 +715,22 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS) ->
                 score = (1 if f.path in linked else 2) + (1.5 if USER_DOC.search(p.stem) else 0)
             elif f.path in ruled and len(p.parts) <= 4:
                 score = 2.4
-            elif re.match(r"readme", p.name, re.IGNORECASE) and len(p.parts) <= 4 and (home[where] >= 3 or any(home[x] for x in (f"{where}/src", f"{where}/lib"))):
+            elif re.match(r"readme", p.name, re.IGNORECASE) and len(p.parts) <= 4 and not side and (home[where] >= 3 or any(home[x] for x in (f"{where}/src", f"{where}/lib"))):
                 score = 2.5
             elif f.path in linked:
                 score = 3
             elif re.match(r"readme", p.name, re.IGNORECASE) and len(p.parts) <= 4:
-                score = 4
+                score = 6 if side and large else 4
             elif p.name == "SKILL.md" or p.parts[0].startswith("."):
                 score = 8
             else:
                 score = 6
-            rank.append((score + 0.1 * len(p.parts), f))
+            if terms and score >= 1.4 and (wide and (said < 4 or side and said < 12) or large and many_files and said < 2 and f.path not in linked | ruled):
+                left.append((f, "says little about what is central"))
+                continue
+            if score >= 1.4:  # A document that names what is central goes before one that only has a good name.
+                score = max(1.0, (3 + 0.3 * (score - 3) if wide else score) - min(2 if wide else 1.4, 0.4 * math.log2(1 + said)) + (0.6 if large and not said and terms else 0))
+            rank.append((score + 0.1 * len(p.parts) * (0.4 if said > 5 else 1), f))
     rank.sort(key=lambda x: (x[0], len(x[1].data)))
     take, n, books = [], 0, 0
     seen: set[bytes] = set()
@@ -649,7 +753,7 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS) ->
             n += len(take[-1].data.split())
             books += f.path.endswith(".ipynb")
     for i, f in enumerate(take):  # what is left of the limit goes to the documents that were cut, the best first
-        if f.cut and (room := limit - n) > 200:
+        if f.cut and (room := limit - n) > 200 and not re.match(r"build|test", PurePosixPath(f.path).stem, re.IGNORECASE):
             words = len(f.data.split())
             whole = by[f.path]
             longer = whole if f.cut - words <= room else replace(f, data=extract(whole.text, words + room).encode())
@@ -768,17 +872,18 @@ def entries(r: Repo, rank: dict[str, float] | None = None) -> list[dict]:
             add("script", q.name, f"{p}:1")
     order = {"binary": 0, "command": 1, "main": 1, "run": 1, "module": 2, "package": 3, "library": 3, "services": 4, "container": 4, "scripts": 5, "script": 6}
     short = r.name.rsplit("/", 1)[-1].lower()
+    same_name = Counter(x["name"] for x in out if x["kind"] == "binary")  # asm-offsets in each architecture is a step of the build
 
     def key(x: dict) -> tuple:
         same = x["name"].rsplit("/", 1)[-1].lower() in (short, "python -m " + short)
         p = x["at"].rsplit(":", 1)[0]
-        return (0 if same and (order.get(x["kind"], 9) < 4 or "/" not in p) else 1, order.get(x["kind"], 9), bool(SUPPORT.search(x["at"])), -(rank or {}).get(x["target"] if x["target"] in by else p, 0), x["at"].count("/"), x["at"])
+        return (0 if same and (order.get(x["kind"], 9) < 4 or "/" not in p) else 1, order.get(x["kind"], 9) + (3 if same_name[x["name"]] > 4 else 0), bool(SUPPORT.search(x["at"])), -(rank or {}).get(x["target"] if x["target"] in by else p, 0), x["at"].count("/"), x["at"])
 
     return sorted(out, key=key)
 
 
 # Code that supports a project and is seldom its core.
-SUPPORT = re.compile(r"(?:^|/)\.[\w-]+/|(?:^|/)(?:scripts?|tools?|ci|bench\w*|hack|website|site|docs?|migrations)/|(?:^|/)(?:setup|build)\.\w+$|\.config\.\w+$")
+SUPPORT = re.compile(r"(?:^|/)\.[\w-]+/|(?:^|/)(?:scripts?|tools?|ci|bench\w*|hack|website|site|docs?|[Dd]ocumentation|migrations)/|(?:^|/)(?:setup|build)\.\w+$|\.config\.\w+$")
 
 SURFACES = (
     ("HTTP route", re.compile(r"@\w+\.(get|post|put|delete|patch|route|websocket)\(\s*[frb]?[\"']([^\"']*)|\b(?:app|router|fastify|server|api|mux|r)\.(get|post|put|delete|patch|all|HandleFunc|Handle)\(\s*[\"'`](/[^\"'`]*)|\.route\(\s*\"(/[^\"]*)\"|\b(?:pathname|(?:url|req|request|self|r)\.(?:path|URL\.Path))\s*===?\s*[\"'`](/[^\"'`]*)|@(Get|Post|Put|Delete|Patch|Request)Mapping\(\s{0,20}(?:(?:value|path)\s{0,9}=\s{0,9})?\{?\s{0,20}\"([^\"]*)\"", re.IGNORECASE)),

@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter, defaultdict
-from functools import cache
+from functools import cache, cached_property, lru_cache
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -58,6 +58,19 @@ def parsers(langs: set[str]) -> dict:
     return {k: Parser(Language(getattr(import_module(where[k][0]), where[k][1])())) for k in langs & set(where)}
 
 
+_SYSCALL = re.compile(rb"^((?:COMPAT_)?)SYSCALL_DEFINE\d\(\s{0,40}(\w{1,80}+)([^(){};]{0,2000}+)\)(?=\s{0,40}\{)", re.MULTILINE)
+
+
+def _syscalls(data: bytes) -> bytes:
+    """The macro with which the Linux kernel defines sys_read, as the function that it makes. The lines stay."""
+    def function(m: re.Match) -> bytes:
+        words = [w.strip() for w in m[3].split(b",")][1:]  # a type, a name, a type, a name
+        params = b", ".join(b" ".join(words[i : i + 2]) for i in range(0, len(words), 2)) or b"void"
+        return b"long " + (b"compat_" if m[1] else b"") + b"sys_" + m[2] + b"(" + params.replace(b"\n", b" ") + b")" + b"\n" * m[0].count(b"\n")
+
+    return _SYSCALL.sub(function, data)
+
+
 class Walk:
     """One file."""
 
@@ -74,10 +87,11 @@ class Walk:
         self.given: set[str] = set()  # its parameters
         self.home: list[str] = []  # the owner of each function around
         self.foreign = False  # in a block with another this
+        self.extends = False  # in an extension function, whose receiver comes before the type around it
         self.usings = 0
 
     def run(self) -> None:
-        root = self.parser.parse(self.f.data).root_node
+        root = self.parser.parse(_syscalls(self.f.data) if self.g == "C" and b"SYSCALL_DEFINE" in self.f.data else self.f.data).root_node
         if any(c.type == "ERROR" and (c.end_point[0] - c.start_point[0]) * 2 > root.end_point[0] for c in root.children):
             self.x.failed.append(self.f.path)  # the grammar does not read most of it
         self.usings = len(self._all(root, "namespace_declaration", "namespace_definition")) if self.g in ("C#", "PHP") else 0
@@ -170,7 +184,7 @@ class Walk:
         if not test and re.fullmatch(rf"{_ID}[?!]?", name):
             c = self.x.add_call(fn, self.f.path, at.start_point[0] + 1, name, qual, form)
             c.n, c.space, c.outer, c.dot = n, self.space, ".".join(self.chain), dot
-            if self.foreign and (form == "free" or qual.startswith("self:")):
+            if self.foreign and (form == "free" or qual.startswith(("self:", "field:"))):
                 c.qual = MANY
 
     def local(self, name: str) -> str:
@@ -200,8 +214,8 @@ class Walk:
                     return f"@{s[head]}" + (f"|{rest}" if rest else "") if sure else MANY
             if self.bound[head]:
                 return MANY
-            if not rest and owner and self.g in ("C", "C#", "Kotlin", "Scala", "Swift") and (owner, head) in self.x.fields:
-                return f"self:{owner}|{head}"  # a field without this
+            if not rest and owner and self.g in ("C", "C#", "Kotlin", "Scala", "Swift") and not self.extends:
+                return f"field:{owner}|{head}"  # perhaps a field without this: another file can say so
         return q if re.fullmatch(rf"\\?{_ID}(?:(?:\.|::|\\){_ID})*", q) else MANY
 
     # ------------------------------------------------ the walk
@@ -350,12 +364,14 @@ class Walk:
             self.bound, self.given = bound(self.g, part), set(params)
         self.home.append(mine or owner)
         self.scopes.append(params)
+        extends, self.extends = self.extends, self.extends or (self.g == "Kotlin" and bool(owner) and mine not in ("", owner))
         if body is None:
             self.walk(c, mine or owner, made, test)
         elif self.g in ("Scala", "Zig"):
             self.node(body, mine or owner, made, test)  # the body can be one expression
         else:
             self.walk(body, mine or owner, made, test)
+        self.extends = extends
         self.scopes.pop()
         self.home.pop()
         if outside:
@@ -845,7 +861,7 @@ class Walk:
                 self.bind(self.text(left), made)
                 self.scopes[-1].setdefault(self.text(left), made)
             elif m := re.fullmatch(r"\$this->(\w+)", self.text(left)):
-                self.field(owner, m[1], made) if made or not self.x.fields.get((owner, m[1])) else None
+                self.field(owner, m[1], made) if made or all(p != self.f.path for _, p in self.x.fields.get((owner, m[1]), ())) else None
             return True
         if t == "function_call_expression":
             g = c.child_by_field_name("function")
@@ -951,6 +967,22 @@ class More:
         self.packages = {os.path.dirname(p) for p in names if p == "Package.swift" or p.endswith("/Package.swift")}
         self.apps = sorted(self.mains, key=len, reverse=True)
         self.roots = {os.path.dirname(p) for p in names if PurePosixPath(p).name in ("Gemfile", "composer.json", "Package.swift") or p.endswith(".gemspec")}
+        self.decl: dict[tuple[str, str], set[str]] = defaultdict(set)  # (type, function): the files that declare it
+        for p, rows in self.x.declared.items():
+            for k in rows:
+                self.decl[k].add(p)
+        self.called: dict[str, dict[str, str]] = defaultdict(dict)  # an alias: the file, and what it stands for there
+        for p, also in self.x.alias.items():
+            for k, v in also.items():
+                self.called[k][p] = v
+
+    def declares(self, key: tuple[str, str], ctx: str) -> set[str]:
+        """The files that declare a function, of this one and of those that it includes."""
+        rows = self.decl.get(key)
+        if not rows:
+            return set()
+        vis = self.seen(ctx)
+        return {p for p in rows if p == ctx or p in vis}
 
     # ------------------------------------------------ files
 
@@ -994,17 +1026,29 @@ class More:
         return ""
 
     @cache  # noqa: B019
+    def includes(self, p: str) -> tuple[str, ...]:
+        return tuple(q for k, v in self.x.imports.get(p, {}).items() if k.startswith("#") and (q := self.file(v, p)))
+
+    @lru_cache(maxsize=6_000)  # noqa: B019 - the calls of one file come together
     def seen(self, ctx: str) -> frozenset[str]:
         """The files that this one includes, requires, or sources, also through others."""
         out: set[str] = set()
         stack = [ctx]
         while stack and len(out) < 3000:
-            p = stack.pop()
-            for k, v in self.x.imports.get(p, {}).items():
-                if k.startswith("#") and (q := self.file(v, p)) and q not in out and q != ctx:
+            for q in self.includes(stack.pop()):
+                if q not in out and q != ctx:
                     out.add(q)
                     stack.append(q)
         return frozenset(out)
+
+    @lru_cache(maxsize=6_000)  # noqa: B019
+    def using(self, ctx: str) -> frozenset[str]:
+        """The namespaces that this file, or one that it includes, opens."""
+        return frozenset(v for p in (ctx, *self.seen(ctx)) if p in self.opens for v in self.opens[p])
+
+    @cached_property
+    def opens(self) -> dict[str, list[str]]:
+        return {p: vs for p, m in self.x.imports.items() if (vs := [v for k, v in m.items() if k.startswith("*")])}
 
     @cache  # noqa: B019
     def module(self, p: str) -> str:
@@ -1132,7 +1176,8 @@ class More:
 
     def aliases(self, name: str, ctx: str) -> str | None:
         """What an alias of this file or of one that it includes stands for. "?" if they differ."""
-        got = {self.x.alias[p][name] for p in (ctx, *self.seen(ctx)) if name in self.x.alias.get(p, {})}
+        rows = self.called.get(name)
+        got = {v for p, v in rows.items() if p == ctx or p in self.seen(ctx)} if rows else set()
         return None if not got else next(iter(got)) if len(got) == 1 else MANY
 
     def spaces(self, ctx: str, space: str) -> list[str]:
@@ -1163,7 +1208,7 @@ class More:
         for o in around:
             if o and (f := [c for c in found if c.outer == o]):
                 return f
-        using = {v for p in (ctx, *vis) for k, v in self.x.imports.get(p, {}).items() if k.startswith("*")}
+        using = self.using(ctx)
         for s in self.spaces(ctx, space):
             if f := [c for c in found if c.space == s and not c.outer]:
                 return f
@@ -1247,12 +1292,12 @@ class More:
 
     def _c_functions(self, cs: list[Def], here: list[Def], c: Call) -> list[Def]:
         vis = self.seen(c.path)
-        heads = {h for h in (*vis, c.path) if ("", c.name) in self.x.declared.get(h, ())}
+        heads = self.declares(("", c.name), c.path)
         found = here + [d for d in cs if d.path in vis and d not in here]
         found += [d for d in cs if d not in found and not d.static and d.kind == "function" and heads and (heads - {c.path}) & self.seen(d.path)]
         if not found:
             return []
-        using = {v for p in (c.path, *vis) for k, v in self.x.imports.get(p, {}).items() if k.startswith("*")}
+        using = self.using(c.path)
         sees = self.spaces(c.path, c.space)
         for s in sees:
             # A declaration in an inner namespace hides what is outside, also if its definition is not here.
@@ -1309,13 +1354,13 @@ class More:
             if g in _IMPLICIT and me and me.outer:
                 if own is None:
                     return [], False  # its type is not known, so that a method of it can be meant
-                if g == "C" and any(c.name in self.x.alias.get(h, {}) for h in (ctx, *self.seen(ctx))):
+                if g == "C" and self.aliases(c.name, ctx) is not None:
                     return methods, False  # using Base::name
                 got = self._kind(self.methods(own, c.name), me, g) or (self._kind(self.r.kin.find(own[0], c.name, above=True) or self.r.kin.joined(own[0], c.name), me, g) if len(own) == 1 else [])
                 if got:
                     return self._bound(got, methods)
                 names = {own[0].name, *(t.name for t in self.r.kin.chain(own[0]) if t is not None)}
-                if any((n, c.name) in self.x.declared.get(h, ()) for n in names for h in (ctx, *self.seen(ctx))):
+                if any(self.declares((n, c.name), ctx) for n in names):
                     return methods, False  # declared in the type, and defined elsewhere
                 if any((n, c.name) in self.x.fields for n in names) or len(me.outer.split(".")) > 1 and g != "C":
                     return self.functions(c.name, c), False
@@ -1339,7 +1384,7 @@ class More:
             real = self.aliases(segs[0], ctx)
             segs = segs if real is None else [*real.split("::"), *segs[1:]]
             vis = self.seen(ctx)
-            heads = {h for h in (*vis, ctx) if ("", c.name) in self.x.declared.get(h, ())}
+            heads = self.declares(("", c.name), ctx)
             fs = [d for d in cs if not d.owner and d.kind == "function" and (d.path == ctx or d.path in vis or (not d.static and heads and (heads - {ctx}) & self.seen(d.path)))]
             return [d for d in fs if _within(segs, d.space.split("::"))], True
         q = c.qual
@@ -1352,7 +1397,7 @@ class More:
             own = self.mine(c, me)
             if own is None:
                 return methods, False
-            if not fld and g == "C" and any(c.name in self.x.alias.get(h, {}) for h in (ctx, *self.seen(ctx))):
+            if not fld and g == "C" and self.aliases(c.name, ctx) is not None:
                 return methods, False
             if not fld:
                 got = self._kind(self.methods(own, c.name), me, g) or (self._kind(self.r.kin.find(own[0], c.name, above=True) or self.r.kin.joined(own[0], c.name), me, g) if len(own) == 1 else [])
@@ -1395,8 +1440,28 @@ class More:
     def _bound(self, found: list[Def], methods: list[Def]) -> tuple[list[Def], bool]:
         if not found:
             return methods, False
-        loose = any(d.loose or (d.owner, d.name) in self.x.loose or (d.owner, "*") in self.x.loose for d in found)
+        loose = any(d.loose or (d.owner, "*") in self.x.loose or any((o, d.name) in self.x.loose for o in (d.owner, *self.over(d.owner))) for d in found)
         return found, not loose
+
+    @cached_property
+    def up(self) -> dict[str, set[str]]:
+        out: dict[str, set[str]] = defaultdict(set)
+        for (p, t), bs in self.x.bases.items():
+            if self.r.lang.get(p) == "C":
+                out[t.split("::")[-1].split(".")[-1]] |= {b.split("::")[-1].split("<")[0].strip() for b in bs}
+        return out
+
+    @cache  # noqa: B019
+    def over(self, name: str) -> frozenset[str]:
+        """The types above a C++ type. One of them can declare a method virtual, and the type itself need not say it again."""
+        out: set[str] = set()
+        stack = [name]
+        while stack:
+            for b in self.up.get(stack.pop(), ()):
+                if b not in out:
+                    out.add(b)
+                    stack.append(b)
+        return frozenset(out)
 
     def _field(self, owners: list[Def], fld: str, c: Call, methods: list[Def]) -> tuple[list[Def], bool]:
         o = owners[0]

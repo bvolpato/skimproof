@@ -76,7 +76,7 @@ Keep in mind: It was not tested in a storm. [88]
 
 > Skim https://github.com/bvolpato/ivygrep
 
-A repository, or a folder of code, becomes one page that a new contributor reads in 10 to 15 minutes: the parts and **a picture of who calls whom that a script draws from the calls**, flows in which **each arrow cites the line of the call**, the words of the project, what is stored and where, **recipes for a change with each place that it needs**, the rules that a first change can break, and limits. See the [page about ivygrep](https://bvolpato.github.io/skimproof/demos/ivygrep.html): 84,921 lines of source in 14 minutes.
+A repository, or a folder of code, becomes one page that a new contributor reads in 10 to 15 minutes (20 to 27 for the largest, such as Linux): the parts and **a picture of who calls whom that a script draws from the calls**, flows in which **each arrow cites the line of the call**, the words of the project, what is stored and where, **recipes for a change with each place that it needs**, the rules that a first change can break, and limits. See the [page about ivygrep](https://bvolpato.github.io/skimproof/demos/ivygrep.html): 84,921 lines of source in 14 minutes.
 
 <p align="center">
   <a href="https://bvolpato.github.io/skimproof/demos/ivygrep.html"><img src="https://raw.githubusercontent.com/bvolpato/skimproof/main/assets/repository.png" width="620" alt="The page of a repository: boxes for the parts with arrows for the calls between them, and below it a flow in which each step names two functions and shows the line of the call."></a>
@@ -86,7 +86,7 @@ A repository, or a folder of code, becomes one page that a new contributor reads
 |---|---|---|---|
 | 1 | `skimproof capture <folder or repository link>` sorts the committed files into source, tests, generated, and vendored code, parses the source, and writes a map of what is central | script | no |
 | 2 | The agent writes `outline.json`: the parts, the flows, and what is set aside. `build` checks that each source file has a place, and writes `focus.md`, the code to read | **your agent** | **yes** |
-| 3 | The agent reads the code and writes `brief.md` | **your agent** | **yes** |
+| 3 | The agent reads the code, writes `notes.md` (the questions that an expert would ask, with proved answers), and then `brief.md` | **your agent** | **yes** |
 | 4 | `skimproof build <folder>` checks each citation and arrow, draws the picture, and writes `brief.html` | script | no |
 
 - **An arrow is proved, a name match, or inferred, and the page shows which.** Proved: an import, a path, or a known type names the target. On ten public projects, 37,002 of 37,009 proved calls had the same target in the Go type checker, the TypeScript compiler, clang, or [jedi](https://github.com/davidhalter/jedi) ([how](https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md#calls)). The other languages have tests with small projects only. Name match: the line names it, and the type is not known. Inferred: HTTP, a queue, a trait. The picture counts proved calls, and a dashed line is a step of a flow that the syntax does not prove.
@@ -97,7 +97,7 @@ A repository, or a folder of code, becomes one page that a new contributor reads
 
 Calls are parsed for Rust, Go, Java, Python, JavaScript, TypeScript (Node, Bun, and `tsconfig` paths), C, C++, C#, Kotlin, Scala, Swift, Ruby, PHP, shell, and Zig. In other languages, files can be cited, and arrows are name matches or inferred. The skill has what it needs. In Python, install `skimproof[code]`. For a very large repository, give a folder of it. For more depth, add `--team` (several readers, two to three times the tokens).
 
-Tested on three public repositories with 15 questions each that were written from the code before any page existed ([evals/CODE.md](https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md)). Closed book, fresh readers answered 73% to 85% of the points from the page, and 2% to 8% from the README. Readers who explored the code with the questions in hand answered 90% to 97%. One page costs 300,000 to 540,000 tokens and 6 to 12 minutes.
+Tested on three public repositories with 15 questions each that were written from the code before any page existed ([evals/CODE.md](https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md)). Closed book, fresh readers answered 73% to 85% of the points from the page, and 2% to 8% from the README. Readers who explored the code with the questions in hand answered 90% to 97%. On nine other public repositories, from 53,000 lines (helm) to 31 million (Linux), a page holds 67% to 86% of the points of an exam that was written before the page. One page costs 460,000 to 910,000 tokens and 11 to 25 minutes, and an optional reader that opens the code costs 340,000 to 610,000 more.
 
 ## Use it from Python
 

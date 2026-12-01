@@ -95,7 +95,7 @@ def _choose(d: Path, code: Code, o: dict, budget: int, flows: list[str] | None =
     outof: dict[int, dict[int, float]] = defaultdict(dict)
     at: dict[int, dict[int, list[int]]] = defaultdict(lambda: defaultdict(list))
     call_lines: dict[str, set[int]] = defaultdict(set)
-    for caller, path, line, to, how in code.data["edges"]:
+    for caller, path, line, to, how in code.edges:
         call_lines[path].add(line)
         into[to] += 1 if how == "proved" else 0.3
         if caller >= 0 and caller != to:

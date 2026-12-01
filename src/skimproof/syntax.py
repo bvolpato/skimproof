@@ -8,10 +8,14 @@ from __future__ import annotations
 
 import json
 import os
+import pickle
 import re
+import subprocess
 import sys
+import threading
 import tomllib
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import PurePosixPath
@@ -27,7 +31,7 @@ PROVED, NAME = "proved", "name"
 MANY = "?"  # a name that the file binds to two things
 
 
-@dataclass(eq=False)
+@dataclass(eq=False, slots=True)
 class Def:
     id: int
     path: str
@@ -54,7 +58,7 @@ class Def:
         return f"{self.owner}.{self.name}" if self.owner else self.name
 
 
-@dataclass
+@dataclass(slots=True)
 class Call:
     caller: int  # -1 is the body of the file
     path: str
@@ -124,24 +128,199 @@ def index(r: Repo) -> Index:
     x = Index()
     files = [f for f in r.of("source", "example", "test") if f.data]
     langs = {f.lang for f in files}
-    if langs & {"C++", "CUDA"}:  # the headers of a C++ project are C++
+    if langs & {"C++", "CUDA"}:  # the headers of a C++ project are C++, and in a C project only those next to C++
+        plus = sum(f.lines for f in files if f.lang in ("C++", "CUDA"))
+        mostly_c = plus * 8 < sum(f.lines for f in files if f.lang == "C" and not f.path.endswith(".h"))
         for f in files:
-            if f.lang == "C" and f.path.endswith(".h"):
+            if f.lang == "C" and f.path.endswith(".h") and (not mostly_c or _PLUS.search(f.data)):
                 f.lang = "C++"
         langs = {f.lang for f in files}
     parsers = _parsers(langs)
-    for f in files:
-        if f.lang in parsers:
-            try:
-                if f.lang in grammars.FAMILY:
-                    grammars.Walk(x, f, parsers[f.lang], partial(_define, x)).run()
-                else:
-                    _File(x, f, parsers[f.lang]).run()
-            except RecursionError:
-                x.failed.append(f.path)
+    files = [f for f in files if f.lang in parsers]
+    if sum(len(f.data) for f in files) > MANY_BYTES and (os.cpu_count() or 1) > 2:
+        _parse_apart(x, files)
+    else:
+        _parse(x, files, parsers)
+    for c in x.calls:
+        if c.qual.startswith("field:"):
+            owner, _, name = c.qual[6:].partition("|")
+            said = x.fields.get((owner, name), ())
+            stem = os.path.splitext(c.path)[0]
+            seen = {v.rsplit("/", 1)[-1].lstrip("<") for k, v in x.imports.get(c.path, {}).items() if k.startswith("#")} if said else set()
+            # Another file with a type of this name says nothing, unless it is a header of this one.
+            mine = any(p == c.path or os.path.splitext(p)[0] == stem or p.rsplit("/", 1)[-1] in seen for _, p in said)
+            c.qual = f"self:{owner}|{name}" if mine else name
     grammars.namespaces(x)
     _Resolver(x, r).run()
     return x
+
+
+_PLUS = re.compile(rb"^[ \t]{0,40}(?:(?:inline[ \t]{1,9})?namespace\b|template[ \t]{0,9}<|using[ \t]{1,9}(?:namespace\b|\w{1,60}[ \t]{0,9}=|\w{1,60}::)|class[ \t]{1,9}\w[\w \t:]{0,80}[{:]|(?:public|private|protected)[ \t]{0,9}:)|\bstd::", re.MULTILINE)
+MANY_BYTES = 8_000_000  # of source: from here on, several processes parse it
+
+
+def _parse(x: Index, files: list[File], parsers: dict) -> None:
+    """In a thread of its own, so that the same nesting is too deep in one process and in several."""
+    failed: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            _parse_here(x, files, parsers)
+        except BaseException as e:
+            failed.append(e)
+
+    before = threading.stack_size(64 * 1024 * 1024)
+    try:
+        t = threading.Thread(target=run)
+        t.start()
+    finally:
+        threading.stack_size(before)
+    t.join()
+    if failed:
+        raise failed[0]
+
+
+def _parse_here(x: Index, files: list[File], parsers: dict) -> None:
+    for f in files:
+        try:
+            if f.lang in grammars.FAMILY:
+                grammars.Walk(x, f, parsers[f.lang], partial(_define, x)).run()
+            else:
+                flow = f.lang == "JavaScript" and bool(_IS_FLOW.search(f.data[:1500]))
+                _File(x, f, parsers["TSX" if flow else f.lang], flow).run()
+        except RecursionError:
+            x.failed.append(f.path)
+
+
+def _work() -> None:
+    """What a process of `_parse_apart` does. It reads its files from standard input, and writes their index."""
+    files = pickle.load(sys.stdin.buffer)
+    x = Index()
+    _parse(x, files, _parsers({f.lang for f in files}))
+    pickle.dump(x, sys.stdout.buffer, protocol=5)
+
+
+def _parse_apart(x: Index, files: list[File]) -> None:
+    """Parse in several processes. The result is the same as from one, because the parts are joined in order. A file that ends a process only fails itself."""
+    # Not multiprocessing: it would run the script of a caller of the library again.
+    cmd = [sys.executable, "-I", "-c", f"import sys; sys.path[:] = {[str(p) for p in sys.path if p]!r}; from skimproof.syntax import _work; _work()"]
+    try:
+        ready = not subprocess.run(cmd, input=pickle.dumps([]), capture_output=True, timeout=120).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        ready = False
+    if not ready:  # there is no Python to start, for example in a frozen program
+        _parse(x, files, _parsers({f.lang for f in files}))
+        return
+    few = max(2, min(12, (os.cpu_count() or 4) - 2))
+    each = max(1_500_000, sum(len(f.data) for f in files) // (few * 4))
+    parts: list[list[File]] = [[]]
+    size = 0
+    for f in files:
+        if size + len(f.data) > each and parts[-1]:
+            parts.append([])
+            size = 0
+        parts[-1].append(f)
+        size += len(f.data)
+
+    def run(part: list[File]) -> list[Index]:
+        try:
+            done = subprocess.run(cmd, input=pickle.dumps(part, protocol=5), capture_output=True, timeout=60 + sum(len(f.data) for f in part) // 20_000)
+            if not done.returncode:
+                return [pickle.loads(done.stdout)]
+        except subprocess.TimeoutExpired:
+            pass
+        if len(part) == 1:
+            return [Index(failed=[part[0].path])]
+        half = len(part) // 2
+        return run(part[:half]) + run(part[half:])
+
+    with ThreadPoolExecutor(few) as pool:
+        for found in pool.map(run, parts):
+            for y in found:
+                _join(x, y)
+
+
+def _join(x: Index, y: Index) -> None:
+    base = len(x.defs)
+    for d in y.defs:
+        d.id += base
+    for c in y.calls:
+        if c.caller >= 0:
+            c.caller += base
+    x.defs += y.defs
+    x.calls += y.calls
+    x.imports.update(y.imports)
+    x.test_lines.update(y.test_lines)
+    x.failed += y.failed
+    x.loose |= y.loose
+    x.hidden |= y.hidden
+    for k, v in y.fields.items():
+        x.fields[k] |= v
+    for k, v in y.declared.items():
+        x.declared[k] |= v
+    for k, w in y.protos.items():
+        x.protos[k] += w
+    for k, a in y.alias.items():
+        x.alias[k].update(a)
+    for k, b in y.bases.items():
+        x.bases[k] += b
+
+
+# JavaScript with the types of Flow, as TypeScript reads them: what only Flow has is taken out, and each line stays a line.
+# These are parts of types. A name that a function binds must stay bound, or a call of it looks like a call of an import.
+_FLOW = [
+    (re.compile(rb"(?<=[:=|<,(&>\[])(\s{0,40})\?(?=\s{0,40}[A-Za-z_$({\[|\"'])"), lambda m: m[1] + b" "),  # ?T
+    (re.compile(rb"\{\|(?!\|)"), lambda m: b"{ "),
+    (re.compile(rb"(?<!\|)\|\}"), lambda m: b" }"),
+    (re.compile(rb"^([ \t]{0,40}(?:export\s{1,9})?)opaque(?=\s{1,9}type\b)", re.MULTILINE), lambda m: m[1]),
+    (re.compile(rb"\bimport(\s{1,9})typeof\b"), lambda m: b"import" + m[1] + b"type"),
+    (re.compile(rb"(?<=[{,;])(\s{0,200})[+-](?=(?:\w{1,80}|\[[^\]\n]{0,120}\])\??\s{0,9}:)"), lambda m: m[1]),  # +name: T
+    (re.compile(rb"([,{;]\s{0,200})\.\.\.(?=\s{0,200}(?:,\s{0,200})?\})"), lambda m: m[1]),
+    (re.compile(rb"\binterface(?:\s{1,40}extends\s{1,40}[\w$.]{1,80})?(?=\s{0,40}\{)"), lambda m: b" "),
+]
+_FLOW_PLAIN = re.compile(rb"any|boolean|number|string|symbol|bigint|undefined|unknown|never|object")
+_FLOW_WORD = re.compile(rb"void|null")
+_FLOW_TYPES = re.compile(rb"[\w$.\s|&,?]*(?:(?:<[^<>()]{0,120}>|(?<=\w)\[\])[\w$.\s|&,?]*)*")  # A | B, Array<T>, T[]
+_FLOW_NAME = re.compile(rb"([A-Za-z_$][\w$.]{0,120})(<[^<>()=;]{1,160}>)?\Z")
+_IS_FLOW = re.compile(rb"^[ \t]{0,40}(?:/\*+|//|\*)[^\n]{0,200}@flow(?![\w-])", re.MULTILINE)
+
+
+def _flow(data: bytes) -> bytes:
+    for pat, to in _FLOW:
+        data = pat.sub(lambda m, to=to: (new := to(m)) + b"\n" * (m[0].count(b"\n") - new.count(b"\n")), data)
+    out: list[bytes] = []
+    at = 0
+    for m in re.finditer(rb"=>", data):  # a function type can have a parameter with no name: T => T, (A | B) => T, (() => T) => T
+        end = len(data[max(0, m.start() - 200) : m.start()].rstrip()) + max(0, m.start() - 200)
+        if end <= at:
+            continue
+        new = None
+        if data[end - 1 : end] == b")":
+            depth, i = 0, end - 1
+            while i >= max(at, end - 600):
+                depth += (data[i] == 41) - (data[i] == 40)
+                if not depth:
+                    break
+                i -= 1
+            else:
+                continue
+            start, inside = i, data[i + 1 : end - 1]
+            if _FLOW_PLAIN.fullmatch(inside.strip()):
+                new = b"(" + inside + b": any)"
+            elif _FLOW_WORD.fullmatch(inside.strip()):
+                new = b"(_: " + inside + b")"
+            elif re.match(rb"\s*\(", inside) and b"=>" in inside or re.search(rb"[|&>]|\w\[\]", inside) and _FLOW_TYPES.fullmatch(inside):
+                new = b"(_: " + inside + b")"
+        elif name := _FLOW_NAME.search(data, max(at, end - 300), end):
+            start = name.start()
+            new = b"(_: " + name[0] + b")" if name[2] or b"." in name[1] else b"(" + name[0] + b")"
+            if data[max(0, start - 1) : start] in (b")", b"]", b"."):
+                new = None
+        before = data[max(0, start - 60) : start].rstrip() if new else b""
+        if new and not (before.endswith(b":") and before[:-1].rstrip().endswith(b")")):  # (x: A): T => ... is an arrow function with a return type
+            out += [data[at:start], new]
+            at = end
+    return b"".join(out) + data[at:]
 
 
 def _define(x: Index, n, name: str, owner: str, kind: str, test: bool, path: str, lines: list[str]) -> int:
@@ -174,20 +353,22 @@ _LAMBDA = {"lambda", "arrow_function", "function_expression", "generator_functio
 _RUST_TEST = re.compile(r"#\[\s*(?:cfg\s*\(\s*(?:test\b|all\s*\(\s*test\b|any\s*\(\s*test\b)|(?:[\w:]+::)?test\b|bench\b|rstest\b|proptest\b)")
 _WRAP = re.compile(r"(?:[\w:.]*\b)?(?:Arc|Rc|Box|Option|Mutex|RwLock|RefCell|Cell|OnceLock|OnceCell|Pin|Cow|Optional|Promise|Awaited|ClassVar|Annotated|Final|Readonly|MutexGuard|RwLockReadGuard|RwLockWriteGuard)\s*[<\[](.*)[>\]]$", re.DOTALL)
 _NOTHING = {"None", "null", "undefined", "nil"}
+_WRAPPER = re.compile(r"memo|forwardRef|observer|useCallback|useEvent|useEffectEvent|debounce|throttle|once|memoize\w*|cache|fn|fnUntraced|with[A-Z]\w*|define[A-Z]\w*|create\w*(?:Handler|Thunk|Action|Middleware)|\w*Handler")
 
 
 class _File:
-    def __init__(self, x: Index, f: File, parser) -> None:
-        self.x, self.f, self.parser = x, f, parser
+    def __init__(self, x: Index, f: File, parser, flow: bool = False) -> None:
+        self.x, self.f, self.parser, self.flow = x, f, parser, flow
         self.lang = "JS" if f.lang in ("TypeScript", "TSX", "JavaScript") else f.lang
         self.imports: dict[str, str] = {}
         # One scope for the file and one for each function: names that code binds there, with the type if the code says it, or "".
         self.scopes: list[dict[str, str]] = [{}]
         self.space, self.chain, self.bound, self.given = "", [], Counter(), set()  # in Java: the package, the types around, and what a method binds
         self.generic: set[str] = set()
+        self.bodies: list[int] = []  # the functions around, as nodes
 
     def run(self) -> None:
-        root = self.parser.parse(self.f.data).root_node
+        root = self.parser.parse(_flow(self.f.data) if self.flow else self.f.data).root_node
         if self.lang == "Java" and (m := re.search(rb"^[ \t]{0,40}package[ \t]+([\w.]+)[ \t]*;", self.f.data, re.MULTILINE)):
             self.space = m[1].decode()
         self.x.imports[self.f.path] = self.imports
@@ -414,7 +595,9 @@ class _File:
             own = self._python_locals(body)
             self.fresh = set(own) - set(scope)
             scope = {**own, **scope}
+        self.bodies += [c.id, body.id]
         self._inside(body, scope, owner, made, test)
+        del self.bodies[-2:]
         self.fresh = before
 
     fresh: set[str] = set()
@@ -473,6 +656,10 @@ class _File:
             if v is not None and v.type in _LAMBDA and nm is not None and nm.type in ("identifier", "property_identifier", "private_property_identifier"):
                 mine = owner if t in ("public_field_definition", "field_definition") else ""
                 self._function(c, v, self.text(nm), mine, test, "" if t != "pair" else "held")
+                return
+            if t == "variable_declarator" and nm is not None and nm.type == "identifier" and self._settled(c, fn) and (inner := self._wrapped(v)) is not None:
+                self._around(v, inner, owner, fn, test)
+                self._function(c, inner, self.text(nm), "", test)
                 return
             if t == "variable_declarator" and nm is not None:
                 self._call(c, owner, fn, test)
@@ -546,6 +733,47 @@ class _File:
             return
         self._call(c, owner, fn, test)
         self._walk(c, owner, fn, test)
+
+    def _settled(self, c, fn: int) -> bool:
+        """A const of the file, or of the body of the function around it. In a block or in a callback, its name is only there."""
+        line = c.parent
+        if line is None or line.type != "lexical_declaration" or not self.text(line.children[0]) == "const":
+            return False
+        up = line.parent
+        if fn < 0:
+            return up is not None and up.type in ("program", "export_statement")
+        return up is not None and up.parent is not None and up.parent.id in self.bodies[-2:]
+
+    def _wrapped(self, v):
+        """The function in memo(() => ...), Effect.fn("name")(function* () ...), or forwardRef(function Row() ...). A call such as items.map(x => ...) makes a value, and no function."""
+        for _ in range(3):
+            if v is None or v.type != "call_expression":
+                return None
+            f, args = v.child_by_field_name("function"), v.child_by_field_name("arguments")
+            kids = args.named_children if args is not None else []
+            while f is not None and f.type == "call_expression":  # Effect.fn("name")(...)
+                f = f.child_by_field_name("function")
+            name = self.text(f.child_by_field_name("property") if f is not None and f.type == "member_expression" else f)
+            if f is None or f.type not in ("identifier", "member_expression") or any(k.type == "call_expression" for k in f.named_children):
+                return None
+            lambdas = [k for k in kids if k.type in _LAMBDA]
+            if len(lambdas) == 1:
+                return lambdas[0] if lambdas[0].type == "generator_function" or _WRAPPER.fullmatch(name) else None
+            inner = [k for k in kids if k.type == "call_expression"]
+            v = inner[0] if len(inner) == 1 and not lambdas and _WRAPPER.fullmatch(name) else None
+        return None
+
+    def _around(self, v, inner, owner: str, fn: int, test: bool) -> None:
+        """The calls of the wrappers, and what else they get."""
+        self._call(v, owner, fn, test)
+        for k in v.named_children:
+            for a in k.named_children if k.type == "arguments" else [k]:
+                if a.id == inner.id:
+                    continue
+                if a.type == "call_expression" and a.start_byte <= inner.start_byte and inner.end_byte <= a.end_byte:
+                    self._around(a, inner, owner, fn, test)
+                else:
+                    self._node(a, owner, fn, test)
 
     def _bases(self, c) -> list[str]:
         """What a class extends, in order. A type that cannot be read is "?", and it can have any method."""
@@ -643,8 +871,8 @@ class _File:
                     return f"@{s[m[1]]}" + (f"|{m[2]}" if m[2] else "") if sure else MANY
             if self.bound[m[1]]:
                 return MANY
-            if self.lang == "Java" and owner and not m[2] and (owner, m[1]) in self.x.fields:
-                return f"self:{owner}|{m[1]}"  # a field without this
+            if self.lang == "Java" and owner and not m[2]:
+                return f"field:{owner}|{m[1]}"  # perhaps a field without this: another file can say so
             return q
         return q if re.fullmatch(r"[\w$]+(?:\.[\w$]+)+", q) else MANY
 
@@ -1035,7 +1263,12 @@ class _Resolver:
                 each = [of(self.kin.chain(k)) for k in self.kin.leaves(me)]
                 got = set().union(*each) if each and all(each) else set()
         types = {t.partition("!")[0] for t, _ in got}
-        return next(iter(got)) if len(types) == 1 and MANY not in types else None
+        if len(types) != 1 or MANY in types:
+            return None
+        rows = sorted(got)
+        if len(rows) > 1 and len({tuple(sorted(d.id for d in self.class_of(t.partition("!")[0], p) or [])) for t, p in rows}) > 1:
+            return None  # two files mean two types by one name
+        return rows[0]
 
     # ------------------------------------------------ calls
 

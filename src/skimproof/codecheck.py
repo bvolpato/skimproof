@@ -7,10 +7,10 @@ import re
 from pathlib import Path, PurePosixPath
 
 from .codemap import Code
-from .codeplan import check_outline, outline, part_of
+from .codeplan import check_outline, outline, part_of, size, source_lines
 
 WIDE, TOO_WIDE = 60, 140  # lines in one citation
-CITE = re.compile(r"([^\s\[\],]+):(\d+)(?:-(\d+))?$")
+CITE = re.compile(r"([^\s\[\],]+):(\d{1,9})(?:-(\d{1,9}))?$")
 LABEL = {"proved": "proved", "name": "name match", "inferred": "inferred"}
 
 
@@ -46,6 +46,14 @@ def values(code: Code, anchors: list[dict]) -> list[dict]:
 
 def wiring(code: Code, s: dict) -> list[dict]:
     """For a step that no call shows: the lines where the name that is called gets the function or the type that runs, such as self.reader = FileReader(path)."""
+    memo_w = code.__dict__.setdefault("_wiring", {})
+    key = (s.get("call"), s.get("to"), s.get("t"))
+    if key not in memo_w:
+        memo_w[key] = _wiring(code, s)
+    return memo_w[key]
+
+
+def _wiring(code: Code, s: dict) -> list[dict]:
     call, to = anchor(code, s.get("call") or ""), anchor(code, s.get("to") or "")
     if not call or not to:
         return []
@@ -53,11 +61,12 @@ def wiring(code: Code, s: dict) -> list[dict]:
     goals = {_last(s["t"]), *(i for i in _ids(s["t"]) if len(i) > 3)}
     out: list[dict] = []
     memo = code.__dict__.setdefault("_texts", {})
-    for p in sorted(code.files, key=lambda p: (p not in (call["code"], to["code"]), p)):
-        if code.files[p]["k"] != "source" or not used or len(out) >= 2:
+    some = {p for g in goals for p in code.holding(g)} if code.large else code.files
+    for p in sorted(some, key=lambda p: (p not in (call["code"], to["code"]), p)):
+        if code.files.get(p, {}).get("k") != "source" or not used or len(out) >= 2:
             continue
         if p not in memo:
-            memo[p] = (code.d / "code" / p).read_text(encoding="utf-8", errors="replace") if p in code.paths else ""
+            memo[p] = code.read(p) if p in code.paths else ""
         if not any(g in memo[p] for g in goals) or not any(u in memo[p] for u in used):
             continue
         for n, line in enumerate(code.lines(p), 1):
@@ -66,6 +75,58 @@ def wiring(code: Code, s: dict) -> list[dict]:
                 if m and m[1] in used and any(re.search(rf"\b{re.escape(g)}\b", m[2]) for g in goals) and not (p == call["code"] and call["a"] <= n <= call["b"]):
                     out.append({"code": p, "a": n, "b": n, "quote": line, "value": m[1]})
                     break
+    return out
+
+
+def _places(code: Code, text: str) -> tuple[list[tuple[str, int, int]], set[int]]:
+    """The lines of code and the sentences of documents that a text cites."""
+    lines: list[tuple[str, int, int]] = []
+    said: set[int] = set()
+    for group in re.findall(r"\[([^\[\]]+)\]", text):
+        for word in re.split(r"[\s,;]+|->|~>", group):
+            if m := CITE.fullmatch(word):
+                if path := code.find(m[1]):
+                    lines.append((path, int(m[2]), int(m[3] or m[2])))
+            elif m := re.fullmatch(r"(\d{1,9})(?:-(\d{1,9}))?", word):
+                said |= set(range(int(m[1]), min(int(m[2] or m[1]), int(m[1]) + 60) + 1))
+    return lines, said
+
+
+def notes(d: Path, code: Code) -> tuple[list[tuple[str, list[str]]], list[str]]:
+    """The questions of notes.md with their facts, and what is not complete."""
+    p = d / "notes.md"
+    if not p.exists():
+        return [], [f"{p} is not there. It has the questions and the facts that the page must answer."]
+    asked: list[tuple[str, list[str]]] = []
+    for line in p.read_text(encoding="utf-8", errors="replace").split("\n"):
+        if m := re.match(r"\s*(?:[#*-]+\s*)?Q(?:uestion)?\s*\d*\s*[:.)]\s*(\S.*)", line):
+            asked.append((m[1].strip("* "), []))
+        elif asked and (m := re.match(r"\s*[-*]\s+(\S.*)", line)):
+            asked[-1][1].append(m[1])
+    bad = []
+    need = sum(size(source_lines(code))[3])
+    if len(asked) < need:
+        bad.append(f"{len(asked)} questions. Write {need}, each in a line that starts with `Q:`, and its facts below it, each in a line that starts with `- `.")
+    for q, facts in asked:
+        shown = [f for f in facts if any(_places(code, f))]
+        if len(shown) < 3:
+            bad.append(f"{q[:90]!r} has {len(shown)} fact{'s' * (len(shown) != 1)} with a place that exists. Write 3 to 5, each with its lines or sentences in brackets.")
+    return asked, bad
+
+
+def unsaid(d: Path, code: Code) -> list[str]:
+    """The facts of notes.md whose place the page does not cite."""
+    asked, _ = notes(d, code)
+    lines, said = _places(code, (d / "brief.md").read_text(encoding="utf-8", errors="replace"))
+    by: dict[str, list[tuple[int, int]]] = {}
+    for p, a, b in lines:
+        by.setdefault(p, []).append((a, b))
+    out = []
+    for q, facts in asked:
+        for f in facts:
+            mine, docs = _places(code, f)
+            if (mine or docs) and not docs & said and not any(a <= y + 8 and x <= b + 8 for p, x, y in mine for a, b in by.get(p, [])):
+                out.append(f"{re.sub(r'\s*\[[^\]]*\]', '', f)[:110]} ({q[:50]})")
     return out
 
 
@@ -84,11 +145,11 @@ def why_lost(code: Code, cite: str) -> str:
 def numbers(text: str) -> set[str]:
     """The values that lines of code state, also as 64 * 1024, 1 << 20, 0xFF, 30_000, 0.85 as 85, or a time in other units."""
     out: set[float] = set()
-    number = r"(?:0x[0-9a-fA-F_]{1,18}|\d[\d_]{0,18}(?:\.\d{1,12})?)"
+    number = r"(?:0x_?[0-9a-fA-F][0-9a-fA-F_]{0,17}|\d[\d_]{0,18}(?:\.\d{1,12})?)"
     for line in text.split("\n"):
         for m in re.finditer(rf"(?<![\w.]){number}(?![\da-fA-F])(?:\s*(?:\*|<<|\+|-)\s*{number})*", line):
             raw = m[0]
-            vals = [float(int(x, 16)) if x.startswith("0x") else float(x.replace("_", "")) for x in re.findall(number, raw)]
+            vals = [float(int(x.replace("_", ""), 16)) if x.startswith("0x") else float(x.replace("_", "")) for x in re.findall(number, raw)]
             out.update(vals)
             if len(vals) > 1:
                 try:
@@ -300,12 +361,13 @@ def places(code: Code, name: str) -> list[tuple[str, int, int]]:
     pat, stem = forms(name), re.split(r"[_\-\s]+|(?<=[a-z0-9])(?=[A-Z])", name)[0].lower()
     order = {"source": 0, "example": 1, "config": 1, "test": 2}
     out = []
-    for p in code.paths:
+    first = re.split(r"[_\-\s]+|(?<=[a-z0-9])(?=[A-Z])", name)[0]
+    for p in code.holding(first, stem, stem.capitalize(), stem.upper(), first[:1].lower() + first[1:], first[:1].upper() + first[1:]):
         kind = code.files.get(p, {}).get("k", "doc")
         if kind == "generated":
             continue
         if p not in memo:
-            memo[p] = (code.d / "code" / p).read_text(encoding="utf-8", errors="replace")
+            memo[p] = code.read(p)
         if stem in memo[p].lower() and (hits := list(pat.finditer(memo[p]))):
             out.append((order.get(kind, 3), -len(hits), p, memo[p][: hits[0].start()].count("\n") + 1))
     return [(p, -n, line) for _, n, p, line in sorted(out)]
@@ -409,7 +471,7 @@ def _names(code: Code, b: dict, w: str, advice: bool) -> list[tuple[str, str, st
         ids = [x for x in re.findall(r"[A-Za-z_][\w]*", flat.lstrip("_") if mark.startswith("-") else mark) if len(x) > 2]
         if not ids or mark.strip() in ("--help", "--version") or mark.strip() in said or flat.strip("_") in loose:
             continue
-        unknown = [x for x in ids if x not in code.words and x not in have]
+        unknown = [x for x in ids if x not in have and not code.knows(x)]
         one = not re.search(r"\s", mark.strip())
         if unknown and (one or any("_" in x or re.search(r"[a-z][A-Z]", x) for x in unknown)):
             out.append(("error", "symbol", w, f"`{mark}`: {next((x for x in unknown if one or '_' in x or re.search(r'[a-z][A-Z]', x)), unknown[0])!r} is nowhere in this repository"))

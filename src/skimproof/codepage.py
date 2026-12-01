@@ -62,7 +62,7 @@ def step(b: dict, rich) -> str:
 
 def links(code: Code, home: dict[str, str]) -> dict[tuple[str, str], list[list]]:
     out: dict[tuple[str, str], list[list]] = defaultdict(list)
-    for row in code.data["edges"]:
+    for row in code.edges:
         if row[4] != "proved":
             continue
         a, b = home.get(row[1]), home.get(code.defs[row[3]]["path"])
@@ -71,14 +71,16 @@ def links(code: Code, home: dict[str, str]) -> dict[tuple[str, str], list[list]]
     return out
 
 
-def _layers(names: list[str], w: Counter) -> list[list[str]]:
-    """Callers above what they call. A call against this order is drawn as a curve at the side."""
+def _layers(names: list[str], w: Counter, starts: Counter | None = None) -> list[list[str]]:
+    """Callers above what they call, and the part where most flows start on top: others also call its helpers. A call against this order is drawn as a curve at the side."""
+    starts = starts or Counter()
+    first = max(starts.values(), default=0)
     left, order = list(names), []
     while left:  # the next one is called the least by the others, for what it calls
         def rank(n: str) -> tuple[float, int]:
             into = sum(w[m, n] for m in left if m != n)
             outof = sum(w[n, m] for m in left if m != n)
-            return (into / (into + outof + 0.5) if into or outof else 2, names.index(n))
+            return ((into / (into + outof + 0.5) if into or outof else 2) - (0.5 * starts[n] / first if first else 0), names.index(n))
         n = min(left, key=rank)
         order.append(n)
         left.remove(n)
@@ -152,7 +154,8 @@ def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str
     hops = sorted(k for k in steps if not w[k])
     top = max(w.values(), default=1)
     keep, base = _drawn(names, w, steps)
-    rows = _layers(names, Counter({k: w[k] or 0.12 * top for k in [*w, *hops]}))
+    starts = Counter(home.get(code.find(str(f.get("start", "")).partition(":")[0]), "") for f in o.get("flows", []) if isinstance(f, dict))
+    rows = _layers(names, Counter({k: w[k] or 0.12 * top for k in [*w, *hops]}), Counter({k: n for k, n in starts.items() if k}))
     W, H, GX, GY, M = 184, 78, 20, 60, 44
     width = max(len(r) for r in rows) * (W + GX) - GX + 2 * M
     width = max(width, 640)
@@ -228,7 +231,7 @@ def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str
 
 
 def _k(n: int) -> str:
-    return f"{n / 1000:.0f}k" if n >= 9_500 else f"{n / 1000:.1f}k" if n >= 1_000 else str(n)
+    return f"{n / 1e6:.1f}M" if n >= 999_500 else f"{n / 1000:.0f}k" if n >= 9_500 else f"{n / 1000:.1f}k" if n >= 1_000 else str(n)
 
 
 def _fit(text: str, n: int, most: int = 2) -> list[str]:

@@ -295,7 +295,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 flow.append((f'<details class="s" {attrs}><summary>\x00TAG\x00{said}&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details>{more and f"<p class=gos>{more}</p>"}', label, bool(x.get("bullet"))))
             if rows:
                 heads = group[0]["heads"] + [""] * (len(group[0]["cells"]) - len(group[0]["heads"]))
-                put(f'<div class="tw"><table><thead><tr>{"".join(f"<th>{_rich(h)}</th>" for h in heads)}<th class="nc"><span class="vh">Quotes</span></th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
+                put(f'<div class="tw"><table{' class="ch"' if [h.strip().lower() for h in heads[-2:]] == ["start at", "then"] else ""}><thead><tr>{"".join(f"<th>{_rich(h)}</th>" for h in heads)}<th class="nc"><span class="vh">Quotes</span></th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
         elif b["kind"] == "figure" and S.figs.get(b["fig"], {}).get("view"):
             f, m = S.figs[b["fig"]], lfig.get(b["fig"], {})
             # A figure in the brief carries the units that it shows, and so their sentences.
