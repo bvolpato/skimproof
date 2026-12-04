@@ -9,6 +9,7 @@ import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property, lru_cache
+from itertools import groupby
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
@@ -43,6 +44,21 @@ def cite(p: str) -> str:
     return re.sub(r"[\s\[\],`%]", lambda m: f"%{ord(m[0]):02X}", p)
 
 
+def _combine(keys, orders, offset: int) -> dict[str, float]:
+    """Give tied files the same share of the rank scores they occupy."""
+    score = dict.fromkeys(keys, 0.0)
+    for ranks, weight in orders:
+        ordered = sorted((k for k in score if ranks.get(k, 0) > 0), key=ranks.get, reverse=True)
+        i = offset
+        for _, group in groupby(ordered, key=ranks.get):
+            tied = list(group)
+            share = sum(weight / j for j in range(i, i + len(tied))) / len(tied)
+            for k in tied:
+                score[k] += share
+            i += len(tied)
+    return score
+
+
 class Ranks:
     """Four orders of the source files, and one that joins them. Each alone misleads: callees are utilities, changes follow the current work, and size follows style."""
 
@@ -66,16 +82,18 @@ class Ranks:
         self.edges = Counter({k: math.sqrt(v) for k, v in links.items()})
         self.foundation = pagerank(self.files, self.edges)
         self.conductor = pagerank(self.files, Counter({(b, a): w for (a, b), w in self.edges.items()}))
+        # PageRank gives isolated nodes a positive baseline. It is not evidence of a call.
+        for p in mine - {a for a, _ in links}:
+            self.conductor[p] = 0
+        for p in mine - {b for _, b in links}:
+            self.foundation[p] = 0
         self.hot = {p: r.churn[p] for p in self.files}
         self.size = {f.path: f.lines - x.test_lines[f.path] for f in r.of("source")}
         self.orders = ((self.conductor, 1.3), (self.foundation, 1.0), (self.hot, 0.8), (self.size, 0.7))
-        score: dict[str, float] = dict.fromkeys(self.files, 0.0)
-        for ranks, weight in self.orders:
-            for i, p in enumerate(sorted((p for p in self.files if ranks.get(p, 0) > 0), key=lambda p: -ranks[p])):
-                score[p] += weight / (10 + i)
+        score = _combine(self.files, self.orders, 10)
         for p in self.files:
             # Scripts and build files support a project, and they are seldom its core.
-            if SUPPORT.search(p) or not self.edges and len(self.files) > 30:
+            if SUPPORT.search(p):
                 score[p] *= 0.55
         self.score = score
         self.lines = {p: self.size[p] for p in self.files}
@@ -93,13 +111,17 @@ class Ranks:
         """The folders of the table, the most central first: what many others use, what changes often for its size, and what uses many others."""
         lines = {k: max(1, sum(self.size[p] for p in ps)) for k, ps in self.folders.items()}
         busy = {k: sum(self.hot[p] for p in ps) / math.sqrt(lines[k]) for k, ps in self.folders.items()}
-        score: dict[str, float] = dict.fromkeys(self.folders, 0.0)
-        for ranks, weight in (({k: len(self.fan_in[k]) for k in self.folders}, 1.6), (busy, 0.7), ({k: len(self.fan_out[k]) for k in self.folders}, 0.5), (lines, 0.3)):
-            for i, k in enumerate(sorted((k for k in self.folders if ranks[k] > 0), key=lambda k: -ranks[k])):
-                score[k] += weight / (6 + i)
+        score = _combine(self.folders, (({k: len(self.fan_in[k]) for k in self.folders}, 1.6), (busy, 0.7), ({k: len(self.fan_out[k]) for k in self.folders}, 0.5), (lines, 0.3)), 6)
         for k in score:
             if SUPPORT.search(k + "/x") or k.endswith((", other folders", "other small folders")):
                 score[k] *= 0.5
+        # Splitting one large directory should not give all its children the first slots.
+        siblings: Counter = Counter()
+        for k in sorted(score, key=lambda k: -score[k]):
+            parent = k.rpartition("/")[0]
+            if parent:
+                score[k] /= math.sqrt(1 + siblings[parent])
+                siblings[parent] += 1
         return sorted(score, key=lambda k: -score[k])
 
     @cached_property
@@ -110,17 +132,15 @@ class Ranks:
         # In a very large project, the first files of one order are all from its largest folders. So each area gives some.
         best: dict[str, list[str]] = {}
         for k, ps in self.folders.items():
-            score: dict[str, float] = dict.fromkeys(ps, 0.0)
-            for ranks, weight in self.orders:
-                for i, p in enumerate(sorted((p for p in ps if ranks.get(p, 0) > 0), key=lambda p: -ranks[p])):
-                    score[p] += weight / (4 + i)
+            score = _combine(ps, self.orders, 4)
             best[k] = sorted(ps, key=lambda p: -score[p] * (0.55 if SUPPORT.search(p) else 1))
         first: list[str] = []
         n = len(self.areas)
         for turn in range(6):
             for k in self.areas[: max(3, n >> turn)]:
                 first += best[k][turn : turn + 1]
-        return first + [p for p in rest if p not in set(first)]
+        seen = set(first)
+        return first + [p for p in rest if p not in seen]
 
     def roles(self, p: str) -> list[str]:
         n = max(5, min(15, len(self.files) // 6))
@@ -460,7 +480,8 @@ class Code:
 
     def lines(self, path: str) -> list[str]:
         if path not in self._lines:
-            self._lines[path] = (self.d / "code" / path).read_text(encoding="utf-8", errors="replace").split("\n") if path in self.paths else []
+            raw = (self.d / "code" / path).read_bytes().decode("utf-8", "replace") if path in self.paths else ""
+            self._lines[path] = raw.replace("\r\n", "\n").removesuffix("\n").split("\n") if raw else []
         return self._lines[path]
 
     def text(self, path: str, a: int, b: int) -> str:

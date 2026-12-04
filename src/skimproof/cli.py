@@ -149,7 +149,9 @@ def build(d: Path, part: str = "") -> int:
 
         if rows := missing(d, open_code(d)):
             print("missing: the reader of the code misses these facts. Open each place. If it is right, put it on the page, in the place of what is worth less:\n" + "\n".join(rows))
-        if (d / "notes.md").exists() and (lost := unsaid(d, open_code(d))):
+        if (d / "focus.md").exists() and not (d / "notes.md").exists():
+            print("No notes.md is available to check which important facts the page may have missed.")
+        elif (d / "notes.md").exists() and (lost := unsaid(d, open_code(d))):
             print(f"notes: the page cites no place of {_n(len(lost), 'fact')} of notes.md. Is each on the page in other words, or worth less than what is there?\n" + "\n".join(f"  {x}" for x in lost[:20]))
     if not any(i.code == "json" for i in r.issues):
         print("\n".join(risky(d)) + "\n" if risky(d) else "", end="")

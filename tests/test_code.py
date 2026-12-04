@@ -349,7 +349,7 @@ def test_a_page(bundle):
     page = r.page.read_text()
     commit = json.loads((bundle.path / "code.json").read_text())["commit"]
     assert f"https://github.com/acme/pump/blob/{commit}/src/pump/cli.py#L15" in page
-    assert "Of 2 arrows, the syntax proves 2" in page and "valvelib" in page and "2.1.0" in page
+    assert "Of 2 arrows, the syntax resolves 2" in page and "valvelib" in page and "2.1.0" in page
     assert 'data-a="CLI" data-b="Core"' in page and str(bundle.path.parent) not in page
     s = next(x for x in r.statements if x.text.startswith("The command"))
     assert (s.quotes[0].document, s.quotes[0].number) == ("src/pump/cli.py", 11) and "def main" in s.quotes[0].text
@@ -393,12 +393,12 @@ def test_what_stops_a_page(bundle, old, new, code):
 def test_an_inferred_arrow_needs_no_call(bundle):
     text = BRIEF.replace("3. CLI `main` -> Core `Store.save_run`: stores the run. [src/pump/cli.py:16 -> src/pump/store.py:5-6]", "3. CLI `main` ~> Core `Store.join`: a queue carries it. [src/pump/cli.py:13 ~> src/pump/store.py:8-9]")
     r = put(bundle, text)
-    assert errors(r) == [] and "1 are inferred" in r.page.read_text()
+    assert errors(r) == [] and "1 is inferred" in r.page.read_text()
 
 
 def test_a_call_that_only_fits_by_name_is_labeled(bundle):
     r = put(bundle, BRIEF.replace("src/pump/cli.py:16 -> src/pump/store.py:5-6", "src/pump/cli.py:17 -> src/pump/store.py:5-6"))
-    assert errors(r) == [] and "1 fit by name" in r.page.read_text()
+    assert errors(r) == [] and "1 matches by name only" in r.page.read_text()
 
 
 def test_values_that_code_states_in_another_form():
@@ -408,6 +408,10 @@ def test_values_that_code_states_in_another_form():
 @pytest.mark.parametrize("change, said", [
     ({"parts": [OUTLINE["parts"][0], {"name": "Core", "files": ["src/pump/store.py"]}]}, "src/pump/motor.py"),
     ({"flows": [{"name": "A run", "start": "src/pump/cli.py:900"}]}, "no line"),
+    ({"flows": [{"name": "A run", "start": "src/pump/cli.py:0"}]}, "no line"),
+    ({"flows": [{"name": "A run", "start": "src/pump/cli.py:4-999"}]}, "no line"),
+    ({"flows": [{"name": "A run", "start": "src/pump/cli.py:4", "steps": 2}]}, "steps"),
+    ({"parts": [{"name": "Core", "files": [3]}]}, "globs"),
     ({"flows": []}, "no flows"),
     ({"parts": [*OUTLINE["parts"], {"name": "Ghost", "files": ["nothing/**"]}]}, "no file matches"),
 ])
@@ -461,11 +465,21 @@ def test_a_team_with_a_model(project, tmp_path):
         seen.append(p)
         if "a JSON object that says how" in p:
             return json.dumps(two) if len(seen) > 1 else json.dumps({"parts": []})  # refused one time
-        return BRIEF if "the page from these drafts" in p else f"## Part: Core\n`spin` returns the liters. [src/pump/motor.py:10-11]\nDraft {len(seen)}. [src/pump/motor.py:10]\n"
+        return BRIEF if "the page from these drafts" in p else f"## Part: Core\n`spin` returns the liters. [src/pump/motor.py:10-11]\nDraft {len(seen)}. [tests/test_motor.py:5]\n"
 
     r = skimproof.skim(project, tmp_path / "b", llm=model, ocr="none", team=True)
     assert r.page and errors(r) == [] and len(seen) == 5 and "no flows" in seen[1]
     assert seen[-1].count("<draft>") == 2 and {t.name for t in r.bundle.tasks} == {"01", "02", "brief"}
+    assert all("Pump moves water." in prompt for prompt in seen[2:4])
+    assert "5\t    start_motor(1)" in seen[-1] and "11\t    return liters" in seen[-1]
+
+
+def test_failed_rebuild_removes_old_code_review_tasks(bundle):
+    assert put(bundle).page
+    tasks = [bundle.path / name for name in ("check.task.md", "check.keys.txt")]
+    assert all(p.exists() for p in tasks)
+    assert not put(bundle, BRIEF + "\nA bad citation. [missing.py:1]\n").page
+    assert not any(p.exists() for p in tasks)
 
 
 def test_a_second_reader_gets_the_lines_and_what_is_around(bundle):
@@ -520,7 +534,7 @@ def test_a_path_with_brackets_and_a_flag_with_hyphens(tmp_path):
     assert at in (b.path / "map.md").read_text()
     (b.path / "outline.json").write_text(json.dumps({"parts": [{"name": "App", "files": ["app/**"]}, {"name": "Rest", "files": ["m*.py"]}], "flows": [{"name": "A run", "start": f"{at}:5"}]}))
     r = put(b, f"# P\n## Answer\nIt returns `--dry-run` and `show` runs. [{at}:1-2]\n## The parts\n| Part | What |\n| --- | --- |\n| App | `show` [{at}:1-2] |\n| Rest | It is 1. [m0.py:1] |\n## What happens when\n### A run\n1. App `start` -> App `show`: returns it. [{at}:6 -> {at}:1-2]\n")
-    assert errors(r) == [] and "the syntax proves 1" in r.page.read_text()
+    assert errors(r) == [] and "the syntax resolves 1" in r.page.read_text()
 
 
 def test_the_longer_glob_wins_and_a_part_without_files_is_an_error(bundle):
@@ -584,6 +598,28 @@ def test_the_reading_copy_has_the_methods_of_a_long_class(tmp_path):
     codeplan.focus(b.path)
     text = (b.path / "focus.md").read_text()
     assert "step_12" in text and "the end" in text
+
+
+def test_both_reading_copies_keep_the_lines_requested_by_the_planner(tmp_path):
+    files = dict(FILES)
+    files["src/pump/reset.py"] = "def reset():\n" + "    left = 1\n" * 260 + "    lost = left\n    return lost\n"
+    files["src/pump/record.proto"] = 'syntax = "proto3";\nmessage Air {\n' + "".join(f"    bool filled_{i} = {i};\n" for i in range(1, 23)) + "}\n"
+    write(tmp_path / "p", files)
+    b = skimproof.capture(tmp_path / "p", tmp_path / "b", ocr="none")
+    o = dict(OUTLINE, flows=[dict(OUTLINE["flows"][0], steps=["src/pump/reset.py:262", "src/pump/record.proto:2-24"])])
+    b.tasks[0].save(json.dumps(o))
+    codeplan.focus(b.path)
+    for text in ((b.path / "focus.md").read_text(), b.tasks[-1].prompt):
+        assert "262\t    lost = left" in text and "2\tmessage Air" in text
+        assert "12\t    bool filled_10" in text and "24\t    bool filled_22" in text
+
+
+def test_the_model_planner_sees_the_command_even_when_helpers_dominate(tmp_path):
+    helpers = "\n".join(f"def step_{i}():\n    return step_{(i + 1) % 80}()\n" for i in range(80))
+    write(tmp_path / "p", {**FILES, "src/pump/cycle.py": helpers})
+    b = skimproof.capture(tmp_path / "p", tmp_path / "b", ocr="none")
+    code = b.tasks[0].prompt.split("<code>")[-1]
+    assert '5\tpump = "pump.cli:main"' in code
 
 
 @pytest.mark.parametrize("config", [
@@ -844,16 +880,16 @@ def test_the_tree_of_calls_of_a_function(tmp_path):
 
 def test_a_reader_that_opens_the_code(bundle):
     r = put(bundle)
-    task = (bundle.path / "check.task.md").read_text()
+    task = (bundle.path / "check.keys.txt").read_text()
     key = re.search(r"line \d+: (\w{12})  .*starts the motor", task)[1]
     other = re.search(r"line \d+: (\w{12})  .*above 40 liters", task)[1]
     (bundle.path / "check.json").write_text(json.dumps([{"key": key, "verdict": "wrong", "why": "it opens no valve, src/pump/cli.py:14"}, {"key": other, "verdict": "right", "why": ""}]))
     r = skimproof.build(bundle)
     assert r.page and [(i.code, i.text) for i in r.errors] == [("refuted", "wrong: it opens no valve, src/pump/cli.py:14")]
     html = r.page.read_text()
-    assert "looked for what is false in 2 statements and found 1: 1 of them is open." in html and "A reader that opened the code: wrong." in html
+    assert "A code reader checked 2 of 7 current statements and flagged 1." in html and "A reader that opened the code: wrong." in html
     r = put(bundle, BRIEF.replace("opens the valve, starts the motor", "starts the motor"))
-    assert not r.errors and "in 2 statements and found 1: it is changed since." in r.page.read_text()
+    assert not r.errors and "A code reader checked 1 of 7 current statements and flagged 0." in r.page.read_text()
     (bundle.path / "check.json").write_text('[{"key": "x", "verdict": "bad"}]')
     assert [i.code for i in skimproof.build(bundle).errors] == ["json"]
 
@@ -931,6 +967,101 @@ def test_an_extract_keeps_a_fence_whole():
     assert "Two." in repo.extract(text, 12)
 
 
+def test_an_overview_and_readme_references_survive_a_crowded_tree(tmp_path, monkeypatch):
+    monkeypatch.setattr(repo, "WIDE", 1)
+    prose = "This explains how a pump delivers water. " * 16
+    files = {"a.c": "void run() {}\n", "README": "See docs/starting.rst and [the model][m].\n\n[m]: ./docs/model.md#pump\n",
+             "docs/starting.rst": prose + "start", "docs/model.md": prose + "model",
+             "CONCEPTS.md": prose + "purpose", "app/lib/client/ARCHITECTURE.md": prose + "client",
+             "docs/architecture/README.md": "[History](./history-service.md)",
+             "docs/architecture/history-service.md": prose + "events", "HISTORY.md": prose + "old"}
+    for folder in ("", "app/lib/client/"):
+        files.update({f"{folder}other{i}.md": prose + str(i) for i in range(8)})
+    write(tmp_path, files)
+    take, _ = repo.documents(repo.inventory(tmp_path), terms={"PumpEngine"})
+    assert {"CONCEPTS.md", "app/lib/client/ARCHITECTURE.md", "docs/starting.rst", "docs/model.md"} <= {f.path for f in take}
+    assert "docs/architecture/history-service.md" in {f.path for f in take} and "HISTORY.md" not in {f.path for f in take}
+
+
+def test_an_index_links_short_chapters_by_encoded_and_root_paths(tmp_path):
+    files = {"docs/architecture/index.md": "[State](state%20model.md#durability) [Queue](/docs/queue/)",
+             "docs/architecture/state model.md": "States are durable.", "docs/queue/index.md": "Messages expire."}
+    write(tmp_path, files)
+    take, _ = repo.documents(repo.inventory(tmp_path))
+    assert {f.path for f in take} == set(files)
+
+
+def test_a_large_readme_paragraph_keeps_a_marked_prefix(tmp_path):
+    body = "The pump delivers water. " * 7_000
+    write(tmp_path, {"README.md": body})
+    take, _ = repo.documents(repo.inventory(tmp_path))
+    assert take[0].text.startswith("The pump delivers water.") and take[0].text.rstrip().endswith("…")
+    assert len(take[0].text.split()) <= repo.DOC_WORDS < take[0].cut
+    assert " ".join(repo.extract("# Pump\n\n" + body, 12).split()[2:-1]) == " ".join(body.split()[:9])
+    write(tmp_path, {"README.md": "~~~\n" + body + "\n~~~"})
+    take, left = repo.documents(repo.inventory(tmp_path))
+    assert not take and left[0][0].path == "README.md"
+
+
+def test_a_section_sample_does_not_treat_a_shell_comment_as_a_heading():
+    text = "Start\n=====\n\nRun this.\n\n```sh\n# Install\n" + "x " * 80 + "\n```\n\nLimits\n------\n\nStops on overflow."
+    short = repo.extract(text, 20)
+    assert "Stops on overflow." in short and "Install" not in short and "```" not in short
+
+
+def test_an_unconnected_file_gains_no_rank_from_its_spelling(tmp_path):
+    write(tmp_path, {"a.py": "def a(): pass\n", "z.py": "def z(): pass\n"})
+    r = repo.inventory(tmp_path)
+    ranks = codemap.Ranks(r, syntax.index(r))
+    assert ranks.score["a.py"] == ranks.score["z.py"]
+    assert not ranks.roles("a.py")
+
+
+def test_declaring_a_callback_does_not_prove_the_outer_function_calls_its_target(tmp_path):
+    write(tmp_path / "p", {**FILES, "extra.py": "def flush():\n    return 1\n\ndef setup():\n    def callback():\n        return flush()\n    return callback\n"})
+    code = codemap.open_code(skimproof.capture(tmp_path / "p", tmp_path / "b", ocr="none").path)
+    step = {"s": "setup", "t": "flush", "call": "extra.py:6", "to": "extra.py:1-2", "arrow": "->"}
+    assert codecheck.step(code, {"step": step})[0] != "proved"
+    assert codecheck.step(code, {"step": {**step, "s": "callback"}}) == ("proved", [])
+
+
+def test_python_deferred_expressions_only_prove_immediate_calls(tmp_path):
+    got = only(tmp_path, {"main.py": """def fetch(): return []
+def process(x): return x
+def setup():
+    callback = lambda x=fetch(): process(x)
+    items = (process(y) for x in fetch() if process(x) for y in process(x))
+    return callback, items
+"""})("main.py")
+    for line in (4, 5):
+        assert got["fetch", line][0] == "proved"
+        assert got.get(("process", line), ("",))[0] != "proved"
+
+
+def test_note_coverage_matches_prefixed_sentence_numbers(bundle):
+    code = codemap.open_code(bundle.path)
+    (bundle.path / "notes.md").write_text("Q: What happens?\n- First [s1-s2]\n- Second [3]\n- Third [s4]\n")
+    (bundle.path / "brief.md").write_text("First [2]\nSecond [s3]\n")
+    assert codecheck.unsaid(bundle.path, code) == ["Third (What happens?)"]
+
+
+@pytest.mark.browser
+def test_repository_figures_come_from_the_snapshot(project, tmp_path, monkeypatch):
+    import importlib
+
+    ingest = importlib.import_module("skimproof.ingest")
+    write(project, {"README.md": "# Pump\n\n![Water](img/water.svg)\n\n![Other](https://example.org/diagram.png)\n",
+                    "img/water.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"><text y="20">Water</text></svg>'})
+    git(project, "add", ".")
+    git(project, "commit", "-m", "Add a diagram")
+    calls = []
+    monkeypatch.setattr(ingest, "_fetch", lambda _, __, url: (calls.append(url), ""))
+    src = ingest.ingest([str(project)], tmp_path / "result", run_ocr="none")
+    assert not calls
+    assert any(f.get("native") for f in src["figures"])
+    assert any(not f.get("native") and f.get("flags") for f in src["figures"])
+
+
 def test_the_name_of_a_system_call(tmp_path):
     write(tmp_path, {"fs/rw.c": "static long ksys_seek(int fd)\n{\n\treturn fd;\n}\n\nSYSCALL_DEFINE3(seek, unsigned int, fd,\n\t\tlong, at, int, how)\n{\n\treturn ksys_seek(fd);\n}\n"})
     x = syntax.index(repo.inventory(tmp_path))
@@ -990,12 +1121,31 @@ def test_the_notes_come_before_the_page(bundle, capsys):
     assert {x.split(" (")[0] for x in codecheck.unsaid(d, code)} == {"The store keeps runs."}
 
 
+def test_a_note_needs_real_lines_and_document_sentences(bundle):
+    d = bundle.path
+    facts = "- A run. [1]\n- It spins. [src/pump/motor.py:7]\n- Stops here. [1 999999 src/pump/motor.py:999]\n"
+    (d / "notes.md").write_text("".join(f"Q: Question {i}?\n{facts}" for i in range(10)))
+    errors = codecheck.notes(d, codemap.open_code(d))[1]
+    assert any("999999" in e for e in errors) and any("motor.py:999" in e for e in errors)
+    assert any(i.code == "notes" for i in put(bundle).issues)
+
+
+def test_a_reader_verdict_does_not_move_to_a_different_flow(bundle):
+    put(bundle)
+    task = (bundle.path / "check.keys.txt").read_text()
+    key = re.search(r"line \d+: (\w{12})  .*refuses more", task)[1]
+    (bundle.path / "check.json").write_text(json.dumps([{"key": key, "verdict": "right"}]))
+    r = put(bundle, BRIEF.replace("### A run", "### A retry"))
+    assert key not in (bundle.path / "check.keys.txt").read_text()
+    assert "No second reader" in r.page.read_text()
+
+
 def test_what_the_reader_of_the_code_misses(bundle, capsys):
     put(bundle)
     assert cli.main(["build", str(bundle.path)]) == 0 and "missing:" not in capsys.readouterr().out
-    task = (bundle.path / "check.task.md").read_text()
+    task = (bundle.path / "check.keys.txt").read_text()
     key = re.search(r"^line \d+: (\S+)", task, re.MULTILINE)[1]
-    assert "missing.json" in task and "Before you open the page" in task
+    assert key not in (bundle.path / "check.task.md").read_text()
     (bundle.path / "missing.json").write_text(json.dumps({"missing": [{"fact": "The pump spins.", "at": "src/pump/motor.py:7", "why": "it stops"}, {"fact": "No such place.", "at": "src/no.py:1"}], "least": [key, "zzz"]}))
     assert cli.main(["build", str(bundle.path)]) == 0
     out = capsys.readouterr().out

@@ -87,13 +87,16 @@ def _places(code: Code, text: str) -> tuple[list[tuple[str, int, int]], set[int]
             if m := CITE.fullmatch(word):
                 if path := code.find(m[1]):
                     lines.append((path, int(m[2]), int(m[3] or m[2])))
-            elif m := re.fullmatch(r"(\d{1,9})(?:-(\d{1,9}))?", word):
+            elif m := re.fullmatch(r"s?(\d{1,9})(?:-s?(\d{1,9}))?", word):
                 said |= set(range(int(m[1]), min(int(m[2] or m[1]), int(m[1]) + 60) + 1))
     return lines, said
 
 
 def notes(d: Path, code: Code) -> tuple[list[tuple[str, list[str]]], list[str]]:
     """The questions of notes.md with their facts, and what is not complete."""
+    from .bundle import load
+    from .checks import _cited
+
     p = d / "notes.md"
     if not p.exists():
         return [], [f"{p} is not there. It has the questions and the facts that the page must answer."]
@@ -105,10 +108,29 @@ def notes(d: Path, code: Code) -> tuple[list[tuple[str, list[str]]], list[str]]:
             asked[-1][1].append(m[1])
     bad = []
     need = sum(size(source_lines(code))[3])
-    if len(asked) < need:
-        bad.append(f"{len(asked)} questions. Write {need}, each in a line that starts with `Q:`, and its facts below it, each in a line that starts with `- `.")
+    distinct = {" ".join(q.split()).casefold() for q, _ in asked}
+    if len(distinct) < need:
+        bad.append(f"Found {len(distinct)} distinct questions. Write {need}, each on a line that starts with `Q:`. Put the facts below it, each on a line that starts with `- `.")
+    ids = {int(s["id"][1:]) for s in load(d)["sentences"]}
     for q, facts in asked:
-        shown = [f for f in facts if any(_places(code, f))]
+        shown = set()
+        for f in facts:
+            body, cites = _cited(f, True)
+            if not body or not cites:
+                bad.append(f"Missing a fact or its citation in {f[:100]!r}.")
+                continue
+            valid = True
+            for c in cites:
+                if m := re.fullmatch(r"s?(\d{1,9})(?:-s?(\d{1,9}))?", c):
+                    a, b = int(m[1]), int(m[2] or m[1])
+                    if a <= b and b - a < len(ids) and all(i in ids for i in range(a, b + 1)):
+                        continue
+                elif anchor(code, c):
+                    continue
+                bad.append(f"{q[:90]!r} cites an invalid place [{c}].")
+                valid = False
+            if valid:
+                shown.add(body)
         if len(shown) < 3:
             bad.append(f"{q[:90]!r} has {len(shown)} fact{'s' * (len(shown) != 1)} with a place that exists. Write 3 to 5, each with its lines or sentences in brackets.")
     return asked, bad
@@ -125,7 +147,7 @@ def unsaid(d: Path, code: Code) -> list[str]:
     for q, facts in asked:
         for f in facts:
             mine, docs = _places(code, f)
-            if (mine or docs) and not docs & said and not any(a <= y + 8 and x <= b + 8 for p, x, y in mine for a, b in by.get(p, [])):
+            if (mine or docs) and not docs & said and not any(a <= y and x <= b for p, x, y in mine for a, b in by.get(p, [])):
                 out.append(f"{re.sub(r'\s*\[[^\]]*\]', '', f)[:110]} ({q[:50]})")
     return out
 
@@ -260,12 +282,8 @@ def step(code: Code, b: dict) -> tuple[str, list[str]]:
             bad.append(f"{to} is not `{s['t']}`" + (f". It is at {other[0]['path']}:{other[0]['start']}" if len(other) == 1 else ""))
     ids = {y["id"] for y in goal}
     mine = {y["id"] for y in sources}
-    spans = [(y["start"], y["end"]) for y in sources]
-
-    def ours(e: list) -> bool:  # the call is in this function, or in a function that is inside it
-        return body or e[0] in mine or (e[0] >= 0 and any(a <= code.defs[e[0]]["start"] and code.defs[e[0]]["end"] <= z for a, z in spans))
-
-    at = [e for n in inside for e in code.calls_at.get((ca["code"], n), []) if ours(e)]
+    # A nested callback can run long after its enclosing function returns.
+    at = [e for n in inside for e in code.calls_at.get((ca["code"], n), []) if e[0] in mine or (body and e[0] < 0)]
     if not bad and any(e[3] in ids and e[4] == "proved" for e in at):  # also under another name: from runner import run as run_work
         return "proved", bad
     if s["arrow"] in ("~>", "⇢"):
@@ -399,6 +417,8 @@ def check(d: Path, code: Code, brief: list[dict]) -> list[tuple[str, str, str, s
     E: list[tuple[str, str, str, str]] = []
     for x in check_outline(d, code):
         E.append(("error", "outline", "outline.json", x))
+    if (d / "notes.md").exists():
+        E.extend(("warning", "notes", "notes.md", message) for message in notes(d, code)[1])
     try:
         parts = [x["name"] for x in outline(d).get("parts", []) if isinstance(x, dict) and x.get("name")]
         home = part_of(outline(d), code)

@@ -14,9 +14,9 @@ from .codeplan import outline, part_of
 e = html.escape
 SHOWN = 18  # lines of a snippet
 HOW = {
-    "proved": ("proved", "The syntax shows this call: an import, a path, or a known type names the target"),
-    "name": ("name match", "The line names the target, and the type of the receiver is not known"),
-    "inferred": ("inferred", "No line calls it by name. Both ends are cited, and the text says how they connect"),
+    "proved": ("proved", "Static analysis resolved this call to the cited target."),
+    "name": ("name match", "The name appears at the cited site. Static analysis could not confirm this link."),
+    "inferred": ("inferred", "The writer inferred the connection between the two cited locations."),
 }
 
 
@@ -36,11 +36,15 @@ def snippet(code: Code, a: dict, mark: str = "") -> str:
     rows = a["quote"].split("\n")
     while rows and not rows[-1].strip():
         rows.pop()
-    cut = len(rows) - SHOWN
-    rows = rows[:SHOWN] if cut > 1 else rows
     pad = min((len(x) - len(x.lstrip()) for x in rows if x.strip()), default=0)
-    body = "\n".join(f'<i>{n}</i>{_mark(x[pad:][:200], mark)}' for n, x in enumerate(rows, a["a"]))
-    return f'<div class="sn">{head}<pre class="qc code">{body}</pre>' + (f"<small>{cut} more lines</small>" if cut > 1 else "") + "</div>"
+    lines = [f'<i>{n}</i>{_mark(x[pad:], mark)}' for n, x in enumerate(rows, a["a"])]
+    more = ""
+    if len(lines) > SHOWN + 1:
+        rest = "\n".join(lines[SHOWN:])
+        more = f'<details><summary>Show {len(lines) - SHOWN} more lines</summary><pre class="qc code">{rest}</pre></details>'
+        lines = lines[:SHOWN]
+    body = "\n".join(lines)
+    return f'<div class="sn">{head}<pre class="qc code">{body}</pre>{more}</div>'
 
 
 def _mark(line: str, name: str) -> str:
@@ -225,7 +229,7 @@ def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str
         boxes.append(f'<a href="#{slug.get(n, "the-parts")}" class="b" data-n="{e(n)}"><rect x="{x:.0f}" y="{y:.0f}" width="{W}" height="{H}" rx="9"/><text class="t" x="{x + 12:.0f}" y="{y + 20:.0f}">{e(n)}</text><text class="l" x="{x + W - 10:.0f}" y="{y + 20:.0f}">{_k(lines[n])}</text>' + "".join(f'<text class="{"d u" if n in base and i == len(small) - 1 else "d"}" x="{x + 12:.0f}" y="{y + 37 + 14 * i:.0f}">{e(s)}</text>' for i, s in enumerate(small)) + f"<title>{e(n)}: {e(does[n])} {lines[n]:,} lines.</title></a>")
     rest = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>{len(v)}</td><td>{_example(code, v[0])}</td></tr>" for (a, b), v in sorted(lk.items(), key=lambda kv: -len(kv[1]))) + "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>not proved</td><td>a step of a flow below</td></tr>" for (a, b) in hops)
     total = len(lk) + len(hops)
-    return f"""<section class="parts" id="picture"><div class="mh"><b>The parts, and who calls whom</b><span class="key"><i class="ln"></i>calls that the syntax proves</span>{'<span class="key"><i class="ln d"></i>a link that a flow shows</span>' if hops else ''}</div>
+    return f"""<section class="parts" id="picture"><div class="mh"><b>The parts, and who calls whom</b><span class="key"><i class="ln"></i>calls resolved from syntax</span>{'<span class="key"><i class="ln d"></i>a link that a flow shows</span>' if hops else ''}</div>
 <div class="pw"><svg viewBox="0 0 {width:.0f} {height:.0f}" role="img" aria-label="The parts of {e(code.data['name'])} and the calls between them"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0.6 L8,4 L0,7.4 z"/></marker></defs>{''.join(paths)}{''.join(boxes)}</svg></div>
 <details><summary>A script counted these calls. {f"The picture has {len(drawn)} of {total} links, and this table has all" if len(drawn) < total else f"All {total} links"}, each with an example</summary><div class="tw"><table><thead><tr><th>From</th><th>To</th><th>Calls</th><th>Example</th></tr></thead><tbody>{rest}</tbody></table></div></details></section>"""
 
@@ -301,9 +305,15 @@ def coverage(code: Code, o: dict, brief: list[dict]) -> str:
             out.append(f'<details><summary>{name} <span>{len(fs)} file{"s" * (len(fs) != 1)}, {sum(f["n"] for f in fs):,} lines</span></summary>' + "".join(f"<p>{_file(code, f['p'])}</p>" for f in fs[:40]) + (f"<p>and {len(fs) - 40} more</p>" if len(fs) > 40 else "") + "</details>")
     if code.data.get("other"):
         out.append(f'<details><summary>Other files, only counted <span>{sum(n for _, n in code.data["other"]):,}</span></summary><p>{e(", ".join(f"{n} {k}" for k, n in code.data["other"]))}</p></details>')
+    if skipped := code.data.get("not_copied", 0) + len(code.data.get("clash", [])):
+        out.append(f"<p>{skipped:,} files were unavailable for citation because of the size limit or a file path conflict.</p>")
+    if failed := code.data.get("failed"):
+        out.append(f"<p>The parser reported errors in {len(failed):,} files. Some calls may be missing.</p>")
+    if unparsed := code.data.get("not_parsed"):
+        out.append(f"<p>The call map excludes files in these languages. {e(', '.join(unparsed))}.</p>")
     left = code.data["docs_left"]
     if left:
-        out.append(f'<details><summary>Documents, not read <span>{len(left)}</span></summary>' + "".join(f"<p>{_file(code, p)} <span>{n:,} words, {e(w)}</span></p>" for p, n, w in left[:60]) + "</details>")
+        out.append(f'<details><summary>Documents outside the initial reading copy <span>{len(left)}</span></summary>' + "".join(f"<p>{_file(code, p)} <span>{n:,} words, {e(w)}</span></p>" for p, n, w in left[:60]) + "</details>")
     return "".join(out)
 
 
@@ -324,18 +334,30 @@ def _vendor(code: Code, x: dict) -> str:
     return f'<a href="{e(u)}">{name}</a>' if u else name
 
 
-def head(code: Code, brief: list[dict], words: int, minutes: str, docs: int) -> str:
+def head(code: Code, brief: list[dict], words: int, minutes: str, docs: int, trust: str, fresh: str) -> str:
     d = code.data
     src = [f for f in d["files"] if f["k"] == "source"]
-    n = sum(f["n"] - f["t"] for f in src)
+    lines = sum(f["n"] - f["t"] for f in src)
     kinds = Counter(b["how"] for b in brief if b.get("how"))
     total = sum(kinds.values())
     name = d["remote"] or d["name"]
     u = re.sub(r"/(?:-/)?blob/.*$|/src/commit/.*$", "", d["base"])
     who = f'<a href="{e(u)}">{e(name)}</a>' if u else e(name)
     at = f" at commit <a href=\"{e(u)}/tree/{e(d['commit'])}\"><code>{e(d['commit'][:10])}</code></a>" if d["commit"] and u else f" at commit <code>{e(d['commit'][:10])}</code>" if d["commit"] else ""
-    arrows = f" Of {total} arrows, the syntax proves {kinds['proved']}" + (f", {kinds['name']} fit by name" if kinds["name"] else "") + (f", and {kinds['inferred']} are inferred" if kinds["inferred"] else "") + "." if total else ""
-    return f"<p>{who}{at}. {n:,} lines of source in {len(src):,} files, and {docs} documents. Here: {words:,} words, about {minutes}.</p><p>Each cited line exists.{arrows}"
+    arrows = ""
+    if total:
+        arrows = f" Of {total} {'arrows' if total != 1 else 'arrow'}, the syntax resolves {kinds['proved']}."
+        if n := kinds["name"]:
+            arrows += f" {n} {'matches' if n == 1 else 'match'} by name only."
+        if n := kinds["inferred"]:
+            arrows += f" {n} {'is' if n == 1 else 'are'} inferred."
+        arrows += " Static checks cannot confirm runtime behavior."
+    return (
+        f"<p>{words:,} words · About {minutes} in full. Select a statement to see its sources.</p>"
+        f"<details class=\"evidence\"><summary>Sources and checks</summary>"
+        f"<p>{who}{at}. {lines:,} lines of source in {len(src):,} files and {docs} documents. {fresh}</p>"
+        f"<p>Each cited line exists.{arrows} {trust}</p></details>"
+    )
 
 
 def slugs(sections: list[dict], names: list[str]) -> dict[str, str]:

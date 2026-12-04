@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 
 from .bundle import SkimError
 
@@ -21,7 +22,7 @@ LANG = {
     ".swift": "Swift", ".m": "Objective-C", ".mm": "Objective-C", ".sh": "Shell", ".bash": "Shell", ".zsh": "Shell", ".fish": "Shell", ".ps1": "PowerShell", ".sql": "SQL", ".lua": "Lua", ".zig": "Zig", ".ex": "Elixir", ".exs": "Elixir",
     ".erl": "Erlang", ".hs": "Haskell", ".ml": "OCaml", ".clj": "Clojure", ".dart": "Dart", ".r": "R", ".jl": "Julia", ".pl": "Perl", ".vue": "Vue", ".svelte": "Svelte", ".proto": "Protobuf", ".graphql": "GraphQL", ".tla": "TLA+", ".lean": "Lean",
     ".groovy": "Groovy", ".cu": "CUDA", ".cuh": "CUDA", ".bzl": "Starlark", ".star": "Starlark", ".nix": "Nix", ".tf": "Terraform",
-    ".s": "Assembly", ".asm": "Assembly", ".qnt": "Quint",
+    ".s": "Assembly", ".asm": "Assembly", ".qnt": "Quint", ".ad": "ADL",
 }
 DOC = {".md", ".mdx", ".markdown", ".rst", ".adoc"}
 CONFIG = {".toml", ".yaml", ".yml", ".json", ".ini", ".cfg", ".conf", ".gradle", ".properties", ".xml", ".env", ".hcl", ".html", ".htm", ".css", ".scss", ".tmpl", ".j2", ".jinja", ".txtar", ".tbl", ".mk", ".gmk", ".cmake", ".m4", ".bazel", ".bazelrc"}
@@ -33,7 +34,7 @@ INSTALLED = {"node_modules", "bower_components", "site-packages", "Pods", "Carth
 VENDOR = {"vendor", "vendored", "_vendor", "third_party", "third-party", "thirdparty", "3rdparty"} | INSTALLED
 MAYBE_VENDOR = {"external", "extern", "externals", "deps"}  # these can also be first-party code, so they need a license
 OUTPUT = {"dist", "__generated__", ".next", "storybook-static"}
-NOT_A_DOC = re.compile(r"^(?:licen[cs]e|copying|notice|contributors|code[_-]of[_-]conduct|changelog|changes|history|news|releases?|authors|maintainers|security|support|governance|codeowners|pull_request_template|issue_template)\b", re.IGNORECASE)
+NOT_A_DOC = re.compile(r"^(?:licen[cs]e|copying|notice|contributors|code[_-]of[_-]conduct|changelog|changes|history(?=\.|$)|news|releases?|authors|maintainers|security|support|governance|codeowners|pull_request_template|issue_template)\b", re.IGNORECASE)
 DESIGN_DOC = re.compile(r"^(?!(?:.*[-_ /.])?(?:style|porting|coding|migrat|upgrad|releas|troubleshoot|faq)).*(?:architect|design|overview|internals|how[-_]?it[-_]?works|guide|concepts|getting[-_]?started|structure|data[-_]?flow|pipeline|development|contract|protocol|glossary)", re.IGNORECASE)
 WHOLE_DOC = re.compile(r"^(?:\d+[-_])?(?:architecture(?:[-_]?(?:overview|map))?|overview|how[-_]?it[-_]?works|internals|system[-_]?(?:overview|design)|design)$", re.IGNORECASE)  # about the whole project
 TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e|testdata|__snapshots__|__mocks__|selftests?|kunit|test[-_]?utils?|test[-_]support|unittests?)/|^[^/]+/(?:[^/]+/)*testing/(?:[^/]+/)*[^/]+\.(?:go|cc|cpp|h)$|^(?:[^/]+/)?(?:specs?|benches|benchmarks?|fixtures)/|(?:^|/)(?:test_[^/]*|conftest)\.py$|[._-](?:tests?|bench)\.[a-z]+$|\.spec\.[a-z]+$|_spec\.rb$|(?:^|/)tests?\.rs$|_(?:unittest|kunit)\.[a-z]+$", re.IGNORECASE)
@@ -585,14 +586,20 @@ _IMPORTED = re.compile(r"^[ \t]*(?:from|import)[ \t]+(@?[\w-]+)\b|\b(?:use|exter
 IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?(?!https?:|data:)([^)\s>]+)|<img[^>]+src=[\"'](?!https?:|data:)([^\"']+)", re.IGNORECASE)
 
 
+def image_path(doc: str, ref: str) -> str:
+    raw = unquote(re.sub(r"[?#].*$", "", ref))
+    if ":" in raw or raw.startswith("//"):
+        return ""
+    return os.path.normpath(raw.lstrip("/") if raw.startswith("/") else os.path.join(os.path.dirname(doc), raw)).replace(os.sep, "/")
+
+
 def images(r: Repo, docs: list[File]) -> dict[str, bytes]:
     """The images that these documents show, from the same commit."""
     known = {f.path: f for f in r.files}
     out: dict[str, bytes] = {}
     for f in docs:
         for m in IMAGE.finditer(f.text):
-            raw = re.sub(r"[?#].*$", "", m[1] or m[2])
-            p = os.path.normpath(raw.lstrip("/") if raw.startswith("/") else os.path.join(os.path.dirname(f.path), raw)).replace(os.sep, "/")
+            p = image_path(f.path, m[1] or m[2])
             g = known.get(p)
             if g and safe(p) and p not in out and g.size <= 4_000_000 and PurePosixPath(p).suffix.lower() in (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"):
                 out[p] = git(r.root, "cat-file", "blob", r.blobs[p], check=False) if r.commit else (r.root / p).read_bytes()
@@ -620,33 +627,59 @@ def extract(text: str, limit: int) -> str:
     """The start of each section of a long document: all headings, then the first block of each, then the second, up to a number of words."""
     sections: list[list[str]] = [[]]
     for block in _blocks(text):
+        if re.search(r"(?m)^ {0,3}(?:\x60{3,}|~~~)", block):
+            sections[-1].append(block)
+            continue
+        title = re.match(r"^(?:(?:[=~+*^-]){3,}\n)?\S[^\n]*\n([=~+*^-])\1{2,}(?=\n|$)", block)
+        if title:
+            rest = block[title.end():].strip("\n")
+            sections.append([title[0], *([rest] if rest else [])])
+            continue
         for part in re.split(r"(?m)^(?=#{1,6} )", block):
             if re.match(r"#{1,6} ", part):
                 head, _, rest = part.partition("\n")
                 sections.append([head, *([rest] if rest.strip() else [])])
             elif part.strip():
                 sections[-1].append(part)
-    keep = [{0} if s and s[0].startswith("#") else set() for s in sections]
-    used = sum(len(s[0].split()) for s in sections if s and s[0].startswith("#"))
+    keep: list[set[int]] = [set() for _ in sections]
+    used = 0
     for k in range(60):
         for s, kept in zip(sections, keep, strict=True):
-            i = k + (1 if s and s[0].startswith("#") else 0)
-            if i < len(s) and used + len(s[i].split()) <= limit and i - 1 in kept | {-1}:
-                kept.add(i)
-                used += len(s[i].split())
+            if k < len(s) and (not k or k - 1 in kept) and used + (cost := len(s[k].split())) <= limit:
+                kept.add(k)
+                used += cost
+    if not keep[0] and not any(1 in kept for kept in keep[1:]) and limit - used > 1:
+        # If only headings fit, keep a marked prefix of the first prose block under its heading.
+        for s, kept in zip(sections, keep, strict=True):
+            k = len(kept)
+            if k >= len(s) or (s is not sections[0] and not kept):
+                continue
+            if re.search(r"(?m)`|~~~|^(?: {4}| *\t| *[>|<])", s[k]):
+                continue
+            for i, word in enumerate(re.finditer(r"\S+", s[k]), 1):
+                if i == limit - used - 1:
+                    s[k] = s[k][:word.end()] + " …"
+                    kept.add(k)
+                    break
+            break
     return "\n\n".join(s[i].rstrip() for s, kept in zip(sections, keep, strict=True) for i in sorted(kept)) + "\n"
 
 
 def _links(f: File | None) -> set[str]:
+    """Find local links, reference definitions and paths written out in prose."""
+    if not f:
+        return set()
     out: set[str] = set()
-    for m in re.finditer(r"\]\(\s*<?(?!https?:|mailto:|#)([^)\s>#?]+)|`((?:[\w.-]+/)+[\w.-]+\.md)`", f.text if f else ""):
-        p = os.path.normpath(os.path.join(os.path.dirname(f.path), m[1] or m[2])).replace(os.sep, "/")
+    for m in re.finditer(r"(?:\]\(|^ {0,3}\[[^\]\n]+\]:)\s*<?([^\s)>#?]+)|(?<![\w./:-])((?:[\w.-]+/)*[\w.-]+\.(?:mdx?|rst|adoc|markdown))\b", f.text, re.MULTILINE):
+        p = image_path(f.path, m[1] or m[2])
+        if not p:
+            continue
         out |= {p, p.rstrip("/") + "/README.md", p.rstrip("/") + "/index.md"}
     return out
 
 
 USER_DOC = re.compile(r"guide|getting[-_]?started|concepts|glossary|tutorial|faq|quick[-_]?start", re.IGNORECASE)
-RULES = re.compile(r"^(?:contributing|development|developing|developers?|hacking|local[-_]?development|contributor[-_]?(?:guide|onboarding)|onboarding|building|testing)(?:[-_]?guide)?$", re.IGNORECASE)
+RULES = re.compile(r"^(?:contributing(?:[-_]steps)?|development(?:[-_]process)?|submitting[-_]patches|developing|developers?|hacking|local[-_]?development|contributor[-_]?(?:guide|onboarding)|onboarding|install|building|testing)(?:[-_]?guide)?$", re.IGNORECASE)
 NOTE = re.compile(r"[-_](?:(?:re)?design|plan|spec|proposal|rfc|prd)$|^(?:design|plan|spec|proposal)[-_]", re.IGNORECASE)  # about one feature, often before it was built
 _ASIDE = re.compile(r"(?:^|/)(?:legal|licenses?|man|manpages?|logo|branding|release_crates|translations|i18n|l10n|locales?)/", re.IGNORECASE)
 WIDE = 3_000  # source files: here most documents are about one small thing
@@ -664,6 +697,9 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS, te
     readme = min((f for f in docs if re.match(r"readme", PurePosixPath(f.path).name, re.IGNORECASE)), key=lambda f: (f.path.count("/"), len(f.path)), default=None)
     linked = _links(readme) if readme and "/" not in readme.path else set()
     ruled = {p for x in ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md") for p in _links(by.get(x))}
+    overviews = {f.path for f in docs if re.search(r"(?:^|/)(?:architecture|internals|concepts)/(?:index|readme)\.", f.path, re.IGNORECASE)}
+    chapters = {p for x in overviews for p in _links(by[x])}
+    referenced = {p for f in docs if WHOLE_DOC.match(PurePosixPath(f.path).stem) for p in _links(f)}
     many = Counter(str(PurePosixPath(f.path).parent) for f in docs)
     notes = sum(bool(NOTE.search(PurePosixPath(f.path).stem)) for f in docs)
     home = Counter(str(q) for f in r.of("source") for q in [PurePosixPath(f.path).parent])
@@ -679,10 +715,15 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS, te
         where, up = str(p.parent), p.name.upper()
         words = len(f.data.split())
         agent = up in ("AGENTS.MD", "CLAUDE.MD", "GEMINI.MD")
-        rules = agent and len(p.parts) == 1 or bool(RULES.match(p.stem)) and len(p.parts) <= 2
+        pointer = f.path in linked or f.path in ruled or f.path in chapters or f.path in referenced
+        rules = agent and len(p.parts) == 1 or bool(RULES.match(p.stem)) and (len(p.parts) <= 2 or pointer)
+        # A build guide can be named "changes". A title about requirements distinguishes it from a changelog.
+        if pointer and re.search(r"requirements to (?:compile|build)", f.text[:300], re.IGNORECASE):
+            rules = True
+        overview = f.path in overviews or bool(WHOLE_DOC.match(p.stem)) or p.stem.lower() == "concepts"
         if GENERATED_NAME.search(f.path):
             left.append((f, "generated"))
-        elif f is not readme and (len(p.parts) > 2 and words < 25 or large and words < 60 and not agent and not rules):
+        elif f is not readme and not (overview or rules or pointer) and (len(p.parts) > 2 and words < 25 or large and words < 60 and not agent):
             left.append((f, "only some words"))
         elif _ASIDE.search(f.path):
             left.append((f, "not about how it works"))
@@ -694,18 +735,22 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS, te
             rank.append((9 + len(p.parts), f))
         elif p.suffix == ".ipynb":
             rank.append((3.5 if f.path in linked else 8.5, f))
-        elif not rules and many[where] >= 6 and not re.search(r"(?:^|/)(?:docs?|documentation|wiki|website|content)(?:/|$)", where, re.IGNORECASE) and not re.match(r"readme|agents|claude", p.name, re.IGNORECASE):
+        elif not (rules or overview or pointer) and where != "." and many[where] >= 6 and not re.search(r"(?:^|/)(?:docs?|documentation|wiki|website|content)(?:/|$)", where, re.IGNORECASE) and not re.match(r"readme|agents|claude", p.name, re.IGNORECASE):
             left.append((f, "one of many similar files"))
         else:
-            whole = bool(WHOLE_DOC.search(p.stem)) and len(p.parts) <= 3
             said = len((set(re.findall(r"[A-Za-z_][\w/-]{3,}", f.text)) | {w.rstrip(".") for w in re.findall(r"[A-Za-z_][\w./-]{3,}", f.text)}) & terms) if terms else 0
-            side = bool(TEST.search(f.path) or SUPPORT.search(f.path) or EXAMPLE.search(f.path))
+            side = bool(TEST.search(f.path) or SUPPORT.search(re.sub(r"(?:^|/)(?:docs?|documentation)/", "/", f.path, flags=re.IGNORECASE)) or EXAMPLE.search(f.path))
+            intro = bool(re.search(r"^(?:# +)?(?:overview of|introduction to|what is|how .{1,50} works)\b", f.text[:240], re.IGNORECASE | re.MULTILINE))
             if f is readme:
                 score = 0.0
-            elif whole and (f.path in linked or len(p.parts) <= 2):
+            elif overview and (f.path in linked or len(p.parts) <= 2 or f.path in overviews and len(p.parts) <= 3):
                 score = 0.5
             elif rules:
                 score = 0.7 if agent else 0.9
+            elif f.path in chapters or overview and not side and (p.stem.lower().startswith("architect") or where in near or said >= 4):
+                score = 1.1
+            elif f.path in referenced or overview or intro:
+                score = 1.6 if not side else 4
             elif notes >= 5 and NOTE.search(p.stem) and f.path not in linked:
                 score = 7
             elif agent:
@@ -725,11 +770,13 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS, te
                 score = 8
             else:
                 score = 6
-            if terms and score >= 1.4 and (wide and (said < 4 or side and said < 12) or large and many_files and said < 2 and f.path not in linked | ruled):
+            if terms and score >= 1.4 and not (pointer or overview) and (wide and (said < 4 or side and said < 12) or large and many_files and said < 2):
                 left.append((f, "says little about what is central"))
                 continue
             if score >= 1.4:  # A document that names what is central goes before one that only has a good name.
-                score = max(1.0, (3 + 0.3 * (score - 3) if wide else score) - min(2 if wide else 1.4, 0.4 * math.log2(1 + said)) + (0.6 if large and not said and terms else 0))
+                score = max(1.4, (3 + 0.3 * (score - 3) if wide else score) - min(2 if wide else 1.4, 0.4 * math.log2(1 + said)) + (0.6 if large and not said and terms and not pointer else 0))
+                if wide and (intro or f.path in referenced) and said >= 4 and not side:
+                    score -= 0.15
             rank.append((score + 0.1 * len(p.parts) * (0.4 if said > 5 else 1), f))
     rank.sort(key=lambda x: (x[0], len(x[1].data)))
     take, n, books = [], 0, 0
@@ -743,6 +790,8 @@ def documents(r: Repo, core: list[str] | None = None, limit: int = DOC_WORDS, te
             left.append((f, "a copy"))
         elif score >= 9:
             left.append((f, "a dated or a detailed record"))
+        elif short and not short.strip():
+            left.append((f, "no section fits the reading limit"))
         elif n and (n + len((short or f.text).split()) > limit or (w > most * 1.3 and len(short.split()) < 250)):
             left.append((f, "past the reading limit"))
         elif score >= 8.5 and f.path.endswith(".ipynb") and books >= NOTEBOOKS:

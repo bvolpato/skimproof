@@ -1,6 +1,6 @@
 # A repository or a folder of code
 
-The commands are the same. `capture` takes a folder with code, or the link of a repository (`https://github.com/owner/name`, also with `/tree/branch/folder`). It makes one page that a new contributor can read in 10 to 15 minutes, and in 20 to 27 for a repository with a million lines and more: the parts and a picture of who calls whom, the words of the project, flows with a proof for each arrow, state, recipes for a change, rules and commands, and limits. No code of the repository runs.
+Use `capture` with a code folder or repository URL, including `/tree/branch/folder`. The page introduces the project, explains a common operation and connects it to the implementation. A contributor can then follow the detailed flows, look up state or find where to make a change. Most pages take 10 to 15 minutes. The largest can take 20 to 27 minutes. Capture does not run the repository’s code.
 
 ```bash
 "$SK" capture ~/work/project -o "$B"                # one agent
@@ -20,16 +20,16 @@ The commands are the same. `capture` takes a folder with code, or the link of a 
 
 1. **Script.** `capture` reads the committed files, and not what is changed in the folder. It sorts them into source, tests, generated, and vendored code, parses the source, and writes `map.md` (what is central, where it starts, what calls what), `files.txt` (what each file says about itself), `symbols.txt`, `calls.txt`, and `trees.txt` (what each function calls, to a depth of two). It chooses the documents to read, up to 25,000 words: what explains the project first, then the rules for a change (AGENTS.md, CONTRIBUTING.md, development guides, and the notes of the central folders), then the rest. Of a long one it takes the start of each section.
 2. **Agent.** It writes `outline.json`: the parts, the flows with a line in each function that they go through, and what is set aside. `build` checks that each source file has a place, and writes `focus.md`: those functions with what they call, and the central ones of each part.
-3. **Agent.** It reads the code and writes `notes.md`: the questions that an expert would ask, with proved answers. `build` checks them. Then it writes `brief.md`, and `build` lists the notes that the page does not say. (Versions after 0.9.0.)
+3. **Agent.** In the single-agent file workflow after 0.9.0, write questions and cited facts in `notes.md`. Run `build` to check their locations. Use the facts to write a connected explanation in `brief.md`. Show what happens with a concrete input and what changes when a condition differs. Compare the explanation with the notes. A shared citation does not establish that the page explains the same fact.
 4. **Script.** `build` checks each citation and each arrow, draws the picture from the calls that it counted, and writes `brief.html`.
 
-`build` always says what comes next. With `--team`, the answer of the planner is the list of the next agents: start exactly those.
+The initial reading copies are samples. A missing call or document may still be in `code/`. Check the entry point, the branch that controls the result and a test of that behavior. Look for rules in the affected directory. If evidence is unavailable, state the limit. With `--team`, follow the printed assignments within the user’s delegation limits.
 
 ## How the checks treat code
 
 - A citation is `[src/a.rs:10-24]`. The lines must exist. A name in code marks must exist in the repository, and a number must be in the lines.
 - A step of a flow is ``1. CLI `run` -> Search `query`: what happens. [src/cli.rs:120 -> src/search.rs:14]``. The call line must be inside the first function, and must name the second one or be a proved call to it.
-- **Proved**: an import, a path, or a known type names the target. **Name match**: the line names it, and the type of the receiver is not known, so it can be wrong. **Inferred** (`~>`): no line calls it by name, for example over HTTP, a queue, or a trait. The page shows which is which.
+- **Proved** means the parser resolved a target from syntax. It does not confirm that the branch runs, which implementation runs at runtime or what the call does. **Name match** means the target is uncertain. **Inferred** (`~>`) marks a connection such as delivery across a queue. Verify both ends and explain what connects them.
 - The picture counts proved calls. It has the links of the flows first, and then the strongest, and the table below it has all. A dashed line is a step of a flow that the syntax does not prove. A part that most others call has their number in its box.
 - An inherited method is proved if each type on the way is of this repository, and a method of a mixin if each class that joins it has the same one.
 - Vendored code is listed with its version and who imports it, and nobody reads it. `.gitattributes` (`linguist-vendored`, `linguist-generated`) decides if it says something. Submodules, generated code, and JavaScript that is compiled from TypeScript are set apart too.
@@ -41,4 +41,4 @@ Calls are parsed for Rust, Go, Java, Python, JavaScript, TypeScript (Node, Bun, 
 
 ## Report
 
-Give the path, the length, the main idea, the parts, each `Conflict:` (documents and code that disagree: check it before you call it a bug), what was set aside, how many arrows are proved, and the doubts of the agent. For a decision, use a second reader ([verify.md](verify.md)): the checks see a wrong line, and not a wrong story.
+Lead with the path, reading time and a design decision that explains the example. State what the page leaves out, what remains uncertain and which checks ran. Check any disagreement between the documents and the code before calling it a bug. When the user requests an independent review, follow [verify.md](verify.md).

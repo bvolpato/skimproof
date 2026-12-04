@@ -113,6 +113,42 @@ All runs are here. Several numbers in one cell are several pages. The pages "aft
 
 **Cost.** A page took 460,000 to 910,000 tokens, the reader of the code 340,000 to 610,000, and the repair 40,000 to 110,000 more.
 
+## Evidence selection
+
+The page is the explanation a person reads. A must-know point is a fact worth three points on an examiner’s checklist. Its score measures whether the grader could find that fact. Neither this score nor the retrieval checks below measure how well a person can explain a decision, predict a new outcome or remember it later.
+
+**Requested code.** On 16 public repositories, the selector at `c137668` showed 1,029 of 1,188 requested starting lines. The revised selector showed all 1,188. Both used the same captured files, parsed index, outlines and reading budgets. For each outline, collect the distinct file and first line of each flow’s `start`, `steps` and `also`. Count a match only if the numbered line appears in the body of a file excerpt in `focus.md`. A heading can span omitted lines. The outlines are model outputs, so new plans can give different totals. The test cannot detect important steps that the planner never requested.
+
+**Documents.** The following 20 paths were chosen to investigate gaps in earlier captures. For each revision, check which paths occur in `meta.docs[].name` in `source.json` immediately after capture. The earlier captures included 12 paths. The revised captures included 19. A long guide can be sampled. Linux’s `Documentation/filesystems/vfs.rst` required a direct lookup in `code/`. The missing and selected paths may change with the project revision.
+
+| Repository and revision | Guide paths | Earlier | Revised |
+|---|---|---:|---:|
+| grpc/grpc at `32b425a73279` | `CONCEPTS.md`, `doc/PROTOCOL-HTTP2.md`, `BUILDING.md` | 2 | 3 |
+| kubernetes/kubernetes at `ce9710e51097` | `staging/src/k8s.io/client-go/ARCHITECTURE.md`, `staging/src/k8s.io/apiserver/ARCHITECTURE.md` | 1 | 2 |
+| temporalio/temporal at `873017418f37` | `docs/architecture/README.md`, `docs/architecture/history-service.md`, `docs/architecture/matching-service.md`, `docs/architecture/workflow-lifecycle.md` | 3 | 4 |
+| rust-lang/rust at `16311efcb3be` | `INSTALL.md`, `src/doc/rustc-dev-guide/src/overview.md`, `src/doc/rustc-dev-guide/src/query.md` | 2 | 3 |
+| torvalds/linux at `19cc08c1a6a6` | `Documentation/process/development-process.rst`, `Documentation/process/submitting-patches.rst`, `Documentation/process/changes.rst`, `Documentation/kernel-hacking/hacking.rst`, `Documentation/RCU/whatisRCU.rst`, `Documentation/filesystems/vfs.rst` | 2 | 5 |
+| adoptium/jdk at `842dd9f9b423` | `doc/building.md`, `doc/testing.md` | 2 | 2 |
+
+**Visible citations.** On those 16 public pages, 8,851 distinct file ranges were common to both versions. The revised HTML restored missing text in 1,162 of those ranges. All 8,981 ranges in the revised pages matched the captured text and line numbers after ignoring indentation and trailing blank lines. This check includes collapsed lines. It cannot establish that a quote supports the claim.
+
+### What model readers could explain
+
+For each of the 16 public projects, a question writer read the source and asked two questions. One varied a condition in the topic of the worked example. The writer chose the other topic independently. We excluded a Helm question that did not specify whether a failed revision followed the deployed revision.
+
+Separate readers saw one version per project, with inline citations hidden. For the first pass, the word count was the length of the longer overview. Each reader then received the rest of their page and answered again. The question writers graded the answers against the source with the version labels hidden. A correct prediction and a supported reason were worth one point each. Readers could consult the text during both passes.
+
+| Measure | Earlier | Revised |
+|---|---:|---:|
+| Correct prediction and reason from the opening | 7/31 | 11/31 |
+| Correct prediction and reason from the complete page | 12/31 | 17/31 |
+| Complete page, questions on the featured topic | 16/32 points | 26/32 points |
+| Complete page, independently chosen topics | 9/30 points | 9/30 points |
+
+In a separate check on nine public projects, graders compared anonymized page pairs against 358 facts of weight 3 from the earlier exams. Full coverage earned two points and partial coverage earned one. The scores were 592/716 and 612/716. One item favored a broader claim about how Kubernetes components communicate. The revised wording limits the claim to shared cluster state.
+
+These are editorial revisions of earlier drafts. Source spot checks, earlier exam gaps and a pilot with related questions guided the revisions. The agents that wrote, read and graded the pages all used the same model. This is one comparison. It cannot isolate the effect of the prompts or layout. To assess human comprehension, compare readers given the same reading time and ask them to explain a new case again after a delay.
+
 ## Ranking, cost, and limits
 
 **Ranking.** With 24 of the 61 core files of ivygrep as a key, chosen from its architecture document, plain PageRank found 11 in its first 24, PageRank with edges in both directions 17, and recent changes or file size 18. Chance is about 9. The map joins four orders, and the agent decides.

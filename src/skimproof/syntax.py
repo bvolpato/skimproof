@@ -645,6 +645,16 @@ class _File:
         if t == "impl_item":
             self._walk(c, self._bare(self.text(c.child_by_field_name("type"))).split("::")[-1], fn, test)
             return
+        if L == "Python" and t == "lambda":
+            if params := c.child_by_field_name("parameters"):
+                self._walk(params, owner, fn, test)
+            return
+        if L == "Python" and t == "generator_expression":
+            # Creating a generator evaluates only the outermost iterable.
+            first = next((k for k in c.named_children if k.type == "for_in_clause"), None)
+            if first and (iterable := first.child_by_field_name("right")):
+                self._node(iterable, owner, fn, test)
+            return
         if t in _LAMBDA:
             self._inside(c, self._params(c), owner, fn, test)
             return

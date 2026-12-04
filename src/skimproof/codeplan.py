@@ -59,8 +59,8 @@ def _told(d: Path) -> dict:
     p = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     _, parts, flows, ask, _ = size(source_lines(open_code(d)))
     look = {f"look_{k}": f"{v:,}" for k, v in LOOKS.items()} | {"n_parts": parts, "n_flows": flows, "n_ask": sum(ask)} | {f"ask_{k}": v for k, v in zip(("whole", "flow", "state", "rule", "limit", "change"), ask, strict=True)}
-    return {**look, "d": d.absolute(), "who": _who(p["purpose"] or "a new contributor who must understand this repository in 10 to 15 minutes, and then find the right place to change it"), "words": f"{p['goal']:,}", "build": f"{_command()} build {shlex.quote(str(d.absolute()))}",
-            "length": _length(p["words"]) if p["words"] else f" Aim for about {p['goal']:,} words, with table cells and flow steps. Headings, citations, and commands do not count. A page that is much shorter leaves out what a contributor needs."}
+    return {**look, "d": d.absolute(), "who": _who(p["purpose"] or "a new contributor who wants to understand the project and find the right place for a first change"), "words": f"{p['goal']:,}", "build": f"{_command()} build {shlex.quote(str(d.absolute()))}",
+            "length": _length(p["words"]) if p["words"] else f" Aim for about {p['goal']:,} words, with table cells and flow steps. Headings, citations, and commands do not count. Use less space if a shorter explanation makes the same decisions clear."}
 
 
 # ---------------------------------------------------------------- the outline
@@ -116,6 +116,11 @@ def outline(d: Path) -> dict:
 
 def check_outline(d: Path, code: Code) -> list[str]:
     """What is wrong in outline.json. Each source file is in a part or set aside, so that nothing is missing without a trace."""
+    from .codecheck import anchor
+
+    def strings(v: object) -> bool:
+        return isinstance(v, list) and all(isinstance(g, str) and g.strip() for g in v)
+
     try:
         o = outline(d)
     except SkimError as e:
@@ -125,15 +130,16 @@ def check_outline(d: Path, code: Code) -> list[str]:
     if not all(isinstance(x, list) for x in (parts, flows, aside)):
         return ["parts, flows, and set_aside are lists."]
     names: list[str] = []
+    all_paths = code.paths | set(code.files)
     for i, x in enumerate(parts, 1):
-        if not isinstance(x, dict) or not str(x.get("name", "")).strip() or not isinstance(x.get("files"), list) or not x["files"]:
+        if not isinstance(x, dict) or not isinstance(x.get("name"), str) or not x["name"].strip() or not strings(x.get("files")) or not x["files"]:
             out.append(f"part {i} needs a name and files, a list of paths or globs.")
             continue
         names.append(x["name"])
         if "`" in x["name"] or "->" in x["name"] or len(x["name"]) > 30:
             out.append(f"part {x['name']!r}: a short name, without code marks or arrows.")
         for g in x["files"]:
-            if not any(matches(g, p) for p in code.paths | set(code.files)):
+            if not any(matches(g, p) for p in all_paths):
                 out.append(f"part {x['name']}: no file matches {g}")
     if len(set(names)) != len(names):
         out.append("two parts have the same name.")
@@ -141,24 +147,29 @@ def check_outline(d: Path, code: Code) -> list[str]:
     most = int(n[1].split()[-1]) + 1
     if not out and not 2 <= len(names) <= max(10, most):
         out.append(f"{len(names)} parts. Use {n[1]}.")
+    flow_names = set()
     for i, x in enumerate(flows, 1):
-        if not isinstance(x, dict) or not x.get("name") or not x.get("start"):
+        if not isinstance(x, dict) or not isinstance(x.get("name"), str) or not x["name"].strip() or not isinstance(x.get("start"), str):
             out.append(f"flow {i} needs a name and a start, for example src/cli.rs:120.")
             continue
-        p, _, line = str(x["start"]).partition(":")
-        if not code.find(p) or not line.split("-")[0].isdigit() or int(line.split("-")[0]) > len(code.lines(code.find(p))):
-            out.append(f"flow {x['name']}: no line {x['start']}")
-        for at in [*(x.get("steps") or []), *(x.get("also") or [])]:
-            p, _, line = str(at).partition(":")
-            if not code.find(p) or not line.split("-")[0].isdigit() or int(line.split("-")[0]) > len(code.lines(code.find(p))):
+        if x["name"] in flow_names:
+            out.append(f"duplicate flow name {x['name']!r}.")
+        flow_names.add(x["name"])
+        if not all(strings(x.get(k, [])) for k in ("steps", "also", "through")):
+            out.append(f"flow {i} needs lists of strings for steps, also and through.")
+            continue
+        for at in [x["start"], *x.get("steps", []), *x.get("also", [])]:
+            if not (site := anchor(code, at)):
                 out.append(f"flow {x['name']}: no line {at}")
+            elif site["b"] - site["a"] >= 400:
+                out.append(f"flow {x['name']}: {at} spans more than 400 lines. Select the lines that decide the outcome.")
         for q in x.get("through") or []:
             if q not in names:
                 out.append(f"flow {x['name']}: no part is named {q!r}")
     if not flows:
         out.append("no flows. Give 2 to 5 things that the program does, from a trigger to a result.")
     for x in aside:
-        if not isinstance(x, dict) or not isinstance(x.get("files"), (str, list)):
+        if not isinstance(x, dict) or not strings([x["files"]] if isinstance(x.get("files"), str) else x.get("files")):
             out.append('set_aside is a list such as {"files": ["scripts/**"], "why": "benchmarks"}.')
             break
     if out:
@@ -280,54 +291,39 @@ def prompt(d: Path, name: str) -> str:
         flows = [f for f in o["flows"] if f["name"] in r["flows"]]
         parts = [x for x in o["parts"] if x["name"] in r["parts"]]
         what = "a draft for the editor, with these flows: " + "; ".join(f"{f['name']} (starts at {f['start']})" for f in flows) + ", and these parts: " + ("; ".join(f"{x['name']}: {x.get('does') or ''}" for x in parts) or "none") + ". " + READER_WHAT
-        return ASK.format(**told, text=f"<map>\n{map_}\n</map>\n\n<outline>\n{json.dumps(o, indent=1)}\n</outline>\n\n<code>\n{excerpt(d, EXCERPT, flows, parts)}\n</code>", what=what, style=CODE_STYLE, reply="Reply with the draft in Markdown, and nothing else.")
+        return ASK.format(**told, text=f"<map>\n{map_}\n</map>\n\n<documents>\n{docs}\n</documents>\n\n<outline>\n{json.dumps(o, indent=1)}\n</outline>\n\n<code>\n{excerpt(d, EXCERPT, flows, parts)}\n</code>", what=what, style=CODE_STYLE, reply="Reply with the draft in Markdown, and nothing else.")
     if plan["readers"]:
         files = [d / "parts" / f"{n}.brief.md" for n in plan["readers"]]
         if lost := [f.name for f in files if not f.exists()]:
             raise SkimError(f"These readers are not done: {', '.join(lost)}. Run their tasks first.")
         text = "\n\n".join(f"<draft>\n{f.read_text(encoding='utf-8')}\n</draft>" for f in files)
-        return ASK.format(**told, text=f"<outline>\n{json.dumps(outline(d), indent=1)}\n</outline>\n\n<documents>\n{docs}\n</documents>\n\n{text}", what="the page from these drafts. " + PAGE.format(**told), style=CODE_STYLE, reply="Reply with the page in Markdown, and nothing else.")
+        from . import codecheck, codefocus
+
+        o = outline(d)
+        places, _ = codecheck._places(open_code(d), text)
+        sites = list(dict.fromkeys(f"{p}:{span}" for p, a, b in places for span in ([f"{a}-{b}"] if 0 < b - a < 400 else [a, b])))
+        evidence = {"name": "Draft citations", "start": sites[0], "steps": sites[1:]} if sites else None
+        reading = codefocus.reading(d, o | {"flows": [evidence, *o["flows"]]} if evidence else o, EXCERPT)
+        return ASK.format(**told, text=f"<code>\n{reading}\n</code>\n\n<outline>\n{json.dumps(o, indent=1)}\n</outline>\n\n<documents>\n{docs}\n</documents>\n\n{text}", what="the page from these drafts. " + PAGE.format(**told), style=CODE_STYLE, reply="Reply with the page in Markdown, and nothing else.")
     return ASK.format(**told, text=f"<map>\n{map_}\n</map>\n\n<documents>\n{docs}\n</documents>\n\n<outline>\n{json.dumps(outline(d), indent=1)}\n</outline>\n\n<code>\n{excerpt(d, EXCERPT, outline(d)['flows'], outline(d)['parts'])}\n</code>", what="the page. " + PAGE.format(**told), style=CODE_STYLE, reply="Reply with the page in Markdown, and nothing else.")
 
 
 def excerpt(d: Path, limit: int, flows: list[dict] | None = None, parts: list[dict] | None = None) -> str:
-    """The functions that matter most, with line numbers: those that a flow reaches, and then the most connected ones of the parts."""
+    """Include the planner's steps even across interfaces and in files without a parser."""
+    from . import codefocus
+
+    if flows is not None:
+        o = outline(d)
+        return codefocus.reading(d, o, limit, [f["name"] for f in flows], [p["name"] for p in parts] if parts else None)
     code = open_code(d)
-    into: dict[int, int] = {}
-    outof: dict[int, list[int]] = {}
-    for caller, _, _, to, how in code.edges:
-        if how == "proved":
-            into[to] = into.get(to, 0) + 1
-            outof.setdefault(caller, []).append(to)
-    live = [y for y in code.defs if not y["test"] and code.files.get(y["path"], {}).get("k") == "source"]
-    rank = {p: i for i, p in enumerate(code.data["core"])}
-    order: list[int] = []
-    for f in flows or []:
-        p, _, line = str(f["start"]).partition(":")
-        here = code.around(code.find(p), int(line.split("-")[0])) if code.find(p) else []
-        edge = [here[0]["id"]] if here else []
-        for _ in range(5):
-            order += edge
-            edge = [t for e in edge for t in dict.fromkeys(outof.get(e, [])) if t not in order][:24]
-    home = part_of({"parts": parts}, code) if parts else {}
-    best = sorted(live, key=lambda y: -(math.sqrt(into.get(y["id"], 0)) + 1.2 * math.sqrt(len(outof.get(y["id"], []))) + (4 if y["path"] in home else 0) + (3 - rank[y["path"]] / 15 if y["path"] in rank else 0)))
-    order += [y["id"] for y in best if y["kind"] != "const"]
-    used, out, spans = 0, [], []
-    for i in dict.fromkeys(order):
-        y = code.defs[i]
-        a, b = y["start"], min(y["end"], y["start"] + 160)
-        if any(p == y["path"] and s <= a and b <= t for p, s, t in spans):
-            continue
-        body = "\n".join(f"{n}\t{x}" for n, x in enumerate(code.lines(y["path"])[a - 1 : b], a))
-        cost = tokens(body, code=True) + 12
-        if used + cost > limit:
-            if used > limit * 0.95:
-                break
-            continue
-        used += cost
-        spans.append((y["path"], a, b))
-        out.append((y["path"], a, f"## {y['path']}:{a}-{b}" + (f" (to {y['end']})" if b < y["end"] else "") + f"\n{body}"))
-    return "\n\n".join(t for _, _, t in sorted(out))
+    sites = []
+    for entry in code.data["entries"][:28]:
+        sites.append(entry["at"])
+        if entry["target"] in code.paths:
+            sites.append(f"{entry['target']}:1")
+    sites.extend(f"{p}:1" for p in code.data["core"] if p in code.paths and not code.by_path.get(p))
+    seeds = [{"name": at, "start": at} for at in dict.fromkeys(sites)]
+    return codefocus.reading(d, {"parts": [{"name": "Source", "files": ["**"]}], "flows": seeds}, limit)
 
 
 # ---------------------------------------------------------------- what an agent is told
@@ -340,6 +336,7 @@ OUTLINE_WHAT = """a JSON object that says how to read this repository:
  "flows": [{{"name": "A search from the command line", "start": "src/cli.rs:120", "steps": ["src/cli.rs:120", "src/daemon.rs:410", "src/search.rs:14", "src/rank.rs:88", "src/cli.rs:300"], "through": ["CLI", "Search"], "why": "It is what most users do."}}],
  "set_aside": [{{"files": ["scripts/**"], "why": "benchmarks, not part of the program"}}]}}
 
+- Use the reader’s goal to choose what to follow. Check the public interface, an example or test and the implementation. A large file, a frequently called helper and a benchmark may rank highly without defining what users see. Look for the owner of the behavior when it crosses languages, generated interfaces or process boundaries.
 - {n_parts} parts, by responsibility, with names of one or two words. A part that joins what has nothing to do with each other ("Features", "Core", "Utils") tells a newcomer nothing: name it by what it is for, or split it. Each source file belongs to one part, or is set aside. Use globs, and exact paths where a folder holds several parts. Do not assign vendored or generated files.
 - {n_flows} flows. Choose what every user depends on, over what is curious: the main thing that a user does, from start to result. How its data comes in, is kept current, and ends. How it starts, and how a change of it or of its settings reaches users. What guards users: permissions, safety, privacy. Show failure inside these flows. The flows are of the heart, which is what the project is for and what most other code serves: at most one is of a part at the edge, of the build, or of a release. A flow goes through two parts or more.
 - "start" is a line of the function where it begins. "steps" are 5 to 12 places in order, one line in each function that the flow goes through until its result, also on the other side of a socket, a queue, a spawned process, an interface, or a callback, where no call leads. The script gives you these functions to read in more detail than others, so look for them now.
@@ -351,7 +348,7 @@ CODE_STYLE = """- One statement on each line, as a list item (`- `), with its pr
 - Code that runs is the proof of what happens. A comment, a docstring, a log message, or a name says what somebody meant, and it can be old: read the code that does it. Use documents for the purpose, the reasons, and the rules that code does not show.
 - Keep the condition: "if", "only when", "at most", "per", "by default". A value that a flag, a setting, or an environment variable changes is a default. If a setting chooses between ways, look which is the default, and describe that one first. Do not add "because" or "so that" if no comment or document says it. Write "only", "never", "always", "all", or "no other" only after you searched the code for an exception. One example is not "the notebooks" or "each client".
 - Give the usual case first, and then the exception. If the documents say which version, client, or way is recommended and which one is legacy, the recommended one gets most of the words.
-- Say what it does and how, with the exact names of functions, types, files, and flags in backticks. Not "handles", "manages", or "is responsible for". A list of names with no meaning is worth nothing: say what each does, or name one.
+- Explain the action in everyday language before you name the function, type, file or flag. Use backticks for names that the reader needs to find. Introduce terms where the reader first needs them.
 - Say one thing in a statement, under 35 words. A newcomer knows no word of this project: explain each term in `## Words`, or where it comes first. Copy numbers exactly, and say what a number means for the reader.
 - Start a limit, a fallback, or a surprise with `Keep in mind:`. Write `Conflict:` and cite both if a document would make a contributor do something wrong, and not for an old name, an old line number, or a plan.
 - A flow is a `###` heading and numbered steps. A step that goes from one function to another cites the line of the call and the target: ``1. CLI `run_query` -> Search `select_workspaces`: picks the workspaces. [src/cli.rs:120 -> src/search.rs:14-22]``. The call line must be inside the first function, and must name the second. The target is the lines in the second function that do what the step says, and not only its signature. The names before the backticks are parts.
@@ -360,14 +357,14 @@ CODE_STYLE = """- One statement on each line, as a list item (`- `), with its pr
 - Mention vendored code in one statement where a part uses it. Do not explain it.
 """
 
-PAGE = """Write `# Name`, and then these sections. The share is of the words. The heart of the project gets at least 60% of them: what is at the edge gets a row of the table of parts, and no more.
-   - `## Answer` (5%): 4 to 7 statements. What it is, who uses it, where it runs and what it needs, its parts in one sentence that says what each is for, the main idea of its design, and its most important limit for a contributor.
-   - `## How it works` (16%): 10 to 14 statements, the model that an expert has in mind, in an order in which a newcomer can follow it. The main things (data, types, processes) and how they relate. Which one is the truth, and what is made from it. Who decides, and who only carries out. What happens at once and what later, in which order, one at a time or in parallel. What keeps it right: a lock, a transaction, a version, a queue, an id, a retry that does no harm. What has priority, and what is thrown away or done again. Where it can be extended, and by what contract. For a rule, say also what goes wrong without it. Use a name of the code only where a newcomer must find it.
+PAGE = """Write `# Name` followed by these sections. The percentages and counts guide where to spend the words. Adapt them to the reader and the evidence. Keep the opening understandable on its own. Put implementation names and lookup details in the later sections.
+   - `## Answer` (5%). Explain who uses the project, what problem it solves and what the user gets. State the design decision that explains most of its behavior. Make clear which responsibilities belong outside this repository.
+   - `## How it works` (16%). Begin with a short example under a `###` question about a common operation. Trace a concrete input through the key decision to an observable result. Change one condition and explain the different result, using code or a test as evidence. Then explain the general model under a second `###` heading. Identify who decides, which state is authoritative, what can be rebuilt, what happens later and which rule keeps the parts consistent. Keep the condition next to its consequence. A reader should be able to predict what happens in a similar case.
    - `## Words` (3%): 5 to 8 terms of this project that the page uses and does not explain elsewhere, each with one line that a newcomer understands.
    - `## The parts` (16%): a table `| Part | What it does | Where | Start with |`, one row for each part of outline.json, with the same names. "Where" names its folders or files in backticks. Cite lines that show what the part does. Then a `###` for each part of the heart, and for no other, with 3 to 6 statements: the functions and types to know, each with its file and what it decides, and the rules that a change of it must keep.
    - `## What happens when` (30%): the flows, each with 6 to 10 steps, and at the end what happens if it fails or falls back. Most steps go from one function to another with an arrow, so that the reader can follow the code. Each says what is decided there and by which condition, and what is true after it: written, locked, visible, dropped, or left for later.
    - `## State` (9%): a table `| What | Where | Written by | Read, replaced, or removed |`, with each file, table, store, cache, and queue that outlives a call, also on other machines, and the state in memory on which the order of things depends. Cite a line for each writer and reader that you name. What can be rebuilt, what is lost if it is deleted, and what is true after a crash?
-   - `## To change it` (12%): a table `| To | Like | Start at | Then |`, with 6 to 10 changes that contributors really make, of the heart first: one more of what it has many of, a new option that must reach the place where it acts, a new field that must be stored, a change of a format. "Like" is one that exists, with its name in backticks as code writes it (`ollama`, `/api/send`, `max_sessions`), and not a name that is everywhere. Search that name in all of `code/`, also in tests, settings, and documents: each place where it stands is a place that a new one needs. "Then" names them, and says what breaks if one is forgotten, above all where nothing fails with an error: registration, a copy field by field, the second implementation of the same logic, both directions of a conversion, defaults, a list of what is allowed, tests, generated files, documents. A row that stops half way breaks the first change.
+   - `## To change it` (12%): a table `| To | Like | Start at | Then |`, with 6 to 10 changes that contributors really make, of the heart first: one more of what it has many of, a new option that must reach the place where it acts, a new field that must be stored, a change of a format. "Like" is one that exists, with its name in backticks as code writes it (`ollama`, `/api/send`, `max_sessions`), and not a name that is everywhere. If you can open files, search for that name throughout `code/`, including tests, settings and documents. Otherwise, use the supplied excerpts and identify any steps you could not verify. Check which matches need a change. An incidental mention is not a dependency. "Then" names them, and says what breaks if one is forgotten, above all where nothing fails with an error: registration, a copy field by field, the second implementation of the same logic, both directions of a conversion, defaults, a list of what is allowed, tests, generated files, documents. A row that stops half way breaks the first change.
    - `## Rules and commands` (5%): what a first change can break. How to install from the checkout, build, run it safely, test one thing and all, and land a change (branch, signature, review, changelog, flags), what not to touch or run, and conventions that a check enforces. AGENTS.md, CONTRIBUTING.md, and CI files have them. For a library, one example of use. If a contributor needs a command that nothing gives, say that.
    - `## Keep in mind` (4%): 5 to 8 limits, fallbacks, and surprises that most contributors or users meet, with the way out. Not an edge of an edge, and not again what is said above. At most 4 times `Conflict:`.
    The script draws the picture of the parts, and lists vendored code and files that were not read, so do not write those.{length}"""
@@ -376,14 +373,14 @@ NOTES = """Decide what matters, before you write. Write `{d}/notes.md`, and then
    - The heart: the parts without which nothing works (2 to 4 in most projects), and which most other code serves. A compiler, a server, or a tool that only some people touch is not the heart of a project that is about something else.
    - {n_ask} questions, each in a line that starts with `Q:`, that an expert of this project would ask to see if a newcomer understands it. {ask_whole} about the whole: what it is for, what its main things are and how they relate, why it is built in this way, what is central and what is at the edge. {ask_flow} about what happens, in order, in what every user depends on, also when it fails: not only how something comes in, also how it is read, used, and ended. {ask_state} about state: what is kept where, who writes and removes it, what is true after a crash. {ask_rule} about what a change must respect. {ask_limit} about a limit or a surprise that people meet, and the way out. {ask_change} changes that contributors really make, each with all the places that it touches.
    - Under each question, its answer in 4 to 5 facts, the most important first. A fact is a line that starts with `- `: one full sentence that a newcomer understands, with its place in brackets, as on the page. Open the code for what you do not know, and for what you only think.
-   These facts are the page. Each has its place in one of the sections. A statement that answers no such question needs a good reason to be there."""
+   Use the answers to find gaps. Give the reader a connected explanation of the most important decisions. If a detail adds little, leave it out. Do not repeat facts to satisfy a quota."""
 
 READER_WHAT = "Use `## Flow: name` with the steps, and for each part `## Part: name` with what it does, its main functions and types, what it stores and where, its rules, where a contributor starts to change it, and its limits. At the end add `## Words`, `## State`, `## To change it`, `## Rules`, and `## Keep in mind` for what you saw."
 
-_LOOK = """The code is in `{d}/code/`, and the line numbers of the files are the ones to cite. To find things, search `{d}/files.txt` (what each source file says about itself), `{d}/symbols.txt` (each function and type, with its lines), `{d}/calls.txt` (each call: who calls what, and where), and `{d}/trees.txt` (for each function that leads others, the tree of its calls: `grep -A 40 "^## Server.start "`). Search with `grep`, and cut long lines. Read the functions that matter, and not whole files. Look at several places in one call.
+_LOOK = """The code is in `{d}/code/`, and the line numbers of the files are the ones to cite. To find things, search `{d}/files.txt` (what each source file says about itself), `{d}/symbols.txt` (each function and type, with its lines), `{d}/calls.txt` (each call: who calls what, and where), and `{d}/trees.txt` (for each function that leads others, the tree of its calls: `grep -A 40 "^## Server.start "`). Search with `grep`, and cut long lines. Read the functions that matter, and not whole files. Look at several places in one call. The map and reading copies are samples. Search the full documents in `code/` for architecture, usage, decisions and local rules, especially when their names differ from symbols. Look for the actual entry point, the default branch, a test or counterexample and the observable result. Never infer absence from a missing entry in an index.
 """
 
-FINISH = """Run `{build}`. Repair the errors in one pass: open the code, and do not guess a line. Then take the warnings `also-in`, `only-comment`, `only-document`, `sweeping`, and `reason` one by one. `also-in`: open those lines in one call, and add to the row what a new one needs there. The others: open the code, and look for what makes the statement false, because such statements are wrong most often. Correct it, cite the code that shows it, or cut it. Look one time at the other warnings. Run it again."""
+FINISH = """Read the opening on its own. Can a newcomer explain the main decision, predict a failure and find the next step? Repair a missing connection in plain language. Run `{build}`. Repair the errors in one pass: open the code, and do not guess a line. Then take the warnings `also-in`, `only-comment`, `only-document`, `sweeping`, and `reason` one by one. `also-in`: open those lines in one call, and add to the row what a new one needs there. The others: open the code, and look for what makes the statement false, because such statements are wrong most often. Correct it, cite the code that shows it, or cut it. Look one time at the other warnings. Run it again."""
 
 SOLO = """# Task: understand a repository, and write one page about it
 
@@ -392,10 +389,10 @@ SOLO = """# Task: understand a repository, and write one page about it
 2. """ + _LOOK + """3. Write `{d}/outline.json`: """ + OUTLINE_WHAT + """
 
    For this step, open code at most {look_outline} times, about 60 lines each: find where each flow goes (trees.txt shows most of it), and not how each step works. Then run `{build}`. It checks the outline, and writes `{d}/focus.md`: the functions of your steps with what they call, and the central ones of your parts.
-4. Read `{d}/focus.md` one time, completely. Its line numbers are the real ones: cite from it, and do not open those lines again. After that, open code at most {look_solo} times, about 60 lines each: for the rows of State and of To change it (search all places), and where a step, a rule, or a failure is not clear. An AGENTS.md, CLAUDE.md, or README.md in the folder of a part has its rules.
+4. Read `{d}/focus.md`. It keeps the original line numbers but can omit a branch or an entire function. Open the original file wherever a condition, a call target or the outcome is unclear. Budget about {look_solo} further lookups. If you cannot establish a claim, narrow it or report the doubt.
 5. """ + NOTES + """
 6. Write `{d}/brief.md`. """ + PAGE + """
-7. """ + FINISH + """ It also lists each fact of `notes.md` whose place the page does not cite: if the page does not say it, put it in, in the place of a statement that answers no question.
+7. """ + FINISH + """ Compare the page with the important facts in `notes.md`. Build flags some unused places. Even if the page cites the same place, make sure the reader can explain the fact and why it matters.
 8. Answer with the path of brief.html, the Answer section, the conflicts, and each doubt about the page that you left in it, and nothing else.
 
 How to write:
@@ -416,12 +413,12 @@ READER = """# Task: follow a flow, and read its parts
 
 {who}""" + DATA_CODE + """
 1. Read `{d}/outline.json` and `{d}/map.md`. The documents are in `{d}/read.md` (a number in brackets is a sentence). Search them for your parts, and do not read all of them.
-2. """ + _LOOK + """   Read `{focus}` one time (about {cost} tokens). It has the functions that your flows reach and the central ones of your parts. Its line numbers are the real ones: cite from it, and do not open those lines again. After that, open code at most {look_reader} times, about 60 lines each, where a step or a rule is not clear.
+2. """ + _LOOK + """   Read `{focus}` (about {cost} tokens). Check gaps, alternate branches and uncertain links in the original files. Budget about {look_reader} further lookups.
 3. Follow these flows in the code, from the start to the result, also where they fail or fall back:
 {flows}
 4. Read the central code of these parts:
 {parts}
-5. Write `{out}`, a draft for an editor who sees only your draft. """ + READER_WHAT + """ About 1,000 to 1,600 words.
+5. Write `{out}`, a draft for the editor. Include one concrete example with its input, decision, result and a change of condition that produces a different result. """ + READER_WHAT + """ About 1,000 to 1,600 words.
 6. Check your citations: open each cited line one more time. A wrong line stops the page.
 
 How to write:
@@ -447,6 +444,7 @@ How to write:
 ASK = """{who}""" + DATA_CODE + """
 {text}
 
+You have excerpts only. Use drafts as suggestions. Cite only source lines or document sentences you can see. Avoid claims that require a repository-wide search. Explain any gap in the evidence. Do not imply that you searched files or tested commands.
 A number in brackets in the documents is a sentence. A number at the start of a line of code is its line. Write {what}
 
 How to write:

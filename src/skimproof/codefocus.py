@@ -23,7 +23,7 @@ _FAIL = re.compile(r"\b(?:raise|throw|bail!|Err\(|panic!|return err|Errorf|excep
 _NOTE = re.compile(r"^\s*(?://|#(?!\[|include|define)|/?\*|--|\"\"\"|\'\'\')")
 
 
-def skeleton(code: Code, y: dict, calls: set[int], steps: set[int] = frozenset()) -> list[tuple[int, str]]:
+def skeleton(code: Code, y: dict, calls: set[int], steps: set[int] = frozenset(), requested: set[int] = frozenset()) -> list[tuple[int, str]]:
     """The lines of a function to show: its head, its calls, where it fails, and what it stores. `steps` are calls that go on with a flow. A row with the number 0 stands for lines that are left out."""
     lines = code.lines(y["path"])
     a, b = y["start"], min(y["end"], len(lines))
@@ -42,6 +42,10 @@ def skeleton(code: Code, y: dict, calls: set[int], steps: set[int] = frozenset()
     for k in (a, a + 1, a + 2, n):
         add(k, 9)
     add(b, 3)
+    for n in requested:
+        add(n, 12)
+        for k in (-2, -1, 1, 2):
+            add(n + k, 8)
     for n in range(a, b + 1):
         s = lines[n - 1]
         if n in steps:
@@ -79,11 +83,29 @@ def skeleton(code: Code, y: dict, calls: set[int], steps: set[int] = frozenset()
     return rows
 
 
-def _at(code: Code, at: object) -> int | None:
-    """The function at a place such as src/cli.rs:120."""
-    p, _, line = str(at).partition(":")
-    q, n = code.find(p), line.split("-")[0]
-    return next((y["id"] for y in code.around(q, int(n)) if y["kind"] != "class"), None) if q and n.isdigit() else None
+def _places(code: Code, flow: dict):
+    for place in [flow["start"], *(flow.get("steps") or []), *(flow.get("also") or [])]:
+        p, _, line = str(place).rpartition(":")
+        q = code.find(p)
+        if q and (m := re.fullmatch(r"(\d{1,9})(?:-(\d{1,9}))?", line)):
+            a, b = int(m[1]), int(m[2] or m[1])
+            if 1 <= a <= b <= len(code.lines(q)):
+                for n in range(a, b + 1):
+                    yield q, n
+
+
+def _ranges(places: set[tuple[str, int]]) -> list[str]:
+    """Combine adjacent missing lines so a long range stays readable."""
+    out = []
+    prev, start, last = "", 0, 0
+    for path, n in sorted(places):
+        if path == prev and n == last + 1:
+            out[-1] = f"{cite(path)}:{start}-{n}"
+        else:
+            out.append(f"{cite(path)}:{n}")
+            start = n
+        prev, last = path, n
+    return out
 
 
 def _choose(d: Path, code: Code, o: dict, budget: int, flows: list[str] | None = None, parts: list[str] | None = None) -> list[tuple[dict, list[tuple[int, str]]]]:
@@ -101,13 +123,18 @@ def _choose(d: Path, code: Code, o: dict, budget: int, flows: list[str] | None =
         if caller >= 0 and caller != to:
             outof[caller][to] = max(outof[caller].get(to, 0), 1 if how == "proved" else 0.5)
             at[caller][to].append(line)
-    live = {y["id"] for y in code.defs if not y["test"] and home.get(y["path"])}
+    live = {y["id"] for y in code.defs if not y["test"] and home.get(y["path"]) and y["path"] in code.paths}
     score: dict[int, float] = defaultdict(float)
     of: dict[str, dict[int, float]] = {}
+    requested: dict[str, set[int]] = defaultdict(set)
     for f in fs:
         through = set(f.get("through") or [])
         seen: dict[int, float] = {}
-        edge = {i: 10.0 for i in (_at(code, x) for x in [f["start"], *(f.get("steps") or []), *(f.get("also") or [])]) if i is not None}
+        edge = {}
+        for p, n in _places(code, f):
+            requested[p].add(n)
+            if y := next((y for y in code.around(p, n) if y["kind"] != "class"), None):
+                edge[y["id"]] = 10.0
         for _ in range(DEPTH):
             after: dict[int, float] = {}
             for i, s in edge.items():
@@ -147,43 +174,68 @@ def _choose(d: Path, code: Code, o: dict, budget: int, flows: list[str] | None =
             if i in chosen or (parts is not None and home.get(y["path"]) not in wanted and score[i] < 3):
                 continue
             steps = {n for to, ns in at[i].items() if to in matter and (score[to] > 1.2 or home.get(code.defs[to]["path"]) != home.get(y["path"])) for n in ns}
-            rows = skeleton(code, y, call_lines[y["path"]], steps) if y["kind"] != "class" else [(n, x) for n, x in enumerate(code.lines(y["path"])[y["start"] - 1 : min(y["end"], y["start"] + 24)], y["start"])]
+            rows = skeleton(code, y, call_lines[y["path"]], steps, requested.get(y["path"], set())) if y["kind"] != "class" else [(n, x) for n, x in enumerate(code.lines(y["path"])[y["start"] - 1 : min(y["end"], y["start"] + 24)], y["start"])]
             cost = tokens("".join(f"{n}\t{x}\n" for n, x in rows), code=True) + 20
             if used + cost <= limit:
                 used += cost
                 chosen[i] = rows
 
     take([sorted(x, key=lambda i: -x[i]) for x in of.values()], budget * FLOWS)
+    # Some steps have no parsed function, or the function did not fit. Show the actual line.
+    shown = {(code.defs[i]["path"], n) for i, rows in chosen.items() for n, _ in rows if n}
+    extra = []
+    for p, ns in requested.items():
+        for n in sorted(ns):
+            if (p, n) in shown:
+                continue
+            for radius in (4, 0):
+                a, b = max(1, n - radius), min(n + radius, len(code.lines(p)))
+                rows = list(enumerate(code.lines(p)[a - 1:b], a))
+                cost = tokens("".join(f"{k}\t{v}\n" for k, v in rows), code=True) + 20
+                if used + cost <= budget:
+                    extra.append(({"path": p, "name": "Selected lines", "owner": "", "start": a, "end": b}, rows))
+                    used += cost
+                    shown.update((p, k) for k, _ in rows)
+                    break
     take(best, budget)
     take([sorted(score, key=lambda i: -score[i])], budget)
-    return [(code.defs[i], rows) for i, rows in chosen.items()]
+    return [(code.defs[i], rows) for i, rows in chosen.items()] + extra
 
 
-def write(d: Path, budget: int, flows: list[str] | None = None, parts: list[str] | None = None, name: str = "focus.md") -> int:
-    """Write the reading copy for these flows and parts, or for all. Return its tokens."""
+def reading(d: Path, o: dict, budget: int, flows: list[str] | None = None, parts: list[str] | None = None) -> str:
+    """Use the same numbered source excerpts for file tools and model callbacks."""
     code = open_code(d)
-    o = outline(d)
     home = part_of(o, code)
     chosen = _choose(d, code, o, budget, flows, parts)
     chosen.sort(key=lambda c: (home.get(c[0]["path"], ""), c[0]["path"], c[0]["start"], -c[0]["end"]))
     out = [f"# Code to read in {code.data['name']}", "", "Functions that the flows reach, and the central ones of each part. The numbers are the lines of the file. \"(12 lines)\" means that 12 lines are left out here: open the file if they matter.", ""]
-    part, shown = None, None
-    end = 0
+    part = None
+    shown: set[tuple[str, int]] = set()
     for y, rows in chosen:
-        last = max((n for n, _ in rows), default=0)
-        if y["path"] == shown and last <= end:
-            continue  # inside a type that is already here
+        rows = [(n, t) for n, t in rows if n and (y["path"], n) not in shown]
+        if not rows:
+            continue
         if home.get(y["path"]) != part:
             part = home.get(y["path"])
-            out += ["", f"# {part}", ""]
+            out += ["", f"# {part or 'Other selected lines'}", ""]
         body = []
+        last = y["start"] - 1
         for n, t in rows:
-            if n and y["path"] == shown and n <= end:
-                continue
-            body.append(f"{n}\t{t}" if n else f"\t{t}")
+            if n > last + 1:
+                body.append(f"\t({n - last - 1} lines)")
+            body.append(f"{n}\t{t}")
+            shown.add((y["path"], n))
+            last = n
         left = y["end"] - last
         out += [f"## {cite(y['path'])}:{y['start']}-{y['end']} {y['owner'] + '.' if y['owner'] else ''}{y['name']}", *body, *([f"\t({left} lines)"] if left > 0 else []), ""]
-        shown, end = y["path"], max(end, last) if y["path"] == shown else last
-    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)) + "\n"
+    missing = {place for f in o["flows"] if flows is None or f["name"] in flows for place in _places(code, f) if place not in shown}
+    if missing:
+        out += ["## Requested lines outside the reading budget", ", ".join(_ranges(missing))]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)) + "\n"
+
+
+def write(d: Path, budget: int, flows: list[str] | None = None, parts: list[str] | None = None, name: str = "focus.md") -> int:
+    """Write the reading copy for these flows and parts, or for all. Return its tokens."""
+    text = reading(d, outline(d), budget, flows, parts)
     (d / name).write_text(text, encoding="utf-8")
     return tokens(text, code=True)

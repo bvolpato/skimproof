@@ -209,7 +209,7 @@ def build(bundle: Bundle | str | Path) -> Result:
         r.left_out = [_quote(by[sid], names) for _, sid, _, _ in todo(b.path)]
     if any(i.code not in JUDGED for i in r.errors):
         # An old page and old second-reader tasks would not be those of this brief.
-        for old in (page, *(b.path / "verify.d").glob("*.md")):
+        for old in (page, b.path / "check.task.md", b.path / "check.keys.txt", *(b.path / "verify.d").glob("*.md")):
             old.unlink(missing_ok=True)
         return r
     write_sheets(b.path)

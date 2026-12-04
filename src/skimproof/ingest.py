@@ -210,15 +210,12 @@ def _ingest_code(target: str, out: Path, mode: str, snippets: bool) -> dict:
         if not r.of("source"):
             raise SkimError(f"There is no source code in {target}. To read only its documents, add --docs.")
         take = codemap.save(out, r, syntax.index(r), snippets)
-        for p, data in repo.images(r, take).items():
-            f = out / "code" / p
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_bytes(data)
+        images = repo.images(r, take)
         got: list[tuple[str, Path, dict]] = []
         for n, f in enumerate(take, 1):
             home = out / f"d{n}"
             home.mkdir()
-            one = _one(str(out / "code" / f.path), home, None, mode) if f.path.endswith((".md", ".markdown")) and not f.cut else _from_markdown(f.text, home, base=str(out / "code" / f.path), name=f.path)
+            one = _from_markdown(f.text, home, base="", name=f.path, images=images)
             one["meta"] |= {"named": True, "title": f.path, "url": r.link(f.path), "path": f.path, "group": ""}
             got.append((f.path, home, one))
     finally:
@@ -558,14 +555,13 @@ def _markdown(path: Path, out: Path) -> dict:
     return _from_markdown(_text(path), out, base=path.resolve().as_uri(), name=path.name)
 
 
-def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") -> dict:
+def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "", images: dict[str, bytes] | None = None) -> dict:
     front, text = front_matter(raw)
     blocks = unwrap(parse_markdown(text))
     figs: list[dict] = []
     seen: dict[str, str] = {}
     if any(bl.figures for bl in blocks):  # plain text needs no browser
-        with browser() as b:
-            ctx = b.new_context()
+        with browser() as b, b.new_context() as ctx:
             page = ctx.new_page()
             for bl in blocks:
                 refs = []
@@ -575,8 +571,13 @@ def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") 
                         fid = f"f{len(figs) + 1:02d}"
                         seen[src] = fid
                         f = {"id": fid, "tag": "img", "kind": "image", "src": src, "layers": {"alt": alt, "caption": "", "label": "", "title": ""}}
-                        where = src if re.match(r"(https?:|data:)", src) else urljoin(base, src)
-                        data, mime = _fetch(ctx, page, where)
+                        if images is not None:
+                            from .repo import image_path
+
+                            data, mime = images.get(image_path(name, src)), ""
+                        else:
+                            where = src if re.match(r"(https?:|data:)", src) else urljoin(base, src)
+                            data, mime = _fetch(ctx, page, where)
                         if data:
                             f["native"] = F.store_native(out, fid, data, mime, src)
                             try:
@@ -588,11 +589,10 @@ def _from_markdown(raw: str, out: Path, *, base: str, name: str, url: str = "") 
                             except Exception as e:
                                 f.setdefault("flags", []).append(f"not decodable: {type(e).__name__}")
                         else:
-                            f.setdefault("flags", []).append("file not found")
+                            f.setdefault("flags", []).append("image unavailable in the captured repository" if images is not None else "file not found")
                         figs.append(f)
                     refs.append(FIGURE_URL + seen[src] + "\x00" + alt)
                 bl.figures = refs
-            ctx.close()
     title = front.get("title") or next((b.text for b in blocks if b.kind == "heading"), name.rsplit(".", 1)[0])
     url = url or next((front[k] for k in ("url", "source", "link") if re.match(r"https?://", front.get(k, ""))), "")
     updated = next((front[k][:10] for k in ("updated", "modified", "last_modified", "last-modified", "date") if re.match(r"\d{4}-\d\d-\d\d", front.get(k, ""))), "")

@@ -423,10 +423,13 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     judged = [given[x["key"]]["verdict"] for x in items if x["key"] in given]
     good = sum(v in ("SUPPORTED", "NEIGHBOR") for v in judged)
     trust = f"An independent reader confirmed {good:,} of {len(items):,} statements." if judged else "The quotes are exact. No second reader judged the statements."
-    if all_ := looked(d) if S.code else {}:
-        found, open_ = sum(x["verdict"] != "right" for x in all_.values()), sum(x["verdict"] != "right" for x in seen.values())
-        rest = f"{open_} of them {'is' if open_ == 1 else 'are'} open" if open_ else f"{'it is' if found == 1 else 'all are'} changed since"
-        trust = f"A reader that opened the code looked for what is false in {len(all_):,} statements and found {f'{found}: {rest}' if found else 'nothing'}." + (f" {trust}" if judged else "")
+    if S.code and not judged:
+        trust = "No second reader verdicts are attached to these statements."
+    if seen and S.code:
+        disputed = sum(x["verdict"] != "right" for x in seen.values())
+        trust = f"A code reader checked {len(seen):,} of {len(items):,} current statements and flagged {disputed:,}." + (f" {trust}" if judged else "")
+    if S.code and (stale := len(set(looked(d)) - {x["key"] for x in items})):
+        trust += f" Earlier reviews of {stale:,} statements no longer apply."
     days = sorted(x["updated"] for x in docs.values() if x.get("updated")) or ([src["meta"]["updated"]] if src["meta"].get("updated") else [])
     fresh = f"Captured {_day(src['meta']['captured'])}." if src["meta"].get("captured") else ""
     if days:
@@ -439,7 +442,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     ratio = n / max(1, w)
     meta = f"<p>{head}. Here: {n:,} words ({ratio:.0%}). About {minutes(w)} of reading becomes {minutes(n)}.</p><p>{trust} {fresh}</p>"
     if S.code:
-        meta = codepage.head(S.code, brief, n, minutes(n), len(docs)) + f" {trust.removeprefix('The quotes are exact. ')} {fresh}</p>"
+        meta = codepage.head(S.code, brief, n, minutes(n), len(docs), trust.removeprefix("The quotes are exact. "), fresh)
 
     figure_map = f"""<section class="map" id="sources"><div class="mh"><b>{"The documents" if S.code else "The originals" if docs else "The original"}, sentence by sentence</b><span class="key"><i class="k"></i>used here ({kept:,})</span><span class="key"><i></i>left out ({total - kept:,})</span></div>
 {strips}
@@ -459,6 +462,15 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     code_left = ""
     if S.code:
         o = codepage.outline_of(d)
+        at = next((i for i, x in enumerate(sections) if x["title"].lower() == "the parts"), at)
+        intro = [x for x in sections if x["title"].lower() in ("answer", "how it works")]
+        if len(intro) == 2:
+            duration = max(1, round(sum(x["words"] for x in intro) / WPM))
+            links = [f'<a href="#{intro[0]["id"]}">Overview ({duration} min)</a>']
+            for x in sections:
+                if label := {"what happens when": "Trace a flow", "to change it": "Find a change"}.get(x["title"].lower()):
+                    links.append(f'<a href="#{x["id"]}">{label}</a>')
+            meta += f'<nav class="routes" aria-label="Reading options">{"".join(links)}</nav>'
         body.insert(at, codepage.picture(S.code, o, brief, codepage.slugs(sections, [x["name"] for x in o["parts"]])))
         code_left = f'<div class="cut code">{codepage.coverage(S.code, o, brief)}</div>'
     else:
