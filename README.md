@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="https://bvolpato.github.io/skimproof/"><b>Site and live example</b></a> ·
+  <a href="https://bvolpato.github.io/skimproof/catalog.html"><b>Catalog</b></a> ·
   <a href="https://github.com/bvolpato/skimproof/blob/main/evals/RESULTS.md">Results</a> ·
   <a href="https://github.com/bvolpato/skimproof/blob/main/docs/RESEARCH.md">Research</a>
 </p>
@@ -76,7 +77,7 @@ Keep in mind: It was not tested in a storm. [88]
 
 > Skim https://github.com/bvolpato/ivygrep
 
-A repository becomes a page for a new contributor. Start with a short explanation of a common operation and what changes its outcome. Then trace the steps in the code, inspect a diagram of the parts or look up how to make a change. Each step cites its evidence. The script distinguishes calls resolved by static analysis, name matches and inferred links. See the [page about ivygrep](https://bvolpato.github.io/skimproof/demos/ivygrep.html): 84,921 lines of source in 14 minutes.
+A repository becomes a page for a new contributor. Start with a short explanation of a common operation and what changes its outcome. Then trace the steps in the code, inspect a diagram of the parts or look up how to make a change. Each step cites its evidence. The script distinguishes calls resolved by static analysis, name matches and inferred links. Browse the [public catalog of repository briefs](https://bvolpato.github.io/skimproof/catalog.html) (Linux, `io_uring`, Rust, Firecracker, DataFusion, Trino, Envoy, Kafka, Arrow, Beam, turbopuffer, and ivygrep), or see [docs/CATALOG.md](https://github.com/bvolpato/skimproof/blob/main/docs/CATALOG.md) to onboard more.
 
 <p align="center">
   <a href="https://bvolpato.github.io/skimproof/demos/ivygrep.html"><img src="https://raw.githubusercontent.com/bvolpato/skimproof/main/assets/repository.png" width="620" alt="The page of a repository: boxes for the parts with arrows for the calls between them, and below it a flow in which each step names two functions and shows the line of the call."></a>

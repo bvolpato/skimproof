@@ -24,7 +24,7 @@
 <a class="skip" href="#example">Skip to the example</a>
 <header class="top wrap">
   <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="52" height="48" alt=""></picture><span>skimproof</span></a>
-  <nav aria-label="Main"><a href="#how">How it works</a><a href="#example">Example</a><a href="#repositories">Repositories</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
+  <nav aria-label="Main"><a href="#how">How it works</a><a href="#example">Example</a><a href="#repositories">Repositories</a><a href="catalog.html">Catalog</a><a href="#catch">Checks</a><a href="#figures">Figures</a><a href="#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
 </header>
 
 <main>
@@ -97,6 +97,11 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><button class="copy" typ
       <figure class="stat"><b>73% to 85%</b><figcaption>of 59 or 60 points answered from the page, closed book, and 2% to 8% from the README. Agents that explored the code with the questions in hand: 90% to 97%. <a href="https://github.com/bvolpato/skimproof/blob/main/evals/CODE.md">The test</a>.</figcaption></figure>
     </div>
     <p class="note">Vendored code is listed with its version and who imports it, and nobody reads it. No code of the repository runs, only committed files are read, and <code>--no-snippets</code> keeps code out of the page. Where documents and code disagree, the page says so. Calls are parsed for Rust, Go, Java, Python, JavaScript, TypeScript, Bun, C, C++, C#, Kotlin, Scala, Swift, Ruby, PHP, shell, and Zig.</p>
+    <div class="cat-home-head">
+      <h3>Explore the public catalog</h3>
+      <a class="cat-more" href="catalog.html">Browse all <span id="catalog-total">12</span> briefs →</a>
+    </div>
+    <div class="cat-grid" id="featured-catalog"></div>
   </div>
 </section>
 
@@ -140,5 +145,6 @@ cp -R skimproof/skills/skimproof ~/.agents/skills/</pre><button class="copy" typ
 
 <footer class="wrap"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="44" height="40" alt=""></picture><span>A skimmer flies low and cuts the water with its long lower bill. MIT license.</span><a href="https://github.com/bvolpato/skimproof">Source</a></footer>
 <script src="site.js" defer></script>
+<script src="catalog.js" defer></script>
 </body>
 </html>

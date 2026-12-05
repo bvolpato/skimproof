@@ -1370,3 +1370,12 @@ def test_notes_with_strange_numbers(bundle):
     (bundle.path / "missing.json").write_text("[" * 100_000)
     put(bundle)
     assert cli.main(["build", str(bundle.path)]) == 0
+
+
+def test_drawn_svg_checks_numbers_against_cited_code(bundle):
+    (bundle.path / "limit.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60"><text x="10" y="30">Max 40 liters</text></svg>')
+    r = put(bundle, BRIEF + "\n![Pump limit](limit.svg) [src/pump/motor.py:5-8]\n")
+    assert not r.errors and r.page and 'class="drawn"' in r.page.read_text()
+    (bundle.path / "limit.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 60"><text x="10" y="30">Max 99 liters</text></svg>')
+    r2 = put(bundle, BRIEF + "\n![Pump limit](limit.svg) [src/pump/motor.py:5-8]\n")
+    assert any(i.code == "drawing" and "99" in i.text for i in r2.errors)

@@ -355,6 +355,8 @@ CODE_STYLE = """- One statement on each line, as a list item (`- `), with its pr
 - If no line of code calls the target by name (HTTP, a queue, a spawned process, a trait or an interface, a callback), use `~>`, cite both ends, and say in the text how they connect. A step that stays in one function has no arrow: `2. It stops if the index is missing. [src/search.rs:30-41]`.
 - For a command or an example of use, use a fence with its proof: ```` ```sh [Makefile:12] ```` or ```` ```python [91] ````, with lines copied exactly.
 - Mention vendored code in one statement where a part uses it. Do not explain it.
+- Check `{d}/figures.txt` for diagrams already in the repository documents. Place useful architecture, protocol, or state diagrams inline on their own line next to a sentence that discusses them: `![what to see](f01)`. Skip logos, badges, and decorative banners.
+- When a core data flow, memory/ring layout, or pipeline is clearer visually than in prose alone and no repository figure shows it, draw 1 to 2 clean SVG diagrams in `{d}` and place them inline: `![what to see](flow.svg) [src/a.rs:10-24 src/b.rs:40-55]`. Show only what the cited code and documents prove. Use readable typography, generous padding, no scripts, links, or web fonts, and support dark mode with `@media (prefers-color-scheme: dark)`.
 """
 
 PAGE = """Write `# Name` followed by these sections. The percentages and counts guide where to spend the words. Adapt them to the reader and the evidence. Keep the opening understandable on its own. Put implementation names and lookup details in the later sections.

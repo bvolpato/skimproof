@@ -125,12 +125,16 @@ def catches(d: Path) -> list[dict]:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for name in ("index.html", "site.css", "site.js", "favicon.svg", "og.png"):
+    for name in ("index.html", "catalog.html", "site.css", "site.js", "catalog.js", "favicon.svg", "og.png"):
         if (ROOT / "site" / name).exists():
             shutil.copy(ROOT / "site" / name, OUT / name)
     shutil.copytree(ROOT / "site" / "fonts", OUT / "fonts", dirs_exist_ok=True)
     for name in ("mark.svg", "mark-dark.svg", "repository.png", "repository-dark.png"):
         shutil.copy(ROOT / "assets" / name, OUT / name)
+    if (ROOT / "demos" / "catalog.json").exists():
+        shutil.copy(ROOT / "demos" / "catalog.json", OUT / "catalog.json")
+    if (ROOT / "demos" / "catalog").is_dir():
+        shutil.copytree(ROOT / "demos" / "catalog", OUT / "catalog", dirs_exist_ok=True)
     for d in sorted(p for p in (ROOT / "demos").iterdir() if (p / "ledger.json").exists()):
         shutil.copytree(d, OUT / "demos" / d.name, dirs_exist_ok=True)
         render(d, OUT / "demos" / f"{d.name}.html")

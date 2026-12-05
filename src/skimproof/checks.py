@@ -605,8 +605,13 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
                 allowed |= _nums(u["text"])
         if b.get("draw_error"):
             err("drawing", w, f"{b['draw']}: {b['draw_error']}")
-        if b.get("draw") and (off := _nums(" ".join(b.get("drawn", []))) - _nums(ev, words=True)):
-            err("drawing", w, f"{b['draw']} shows {', '.join(sorted(off))}, which is not in the cited quotes")
+        if b.get("draw"):
+            drawn_text = " ".join(b.get("drawn", []))
+            off = _nums(names.sub("", drawn_text)) - allowed
+            if lines:
+                off -= ({"0", "1", "2"} - set(_units(drawn_text))) | _nums(" ".join(re.findall(r"\b[A-Za-z_]+\d\w*", drawn_text)))
+            if off:
+                err("drawing", w, f"{b['draw']} shows {', '.join(sorted(off))}, which is not in the cited quotes")
         extra = _nums(names.sub("", t)) - allowed
         if lines:  # a count of things that the lines show, and digits in a name such as `sha256`
             extra -= ({"0", "1", "2"} - set(_units(t))) | _nums(" ".join(re.findall(r"\b[A-Za-z_]+\d\w*", t)))

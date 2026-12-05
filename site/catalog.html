@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalog — skimproof</title>
+<meta name="description" content="Public catalog of verified skimproof briefs for major open-source systems, kernels, query engines, streaming platforms, and architectures.">
+<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151412" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://bvolpato.github.io/skimproof/catalog.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:title" content="Catalog — skimproof">
+<meta property="og:description" content="Verified, evidence-backed architecture briefs for Linux, io_uring, Rust, Firecracker, DataFusion, Trino, Envoy, Kafka, Arrow, Beam, turbopuffer, and more.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bvolpato.github.io/skimproof/catalog.html">
+<meta property="og:image" content="https://bvolpato.github.io/skimproof/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#catalog-grid">Skip to catalog</a>
+<header class="top wrap">
+  <a class="brand" href="./"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="52" height="48" alt=""></picture><span>skimproof</span></a>
+  <nav aria-label="Main"><a href="./#how">How it works</a><a href="./#example">Example</a><a href="catalog.html" aria-current="page">Catalog</a><a href="./#catch">Checks</a><a href="./#tested">Evidence</a><a class="gh" href="https://github.com/bvolpato/skimproof">GitHub</a></nav>
+</header>
+
+<main>
+<section class="cat-hero wrap">
+  <p class="cat-eyebrow">Examples &amp; Reference Briefs</p>
+  <h1>Systems catalog</h1>
+  <p class="lede">Verified, self-contained reading pages for real production codebases and architectures. Every statement traces to exact lines at a pinned commit or source sentence, with architecture diagrams and call maps.</p>
+  <ul class="facts" id="cat-summary"></ul>
+
+  <div class="cat-controls" role="search">
+    <label class="cat-search-wrap" for="cat-search">
+      <span class="skip">Search catalog</span>
+      <input id="cat-search" class="cat-search" type="search" placeholder="Filter by project, language, or topic (e.g. io_uring, Rust, SQL, C++)..." autocomplete="off">
+    </label>
+    <div class="cat-filters" id="cat-categories" role="group" aria-label="Filter by category"></div>
+    <div class="cat-langs" id="cat-languages" role="group" aria-label="Filter by language"></div>
+  </div>
+</section>
+
+<section class="cat-list band">
+  <div class="wrap">
+    <div class="cat-bar"><span id="cat-count"></span><button type="button" id="cat-reset" class="replay" hidden>Reset filters</button></div>
+    <div class="cat-grid" id="catalog-grid"></div>
+    <p id="cat-empty" class="note" hidden>No matching briefs. Try clearing the search or choosing another category.</p>
+  </div>
+</section>
+
+<section id="onboard">
+  <div class="wrap">
+    <h2>Add a repository to the catalog</h2>
+    <p class="intro">Onboarding another project is declarative and takes three commands: capture the source, run the agent task to generate a verified brief with diagrams, and register the bundle with <code>scripts/catalog.py</code>.</p>
+    <div class="cmd cat-cmd"><pre>skimproof capture https://github.com/owner/project -o /tmp/project.skim
+# Follow /tmp/project.skim/task.md (and check.task.md for second-reader verification)
+uv run scripts/catalog.py add /tmp/project.skim \
+  --slug project --title "Project" --category "Systems" \
+  --tagline "One-sentence summary of what the project does."
+uv run scripts/catalog.py validate &amp;&amp; uv run python site/build.py</pre></div>
+    <p class="note">The script copies <code>brief.html</code> into <code>demos/pages/</code>, captures light and dark preview thumbnails via Playwright, extracts commit and diagram stats, and updates <code>demos/catalog.json</code>. See <a href="https://github.com/bvolpato/skimproof/blob/main/docs/CATALOG.md">docs/CATALOG.md</a> for the full guide.</p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap"><picture><source media="(prefers-color-scheme: dark)" srcset="mark-dark.svg"><img src="mark.svg" width="44" height="40" alt=""></picture><span>A skimmer flies low and cuts the water with its long lower bill. MIT license.</span><a href="https://github.com/bvolpato/skimproof">Source</a></footer>
+<script src="catalog.js" defer></script>
+</body>
+</html>

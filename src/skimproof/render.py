@@ -284,7 +284,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 if x.get("draw"):
                     art = (d / x["draw"]).read_bytes() if (d / x["draw"]).exists() and not x.get("draw_error") else b""
                     put(close_flow()) if flow else None
-                    put(f'<figure class="drawn" data-u="{" ".join(x["cites"])}"><button class="zoom" title="Enlarge"><img src="data:image/svg+xml;base64,{base64.b64encode(art).decode()}" alt="{e(x["text"])}"></button><figcaption><details class="s" {attrs}><summary><b>{_rich(x["rich"])}</b> <span class="tag" title="The sources have no such figure. It shows what the cited sentences say.">Drawn for this brief</span>&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details></figcaption></figure>')
+                    drawn_tip = "The sources have no such figure. It shows what the cited code and documents say." if S.code else "The sources have no such figure. It shows what the cited sentences say."
+                    put(f'<figure class="drawn" data-u="{" ".join(x["cites"])}"><button class="zoom" title="Enlarge"><img src="data:image/svg+xml;base64,{base64.b64encode(art).decode()}" alt="{e(x["text"])}"></button><figcaption><details class="s" {attrs}><summary><b>{_rich(x["rich"])}</b> <span class="tag" title="{drawn_tip}">Drawn for this brief</span>&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details></figcaption></figure>')
                     continue
                 more = ""
                 if x["kind"] == "pointer" and docs:
