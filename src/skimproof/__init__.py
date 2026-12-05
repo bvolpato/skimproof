@@ -4,5 +4,5 @@ from .api import Bundle, Quote, Result, Statement, Task, build, capture, finish,
 from .bundle import SkimError
 from .checks import Issue
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 __all__ = ["Bundle", "Issue", "Quote", "Result", "SkimError", "Statement", "Task", "build", "capture", "finish", "skim"]
