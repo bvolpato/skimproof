@@ -204,6 +204,12 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     sections: list[dict] = []
     flow: list[tuple[str, str, bool]] = []  # html, label, is a list item
     numbered: set[int] = set()  # the items of flow that have a number
+    proofs: list[str] = []
+
+    def defer(markup: str) -> str:
+        idx = len(proofs)
+        proofs.append(markup)
+        return f' data-p="{idx}"'
 
     def close_flow() -> str:
         """Join statements. A run of statements with one label shows the label one time."""
@@ -251,7 +257,8 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
             sections[-1]["topics"].append((k, b["text"]))
             put(f'<h3 id="{k}">{e(b["text"])}</h3>')
         elif b["kind"] == "heading":
-            sections.append({"id": _slug(b["text"], ids_seen), "title": b["text"], "html": [], "words": 0, "topics": []})
+            title_ = "Overview" if b["text"].strip().lower() == "answer" else b["text"]
+            sections.append({"id": _slug(title_, ids_seen), "title": title_, "html": [], "words": 0, "topics": []})
         elif b["kind"] in ("sentence", "pointer"):
             group = [b]
             while b.get("cells") and i + 1 < len(brief) and brief[i + 1].get("table") == b["table"]:
@@ -279,13 +286,13 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                     sections[-1]["words"] += len((" ".join(x["cells"]) if x.get("cells") else x["text"]).split())
                 if x.get("cells"):
                     cells = "".join(f"<td>{_tag(label) if c == 0 else ''}{_rich(t)}</td>" for c, t in enumerate(x["cells"]))
-                    rows.append(f'<tr class="s" {attrs}>{cells}<td class="nc"><button class="n" aria-expanded="false" title="{e(tip)}">{n}</button></td></tr><tr class="sr" hidden><td colspan="{len(x["cells"]) + 1}">{_quotes(S, cs, v)}</td></tr>')
+                    rows.append(f'<tr class="s" {attrs}>{cells}<td class="nc"><button class="n" aria-expanded="false" title="{e(tip)}">{n}</button></td></tr><tr class="sr" hidden><td colspan="{len(x["cells"]) + 1}"{defer(_quotes(S, cs, v))}></td></tr>')
                     continue
                 if x.get("draw"):
                     art = (d / x["draw"]).read_bytes() if (d / x["draw"]).exists() and not x.get("draw_error") else b""
                     put(close_flow()) if flow else None
                     drawn_tip = "The sources have no such figure. It shows what the cited code and documents say." if S.code else "The sources have no such figure. It shows what the cited sentences say."
-                    put(f'<figure class="drawn" data-u="{" ".join(x["cites"])}"><button class="zoom" title="Enlarge"><img src="data:image/svg+xml;base64,{base64.b64encode(art).decode()}" alt="{e(x["text"])}"></button><figcaption><details class="s" {attrs}><summary><b>{_rich(x["rich"])}</b> <span class="tag" title="{drawn_tip}">Drawn for this brief</span>&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details></figcaption></figure>')
+                    put(f'<figure class="drawn" data-u="{" ".join(x["cites"])}"><button class="zoom" title="Enlarge"><img src="data:image/svg+xml;base64,{base64.b64encode(art).decode()}" alt="{e(x["text"])}"></button><figcaption><details class="s" {attrs}{defer(_quotes(S, cs, v))}><summary><b>{_rich(x["rich"])}</b> <span class="tag" title="{drawn_tip}">Drawn for this brief</span>&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary></details></figcaption></figure>')
                     continue
                 more = ""
                 if x["kind"] == "pointer" and docs:
@@ -293,7 +300,7 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 said = codepage.step(x, _rich) if S.code and x.get("step") else _rich(x.get("rich", x["text"]))
                 if x.get("numbered"):
                     numbered.add(len(flow))
-                flow.append((f'<details class="s" {attrs}><summary>\x00TAG\x00{said}&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary>{_quotes(S, cs, v)}</details>{more and f"<p class=gos>{more}</p>"}', label, bool(x.get("bullet"))))
+                flow.append((f'<details class="s" {attrs}{defer(_quotes(S, cs, v))}><summary>\x00TAG\x00{said}&nbsp;<span class="n" title="{e(tip)}">{n}</span></summary></details>{more and f"<p class=gos>{more}</p>"}', label, bool(x.get("bullet"))))
             if rows:
                 heads = group[0]["heads"] + [""] * (len(group[0]["cells"]) - len(group[0]["heads"]))
                 put(f'<div class="tw"><table{' class="ch"' if [h.strip().lower() for h in heads[-2:]] == ["start at", "then"] else ""}><thead><tr>{"".join(f"<th>{_rich(h)}</th>" for h in heads)}<th class="nc"><span class="vh">Quotes</span></th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
@@ -455,16 +462,16 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
         if low.startswith("background"):
             body.append(f'<section id="{x["id"]}"><details class="bg"><summary><h2>{e(x["title"])} (optional)</h2></summary>{"".join(x["html"])}</details></section>')
         else:
-            cls = ' class="answer"' if low in ("answer", "bottom line") else ""
+            cls = ' class="answer"' if low in ("overview", "answer", "bottom line") else ""
             h = f"<h2>{e(x['title'])}</h2>" if x["title"] else ""
             body.append(f'<section id="{x["id"]}"{cls}>{h}{"".join(x["html"])}</section>')
-    # The answer comes first. The map of the originals follows it.
-    at = 1 if sections and sections[0]["title"].lower() in ("answer", "bottom line") else 0
+    # The overview comes first. The map of the originals follows it.
+    at = 1 if sections and sections[0]["title"].lower() in ("overview", "answer", "bottom line") else 0
     code_left = ""
     if S.code:
         o = codepage.outline_of(d)
         at = next((i for i, x in enumerate(sections) if x["title"].lower() == "the parts"), at)
-        intro = [x for x in sections if x["title"].lower() in ("answer", "how it works")]
+        intro = [x for x in sections if x["title"].lower() in ("overview", "answer", "how it works")]
         if len(intro) == 2:
             duration = max(1, round(sum(x["words"] for x in intro) / WPM))
             links = [f'<a href="#{intro[0]["id"]}">Overview ({duration} min)</a>']
@@ -472,8 +479,12 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
                 if label := {"what happens when": "Trace a flow", "to change it": "Find a change"}.get(x["title"].lower()):
                     links.append(f'<a href="#{x["id"]}">{label}</a>')
             meta += f'<nav class="routes" aria-label="Reading options">{"".join(links)}</nav>'
-        body.insert(at, codepage.picture(S.code, o, brief, codepage.slugs(sections, [x["name"] for x in o["parts"]])))
-        code_left = f'<div class="cut code">{codepage.coverage(S.code, o, brief)}</div>'
+        body.insert(at, codepage.picture(S.code, o, brief, codepage.slugs(sections, [x["name"] for x in o["parts"]]), defer=defer))
+        docs_read = ""
+        if docs:
+            doc_rows = "".join(f'<p><a href="{e(u)}">{e(info["name"])}</a></p>' if (u := S.url(k)) else f'<p>{e(info["name"])}</p>' for k, info in docs.items())
+            docs_read = f'<details{defer(doc_rows)}><summary>Documents read <span>{len(docs)}</span></summary></details>'
+        code_left = f'<div class="cut code">{codepage.coverage(S.code, o, brief, defer=defer)}{docs_read}</div>'
     else:
         body.insert(at, figure_map)
     toc = ""
@@ -481,17 +492,20 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     if len(named) >= 4 and n >= 500:
         rows = "".join(f'<li><a href="#{x["id"]}">{e(x["title"])}</a>' + (f' <span>{minutes(x["words"])}</span>' if x["words"] >= WPM else "") + (f"<ol>{''.join(f'<li><a href=#{k}>{e(t)}</a></li>' for k, t in x['topics'])}</ol>" if len(x["topics"]) > 1 else "") + "</li>" for x in named)
         rows += ('<li><a href="#disagree">Disagreements</a></li>' if conf else "") + '<li><a href="#left-out">' + ("What was not read" if S.code else "What was left out") + '</a></li>'
-        toc = f'<nav class="toc" aria-label="Contents"><details><summary>Contents</summary><ol>{rows}</ol></details></nav>'
+        toc = f'<nav class="toc" aria-label="Contents"><button type="button" class="toc-hide" aria-expanded="true" aria-label="Hide table of contents" title="Hide contents">‹</button><details><summary>Contents</summary><ol>{rows}</ol></details></nav><button type="button" class="toc-show" aria-expanded="false" aria-label="Show table of contents" title="Show contents" hidden>Contents ›</button>'
     said = "documents" if docs else "source"
     heading = f"Where the {said} disagree" if docs else "Where the source disagrees with itself"
+    page_data = [] if S.code else data
+    left_cut = "" if S.code else f'<div class="cut">{cut or "<p>Nothing.</p>"}</div>'
+    proof_json = json.dumps(proofs, ensure_ascii=False).replace("</", "<" + chr(92) + "/").replace("<!--", "<" + chr(92) + "u0021--")
     doc = f"""<!doctype html><html lang="{e(src['meta'].get('lang') or 'en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} | skimproof brief</title><style>{_asset('brief.css')}</style>{toc}<main>
 <h1>{e(title)}</h1><div class="meta">{meta}</div>
 {''.join(body)}
 {f'<section id="disagree"><h2>{heading}</h2><div class="cut">{conf}</div></section>' if conf else ''}
-<section id="left-out"><h2>{"What was read, and what was not" if S.code else "What was left out"}</h2>{code_left}{figure_map if S.code else ""}<div class="cut">{cut or ('' if S.code else '<p>Nothing.</p>')}</div></section>
+<section id="left-out"><h2>{"What was read, and what was not" if S.code else "What was left out"}</h2>{code_left}{left_cut}</section>
 <footer>Made with <a href="https://bvolpato.github.io/skimproof/">skimproof</a>. Each statement rests on {"lines of code or sentences" if S.code else "quotes from the original"}.</footer></main><dialog id="zoom"><form method="dialog"><button>Close</button></form><div><img alt=""></div></dialog>
-<script type="application/json" id="data">{json.dumps(data, ensure_ascii=False).replace("</", "<" + chr(92) + "/").replace("<!--", "<" + chr(92) + "u0021--")}</script><script>{_asset('brief.js')}</script></html>"""
+<script type="application/json" id="data">{json.dumps(page_data, ensure_ascii=False).replace("</", "<" + chr(92) + "/").replace("<!--", "<" + chr(92) + "u0021--")}</script><script type="application/json" id="proofs">{proof_json}</script><script>{_asset('brief.js')}</script></html>"""
     out = out or d / "brief.html"
     out.write_text(doc, encoding="utf-8")
     return out

@@ -691,8 +691,8 @@ def check_brief(brief: list[dict], L: dict, src: dict) -> list[Issue]:
     n = brief_words(brief)
     if budget and n > budget:
         err("budget", "brief", f"{n} words of prose and code, budget {budget}")
-    if body and body[0]["section"].lower() not in ("answer", "bottom line"):
-        warn("answer-first", "brief", "start with a section named Answer")
+    if body and body[0]["section"].lower() not in ("overview", "answer", "bottom line"):
+        warn("answer-first", "brief", "start with a section named Overview or Answer")
     return E
 
 

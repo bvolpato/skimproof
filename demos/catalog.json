@@ -24,14 +24,14 @@
       "lines": 2310701,
       "files": 6939,
       "commit": "522d96a570",
-      "total_arrows": 52,
-      "proved_arrows": 30,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1524
+      "size_kb": 1181
     }
   },
   {
@@ -59,14 +59,14 @@
       "lines": 920159,
       "files": 5818,
       "commit": "7df7b562af",
-      "total_arrows": 55,
-      "proved_arrows": 15,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1568
+      "size_kb": 1218
     }
   },
   {
@@ -91,14 +91,14 @@
       "lines": 29032,
       "files": 89,
       "commit": "28a23309c8",
-      "total_arrows": 40,
-      "proved_arrows": 35,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 792
+      "size_kb": 839
     }
   },
   {
@@ -126,14 +126,14 @@
       "lines": 31781807,
       "files": 62466,
       "commit": "28a23309c8",
-      "total_arrows": 69,
-      "proved_arrows": 44,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 2912
+      "size_kb": 1253
     }
   },
   {
@@ -161,14 +161,14 @@
       "lines": 569645,
       "files": 1380,
       "commit": "4926a018a4",
-      "total_arrows": 44,
-      "proved_arrows": 18,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1158
+      "size_kb": 929
     }
   },
   {
@@ -200,7 +200,7 @@
       "source_figures": 0,
       "has_parts_diagram": false,
       "verified": false,
-      "size_kb": 455,
+      "size_kb": 466,
       "source_words": 10666,
       "docs": 12
     }
@@ -230,14 +230,14 @@
       "lines": 745277,
       "files": 4082,
       "commit": "da765e418f",
-      "total_arrows": 52,
-      "proved_arrows": 14,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1435
+      "size_kb": 1158
     }
   },
   {
@@ -265,14 +265,14 @@
       "lines": 91064,
       "files": 398,
       "commit": "8af3fcf38e",
-      "total_arrows": 32,
-      "proved_arrows": 19,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 5,
       "drawn_figures": 2,
       "source_figures": 2,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1583
+      "size_kb": 1372
     }
   },
   {
@@ -300,14 +300,14 @@
       "lines": 668224,
       "files": 2556,
       "commit": "b2417adc21",
-      "total_arrows": 48,
-      "proved_arrows": 16,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1342
+      "size_kb": 1086
     }
   },
   {
@@ -335,14 +335,14 @@
       "lines": 1185961,
       "files": 7669,
       "commit": "8676e4921f",
-      "total_arrows": 50,
-      "proved_arrows": 12,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1599
+      "size_kb": 1204
     }
   },
   {
@@ -402,14 +402,14 @@
       "lines": 1286542,
       "files": 6615,
       "commit": "dfa76d747f",
-      "total_arrows": 43,
-      "proved_arrows": 20,
+      "total_arrows": 0,
+      "proved_arrows": 0,
       "figures": 3,
       "drawn_figures": 2,
       "source_figures": 0,
       "has_parts_diagram": true,
       "verified": true,
-      "size_kb": 1383
+      "size_kb": 1073
     }
   }
 ]

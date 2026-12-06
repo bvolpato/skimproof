@@ -77,7 +77,7 @@ def _extract_html_stats(page: Path) -> dict:
     drawn_count = len(re.findall(r'<figure class="drawn"', raw))
     source_fig_count = len(re.findall(r'<figure id="f\d+"', raw))
     has_parts_svg = '<section class="parts" id="picture">' in raw
-    verified = "No second reader" not in raw and ("checked" in raw.lower() or "supported" in raw.lower())
+    verified = "An independent reader confirmed" in raw or "A code reader checked" in raw
     title_m = re.search(r"<h1[^>]*>(.*?)</h1>", raw, re.DOTALL)
     h1 = html.unescape(re.sub(r"<[^>]+>", "", title_m[1]).strip()) if title_m else ""
     return {

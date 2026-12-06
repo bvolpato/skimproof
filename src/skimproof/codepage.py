@@ -143,7 +143,7 @@ def _drawn(names: list[str], w: Counter, steps: set[tuple[str, str]]) -> tuple[l
     return keep, base
 
 
-def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str:
+def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str], defer=None) -> str:
     home = part_of(o, code)
     names = [x["name"] for x in o["parts"]]
     does = {x["name"]: str(x.get("does") or "").replace("`", "") for x in o["parts"]}
@@ -229,9 +229,12 @@ def picture(code: Code, o: dict, brief: list[dict], slug: dict[str, str]) -> str
         boxes.append(f'<a href="#{slug.get(n, "the-parts")}" class="b" data-n="{e(n)}"><rect x="{x:.0f}" y="{y:.0f}" width="{W}" height="{H}" rx="9"/><text class="t" x="{x + 12:.0f}" y="{y + 20:.0f}">{e(n)}</text><text class="l" x="{x + W - 10:.0f}" y="{y + 20:.0f}">{_k(lines[n])}</text>' + "".join(f'<text class="{"d u" if n in base and i == len(small) - 1 else "d"}" x="{x + 12:.0f}" y="{y + 37 + 14 * i:.0f}">{e(s)}</text>' for i, s in enumerate(small)) + f"<title>{e(n)}: {e(does[n])} {lines[n]:,} lines.</title></a>")
     rest = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>{len(v)}</td><td>{_example(code, v[0])}</td></tr>" for (a, b), v in sorted(lk.items(), key=lambda kv: -len(kv[1]))) + "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td><td>not proved</td><td>a step of a flow below</td></tr>" for (a, b) in hops)
     total = len(lk) + len(hops)
+    table_html = f'<div class="tw"><table><thead><tr><th>From</th><th>To</th><th>Calls</th><th>Example</th></tr></thead><tbody>{rest}</tbody></table></div>'
+    det = f'<details{defer(table_html)}><summary>' if defer else '<details><summary>'
+    body_ = "" if defer else table_html
     return f"""<section class="parts" id="picture"><div class="mh"><b>The parts, and who calls whom</b><span class="key"><i class="ln"></i>calls resolved from syntax</span>{'<span class="key"><i class="ln d"></i>a link that a flow shows</span>' if hops else ''}</div>
 <div class="pw"><svg viewBox="0 0 {width:.0f} {height:.0f}" role="img" aria-label="The parts of {e(code.data['name'])} and the calls between them"><defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0.6 L8,4 L0,7.4 z"/></marker></defs>{''.join(paths)}{''.join(boxes)}</svg></div>
-<details><summary>A script counted these calls. {f"The picture has {len(drawn)} of {total} links, and this table has all" if len(drawn) < total else f"All {total} links"}, each with an example</summary><div class="tw"><table><thead><tr><th>From</th><th>To</th><th>Calls</th><th>Example</th></tr></thead><tbody>{rest}</tbody></table></div></details></section>"""
+{det}A script counted these calls. {f"The picture has {len(drawn)} of {total} links, and this table has all" if len(drawn) < total else f"All {total} links"}, each with an example</summary>{body_}</details></section>"""
 
 
 def _k(n: int) -> str:
@@ -262,7 +265,7 @@ def _example(code: Code, row: list) -> str:
 # ---------------------------------------------------------------- what was read, and what was not
 
 
-def coverage(code: Code, o: dict, brief: list[dict]) -> str:
+def coverage(code: Code, o: dict, brief: list[dict], defer=None) -> str:
     home = part_of(o, code)
     seen = spread(brief)
     info = code.files
@@ -279,14 +282,12 @@ def coverage(code: Code, o: dict, brief: list[dict]) -> str:
             continue
         total = sum(size[p] for p in ps)
         hit = [p for p in ps if p in seen]
-        stops, at = [], 0.0
-        for p in ps:
-            w = 100 * size[p] / total
-            stops.append(f"var(--{'keep' if p in seen else 'off'}) {at:.2f}% {at + w:.2f}%")
-            at += w
+        pct = 100.0 * sum(size[p] for p in hit) / total
+        bg = "var(--keep)" if pct >= 99.99 else "var(--off)" if pct <= 0.01 else f"linear-gradient(to right,var(--keep) {pct:.2f}%,var(--off) {pct:.2f}%)"
         away = [p for p in ps if p not in seen]
         listed = "".join(f"<p>{_file(code, p)} <span>{info[p]['n']:,} lines</span></p>" for p in away[:60]) + (f"<p>and {len(away) - 60} more</p>" if len(away) > 60 else "")
-        rows.append(f'<details class="cv"><summary><b>{e(x["name"])}</b><span>{len(hit)} of {len(ps)} files cited, {total:,} lines</span><i style="width:{max(4, 100 * total / longest):.1f}%;background:linear-gradient(to right,{",".join(stops)})"></i></summary>{listed or "<p>All files are cited.</p>"}</details>')
+        inner = listed or "<p>All files are cited.</p>"
+        rows.append(f'<details class="cv"{defer(inner) if defer else ""}><summary><b>{e(x["name"])}</b><span>{len(hit)} of {len(ps)} files cited, {total:,} lines</span><i style="width:{max(4, 100 * total / longest):.1f}%;background:{bg}"></i></summary>{"" if defer else inner}</details>')
     aside = o.get("set_aside") or []
     out = ['<div class="mh"><b>The source, file by file</b><span class="key"><i class="k"></i>cited here</span><span class="key"><i></i>not cited</span></div>', *rows]
     if aside:
@@ -338,25 +339,14 @@ def head(code: Code, brief: list[dict], words: int, minutes: str, docs: int, tru
     d = code.data
     src = [f for f in d["files"] if f["k"] == "source"]
     lines = sum(f["n"] - f["t"] for f in src)
-    kinds = Counter(b["how"] for b in brief if b.get("how"))
-    total = sum(kinds.values())
     name = d["remote"] or d["name"]
     u = re.sub(r"/(?:-/)?blob/.*$|/src/commit/.*$", "", d["base"])
     who = f'<a href="{e(u)}">{e(name)}</a>' if u else e(name)
     at = f" at commit <a href=\"{e(u)}/tree/{e(d['commit'])}\"><code>{e(d['commit'][:10])}</code></a>" if d["commit"] and u else f" at commit <code>{e(d['commit'][:10])}</code>" if d["commit"] else ""
-    arrows = ""
-    if total:
-        arrows = f" Of {total} {'arrows' if total != 1 else 'arrow'}, the syntax resolves {kinds['proved']}."
-        if n := kinds["name"]:
-            arrows += f" {n} {'matches' if n == 1 else 'match'} by name only."
-        if n := kinds["inferred"]:
-            arrows += f" {n} {'is' if n == 1 else 'are'} inferred."
-        arrows += " Static checks cannot confirm runtime behavior."
+    docs_part = f" and {docs} document{'s' * (docs != 1)}" if docs else ""
     return (
-        f"<p>{words:,} words · About {minutes} in full. Select a statement to see its sources.</p>"
-        f"<details class=\"evidence\"><summary>Sources and checks</summary>"
-        f"<p>{who}{at}. {lines:,} lines of source in {len(src):,} files and {docs} documents. {fresh}</p>"
-        f"<p>Each cited line exists.{arrows} {trust}</p></details>"
+        f"<p>{words:,} words · About {minutes} in full.</p>"
+        f"<p>{who}{at}. {lines:,} lines of source in {len(src):,} files{docs_part}. {fresh}</p>"
     )
 
 

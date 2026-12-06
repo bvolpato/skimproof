@@ -349,7 +349,9 @@ def test_a_page(bundle):
     page = r.page.read_text()
     commit = json.loads((bundle.path / "code.json").read_text())["commit"]
     assert f"https://github.com/acme/pump/blob/{commit}/src/pump/cli.py#L15" in page
-    assert "Of 2 arrows, the syntax resolves 2" in page and "valvelib" in page and "2.1.0" in page
+    assert page.count('class="ar proved"') == 2 and "valvelib" in page and "2.1.0" in page
+    assert 'id="overview"' in page and "<h2>Overview</h2>" in page and 'class="evidence"' not in page
+    assert 'data-p="' in page and 'id="proofs">' in page and 'id="data">[]</script>' in page
     assert 'data-a="CLI" data-b="Core"' in page and str(bundle.path.parent) not in page
     s = next(x for x in r.statements if x.text.startswith("The command"))
     assert (s.quotes[0].document, s.quotes[0].number) == ("src/pump/cli.py", 11) and "def main" in s.quotes[0].text
@@ -393,12 +395,12 @@ def test_what_stops_a_page(bundle, old, new, code):
 def test_an_inferred_arrow_needs_no_call(bundle):
     text = BRIEF.replace("3. CLI `main` -> Core `Store.save_run`: stores the run. [src/pump/cli.py:16 -> src/pump/store.py:5-6]", "3. CLI `main` ~> Core `Store.join`: a queue carries it. [src/pump/cli.py:13 ~> src/pump/store.py:8-9]")
     r = put(bundle, text)
-    assert errors(r) == [] and "1 is inferred" in r.page.read_text()
+    assert errors(r) == [] and 'class="how inferred"' in r.page.read_text()
 
 
 def test_a_call_that_only_fits_by_name_is_labeled(bundle):
     r = put(bundle, BRIEF.replace("src/pump/cli.py:16 -> src/pump/store.py:5-6", "src/pump/cli.py:17 -> src/pump/store.py:5-6"))
-    assert errors(r) == [] and "1 matches by name only" in r.page.read_text()
+    assert errors(r) == [] and 'class="how name"' in r.page.read_text()
 
 
 def test_values_that_code_states_in_another_form():
@@ -534,7 +536,7 @@ def test_a_path_with_brackets_and_a_flag_with_hyphens(tmp_path):
     assert at in (b.path / "map.md").read_text()
     (b.path / "outline.json").write_text(json.dumps({"parts": [{"name": "App", "files": ["app/**"]}, {"name": "Rest", "files": ["m*.py"]}], "flows": [{"name": "A run", "start": f"{at}:5"}]}))
     r = put(b, f"# P\n## Answer\nIt returns `--dry-run` and `show` runs. [{at}:1-2]\n## The parts\n| Part | What |\n| --- | --- |\n| App | `show` [{at}:1-2] |\n| Rest | It is 1. [m0.py:1] |\n## What happens when\n### A run\n1. App `start` -> App `show`: returns it. [{at}:6 -> {at}:1-2]\n")
-    assert errors(r) == [] and "the syntax resolves 1" in r.page.read_text()
+    assert errors(r) == [] and 'class="ar proved"' in r.page.read_text()
 
 
 def test_the_longer_glob_wins_and_a_part_without_files_is_an_error(bundle):
@@ -887,9 +889,9 @@ def test_a_reader_that_opens_the_code(bundle):
     r = skimproof.build(bundle)
     assert r.page and [(i.code, i.text) for i in r.errors] == [("refuted", "wrong: it opens no valve, src/pump/cli.py:14")]
     html = r.page.read_text()
-    assert "A code reader checked 2 of 7 current statements and flagged 1." in html and "A reader that opened the code: wrong." in html
+    assert "A reader that opened the code: wrong." in html
     r = put(bundle, BRIEF.replace("opens the valve, starts the motor", "starts the motor"))
-    assert not r.errors and "A code reader checked 1 of 7 current statements and flagged 0." in r.page.read_text()
+    assert not r.errors and "A reader that opened the code: wrong." not in r.page.read_text()
     (bundle.path / "check.json").write_text('[{"key": "x", "verdict": "bad"}]')
     assert [i.code for i in skimproof.build(bundle).errors] == ["json"]
 
@@ -1134,10 +1136,10 @@ def test_a_reader_verdict_does_not_move_to_a_different_flow(bundle):
     put(bundle)
     task = (bundle.path / "check.keys.txt").read_text()
     key = re.search(r"line \d+: (\w{12})  .*refuses more", task)[1]
-    (bundle.path / "check.json").write_text(json.dumps([{"key": key, "verdict": "right"}]))
+    (bundle.path / "check.json").write_text(json.dumps([{"key": key, "verdict": "wrong", "why": "bad"}]))
     r = put(bundle, BRIEF.replace("### A run", "### A retry"))
     assert key not in (bundle.path / "check.keys.txt").read_text()
-    assert "No second reader" in r.page.read_text()
+    assert not r.errors and "A reader that opened the code: wrong." not in r.page.read_text()
 
 
 def test_what_the_reader_of_the_code_misses(bundle, capsys):
