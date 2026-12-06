@@ -24,5 +24,5 @@ with tempfile.TemporaryDirectory() as tmp:
     outline = {"parts": [{"name": "Start", "files": ["b0.py"]}, {"name": "Core", "files": ["b*.py"]}], "flows": [{"name": "A run", "start": "b0.py:4"}]}
     brief = "# Pump\n## Answer\n`main` spins 40 liters. [b0.py:4-5]\n## The parts\n| Part | Start with |\n| --- | --- |\n| Start | `main` [b0.py:4-5] |\n| Core | `spin` [b1.py:1-4] |\n## What happens when\n### A run\n1. Start `main` -> Core `spin`: refuses more than 40. [b0.py:5 -> b1.py:1-3]\n"
     r = skimproof.skim(repo, Path(tmp) / "b", llm=lambda p: json.dumps(outline) if "a JSON object that says how" in p else brief, ocr="none")
-    assert r.page and not r.errors and "the syntax resolves 1" in r.page.read_text(), r
+    assert r.page and not r.errors and 'class="ar proved"' in r.page.read_text(), r
     print(f"ok: a repository, {r.page.stat().st_size:,} bytes")
