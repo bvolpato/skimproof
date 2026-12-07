@@ -471,14 +471,6 @@ def render(d: Path, out: Path | None = None, embed: bool = True) -> Path:
     if S.code:
         o = codepage.outline_of(d)
         at = next((i for i, x in enumerate(sections) if x["title"].lower() == "the parts"), at)
-        intro = [x for x in sections if x["title"].lower() in ("overview", "answer", "how it works")]
-        if len(intro) == 2:
-            duration = max(1, round(sum(x["words"] for x in intro) / WPM))
-            links = [f'<a href="#{intro[0]["id"]}">Overview ({duration} min)</a>']
-            for x in sections:
-                if label := {"what happens when": "Trace a flow", "to change it": "Find a change"}.get(x["title"].lower()):
-                    links.append(f'<a href="#{x["id"]}">{label}</a>')
-            meta += f'<nav class="routes" aria-label="Reading options">{"".join(links)}</nav>'
         body.insert(at, codepage.picture(S.code, o, brief, codepage.slugs(sections, [x["name"] for x in o["parts"]]), defer=defer))
         docs_read = ""
         if docs:

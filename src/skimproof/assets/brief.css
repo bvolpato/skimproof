@@ -50,7 +50,7 @@ details.bg>summary{cursor:pointer}details.bg>summary h2{display:inline;border:0}
 footer{margin-top:3rem;font-size:.78rem;color:var(--soft)}
 
 /* a repository: the picture, flows, snippets, coverage */
-.routes{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}.routes a{border:1px solid var(--line);border-radius:.45rem;background:var(--card);padding:.38rem .65rem;font-weight:600;text-decoration:none}.routes a:hover{background:var(--keep2)}.sn summary{color:var(--keep);cursor:pointer}
+.sn summary{color:var(--keep);cursor:pointer}
 .evidence summary{color:var(--keep);cursor:pointer}.evidence p{overflow-wrap:anywhere}
 .parts{margin:1.8rem 0 0;font-size:.84rem}.parts .key,.cut.code .key{color:var(--soft)}.key i.ln{width:1.6em;height:0;border-top:2px solid var(--keep);background:none;border-radius:0;vertical-align:.28em}.key i.ln.d{border-top-style:dashed}
 .pw{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.5rem;margin:.5rem 0 .4rem}.pw svg{display:block;width:100%;min-width:34rem;height:auto;font-family:var(--sans)}
